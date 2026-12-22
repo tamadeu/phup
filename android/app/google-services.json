@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "778601188266",
+    "project_id": "phup-8e385",
+    "storage_bucket": "phup-8e385.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:778601188266:android:acfa36d20f63c47ac439d3",
+        "android_client_info": {
+          "package_name": "br.com.kobbo.phup"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAYLP5B3CJDmNocti63u_Yn-l1u4KouOKY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

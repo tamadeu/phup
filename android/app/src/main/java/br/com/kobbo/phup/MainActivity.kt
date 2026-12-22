@@ -39,7 +39,7 @@ private fun PhupRoot(app: PhupApp) {
     }
     val state by accounts.state.collectAsStateWithLifecycle()
     when (val current = state) {
-        AccountState.SignedOut -> LoginScreen(accounts)
+        is AccountState.SignedOut -> LoginScreen(accounts, current.notice)
         AccountState.MissingProfile -> ProfileScreen(accounts)
         // Outra conta, outra navegação: nada da sessão anterior sobra na tela.
         is AccountState.Ready -> key(current) { PhupNavigation(current.repository, accounts::logout) }

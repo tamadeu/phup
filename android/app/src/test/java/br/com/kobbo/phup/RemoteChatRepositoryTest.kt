@@ -1,198 +1,433 @@
 package br.com.kobbo.phup
 
 import br.com.kobbo.phup.data.ApiException
+import br.com.kobbo.phup.data.Candidate
 import br.com.kobbo.phup.data.ChatApi
 import br.com.kobbo.phup.data.ChatDto
+import br.com.kobbo.phup.data.ChatStore
+import br.com.kobbo.phup.data.ClaimDto
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Delivery
+import br.com.kobbo.phup.data.EnvelopeDto
 import br.com.kobbo.phup.data.EventDto
-import br.com.kobbo.phup.data.MessageDto
 import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.RemoteChatRepository
+import br.com.kobbo.phup.data.SentDto
+import br.com.kobbo.phup.data.Snapshot
+import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.UserDto
-import java.io.File
+import br.com.kobbo.phup.data.summary
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
+import uniffi.phup_crypto.Change
 
-/** Servidor de mentira com uma única conversa, entre "eu" e "bia". */
-private class FakeApi : ChatApi {
-    val log = mutableListOf<MessageDto>()
-    val receipts = mutableListOf<Pair<Long, Boolean>>()
-    var online = true
-    var expired = false
-    var myRead = 0L
-    private var events = Channel<EventDto>(Channel.UNLIMITED)
+private const val CHAT = "conversa"
 
-    fun post(sender: String, text: String, clientId: String = "c${log.size}"): MessageDto {
-        log.find { it.clientId == clientId }?.let { return it }
-        val message = MessageDto(log.size + 1L, CHAT, sender, clientId, text, 1_000L * log.size)
-        log += message
-        if (online) events.trySend(EventDto.Message(message))
-        return message
+private class MemoryStore : ChatStore {
+    private var deviceId: String? = null
+    private var crypto = emptyList<Change>()
+    private var chats = emptyList<StoredChat>()
+    private var uploadedAt = 0L
+
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt)
+
+    override fun save(before: List<StoredChat>, after: List<StoredChat>, crypto: List<Change>) {
+        // O SQLite só regrava o fim da lista e o que mudou no lugar; nada pode sumir ou trocar de posição.
+        for (chat in before) {
+            val now = after.first { it.id == chat.id }.messages
+            check(chat.messages.map { it.key } == now.take(chat.messages.size).map { it.key })
+        }
+        val changed = crypto.map { it.key.toList() }.toSet()
+        this.crypto = this.crypto.filter { it.key.toList() !in changed } + crypto.filter { it.value != null }
+        chats = after
     }
 
-    fun emit(event: EventDto) = events.trySend(event)
-
-    fun drop() {
-        online = false
-        events.close()
+    override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) {
+        this.deviceId = deviceId
+        this.crypto = crypto
+        this.chats = chats
+        uploadedAt = 0
     }
 
-    private fun check() {
-        if (expired) throw ApiException(401, "")
-        if (!online) throw IOException()
+    override fun setKeysUploadedAt(time: Long) {
+        uploadedAt = time
+    }
+}
+
+/** As mesmas regras do servidor em Rust, para uma conversa entre "ana" e "beto". */
+private class FakeServer {
+    val queue = mutableListOf<EnvelopeDto>()
+    val everything = mutableListOf<EnvelopeDto>()
+    var generation = 0
+    var ready = false
+    private var groupClientId: String? = null
+    private val devices = mutableMapOf<String, FakeApi>()
+    private val delivered = mutableMapOf("ana" to 0L, "beto" to 0L)
+    private val read = mutableMapOf("ana" to 0L, "beto" to 0L)
+
+    private fun other(user: String) = if (user == "ana") "beto" else "ana"
+
+    /** Uma pessoa entra em um aparelho, e o anterior dela perde a sessão. */
+    fun login(user: String): FakeApi {
+        devices.remove(user)?.expire()
+        if (ready) {
+            ready = false
+            generation++
+        }
+        queue.removeAll { it.senderId != user }
+        return FakeApi(user).also { devices[user] = it }
     }
 
-    override suspend fun chats(): List<ChatDto> {
-        check()
-        val unread = log.count { it.senderId != "eu" && it.id > myRead }
-        return listOf(ChatDto(CHAT, UserDto("bia", "bia", "Bia"), log.lastOrNull(), unread, myRead, 0, 0))
+    inner class FakeApi(private val user: String) : ChatApi {
+        var online = true
+        var loseNextReply = false
+        private var expired = false
+        private var events: Channel<EventDto>? = null
+        val packages = mutableListOf<ByteArray>()
+        private var reserve: ByteArray? = null
+
+        fun drop() {
+            online = false
+            events?.close()
+        }
+
+        fun expire() {
+            expired = true
+            events?.close()
+        }
+
+        fun deliver(event: EventDto) {
+            events?.trySend(event)
+        }
+
+        private fun check() {
+            if (!online) throw IOException()
+            if (expired) throw ApiException(401, "unauthorized", "")
+        }
+
+        private fun reply() {
+            if (loseNextReply) {
+                loseNextReply = false
+                throw IOException()
+            }
+        }
+
+        override suspend fun remainingKeys(): Int {
+            check()
+            return packages.size
+        }
+
+        override suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray) {
+            check()
+            packages.clear()
+            packages += keyPackages
+            reserve = lastResort
+        }
+
+        override suspend fun chats(): List<ChatDto> {
+            check()
+            val peer = other(user)
+            return listOf(
+                ChatDto(
+                    CHAT, UserDto(peer, peer, peer.replaceFirstChar(Char::uppercase)), everything.size.toLong(),
+                    generation, ready, delivered.getValue(peer), read.getValue(peer),
+                ),
+            )
+        }
+
+        override suspend fun createChat(username: String) = chats().single()
+
+        override suspend fun claim(chatId: String): ClaimDto {
+            check()
+            val device = devices[other(user)]
+            val data = device?.packages?.removeFirstOrNull() ?: device?.reserve
+                ?: throw ApiException(409, "peer_without_device", "")
+            return ClaimDto(generation + 1, data)
+        }
+
+        private fun post(kind: String, clientId: String, payload: ByteArray): EnvelopeDto {
+            val envelope = EnvelopeDto(everything.size + 1L, CHAT, user, clientId, kind, generation, payload, Long.MAX_VALUE)
+            queue += envelope
+            everything += envelope
+            devices[other(user)]?.deliver(EventDto.Envelope(envelope))
+            return envelope
+        }
+
+        override suspend fun openGroup(chatId: String, group: Candidate) {
+            check()
+            if (ready && generation == group.generation && groupClientId == group.clientId) return
+            if (generation + 1 != group.generation) throw ApiException(409, "group_taken", "")
+            generation = group.generation
+            ready = true
+            groupClientId = group.clientId
+            post("welcome", group.clientId, group.welcome)
+            reply()
+        }
+
+        override suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto> {
+            check()
+            return queue.filter { it.senderId != user && it.id > after }.take(PAGE_SIZE)
+        }
+
+        override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto {
+            check()
+            if (!ready || this@FakeServer.generation != generation) throw ApiException(409, "group_stale", "")
+            val envelope = queue.find { it.clientId == clientId } ?: post("message", clientId, payload)
+            reply()
+            return SentDto(envelope.id, envelope.sentAt)
+        }
+
+        override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
+            check()
+            delivered[user] = maxOf(delivered.getValue(user), messageId)
+            if (read) this@FakeServer.read[user] = maxOf(this@FakeServer.read.getValue(user), messageId)
+            queue.removeAll { it.senderId != user && it.id <= messageId }
+            val event = EventDto.Receipt(CHAT, delivered.getValue(user), this@FakeServer.read.getValue(user))
+            devices[other(user)]?.deliver(event)
+        }
+
+        override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {
+            check()
+            val channel = Channel<EventDto>(Channel.UNLIMITED)
+            events = channel
+            onOpen()
+            for (event in channel) onEvent(event)
+            throw IOException()
+        }
+
+        override fun sendTyping(chatId: String) = deliver(EventDto.Typing(CHAT))
     }
+}
 
-    override suspend fun createChat(username: String) = chats().single()
+/** O app de uma pessoa em um aparelho. */
+private class Phone(
+    test: TestScope,
+    server: FakeServer,
+    user: String,
+    device: String,
+    val store: MemoryStore = MemoryStore(),
+    val api: FakeServer.FakeApi = server.login(user),
+) {
+    var signedOut = false
+    val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
+    val repository = RemoteChatRepository(
+        api, UserDto(user, user, user), device, store, MutableStateFlow(true), scope,
+        onUnauthorized = {
+            signedOut = true
+            scope.cancel()
+        },
+        clock = { 1_000_000_000L + test.currentTime },
+    )
 
-    override suspend fun messages(chatId: String, after: Long?, before: Long?): List<MessageDto> {
-        check()
-        return if (after != null) log.filter { it.id > after }.take(PAGE_SIZE)
-        else log.filter { it.id < (before ?: Long.MAX_VALUE) }.takeLast(PAGE_SIZE)
-    }
-
-    override suspend fun send(chatId: String, clientId: String, text: String): MessageDto {
-        check()
-        return post("eu", text, clientId)
-    }
-
-    override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
-        check()
-        receipts += messageId to read
-        if (read) myRead = maxOf(myRead, messageId)
-    }
-
-    override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {
-        check()
-        events = Channel(Channel.UNLIMITED)
-        onOpen()
-        for (event in events) onEvent(event)
-        throw IOException()
-    }
-
-    override fun sendTyping(chatId: String) = Unit
-
-    companion object {
-        const val CHAT = "conversa"
-    }
+    val messages get() = repository.chats.value.single().messages
+    val texts get() = messages.map { it.content.summary() }
+    fun say(text: String) = repository.send(CHAT, text)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteChatRepositoryTest {
-    @get:Rule
-    val folder = TemporaryFolder()
-    private val api = FakeApi()
-    private var signedOut = false
+    private val server = FakeServer()
 
-    private fun TestScope.repository(file: File = folder.newFile()) = RemoteChatRepository(
-        api, UserDto("eu", "eu", "Eu"), file, MutableStateFlow(true), backgroundScope, { signedOut = true },
-    ).also { runCurrent() }
-
-    private fun RemoteChatRepository.texts() =
-        chats.value.single().messages.map { (it.content as Content.Text).text }
-
-    @Test
-    fun `mostra mensagem nova e avisa que chegou e que foi lida`() = runTest {
-        api.post("bia", "oi")
-        val repository = repository()
-        assertEquals(1, repository.chats.value.single().unread)
-
-        api.post("bia", "tudo bem?")
+    private fun TestScope.phones(): Pair<Phone, Phone> {
+        val pair = Phone(this, server, "ana", "a1") to Phone(this, server, "beto", "b1")
         runCurrent()
-        assertEquals(listOf("oi", "tudo bem?"), repository.texts())
-        assertEquals(2, repository.chats.value.single().unread)
-
-        repository.markRead(FakeApi.CHAT)
-        runCurrent()
-        assertEquals(0, repository.chats.value.single().unread)
-        assertEquals(listOf(1L to false, 2L to false, 2L to true), api.receipts)
+        return pair
     }
 
     @Test
-    fun `mensagem escrita sem rede espera e depois sai uma vez so`() = runTest {
-        val repository = repository()
-        api.drop()
-        repository.send(FakeApi.CHAT, "cheguei")
+    fun `conversa nos dois sentidos sem o servidor ver o texto`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("o segredo do bolo")
         runCurrent()
-        assertEquals(Delivery.Pending, repository.chats.value.single().messages.single().delivery)
+        beto.say("anotado")
+        runCurrent()
 
-        // Enquanto estamos fora do ar, a outra pessoa escreve antes de a nossa chegar.
-        api.post("bia", "cade voce?")
-        api.online = true
+        for (phone in listOf(ana, beto)) assertEquals(listOf("o segredo do bolo", "anotado"), phone.texts)
+        assertEquals(Delivery.Delivered, ana.messages.first().delivery)
+        assertEquals(1, beto.repository.chats.value.single().unread)
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(Delivery.Read, ana.messages.first().delivery)
+        assertEquals(0, beto.repository.chats.value.single().unread)
+
+        assertEquals(1, server.generation)
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
+        assertTrue(server.everything.none { "segredo" in String(it.payload, Charsets.ISO_8859_1) })
+        val code = ana.repository.securityCode(CHAT)
+        assertNotNull(code)
+        assertEquals(code, beto.repository.securityCode(CHAT))
+    }
+
+    @Test
+    fun `mensagem escrita sem rede espera e chega uma vez so`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.api.drop()
+        ana.say("cheguei")
+        runCurrent()
+        assertEquals(Delivery.Pending, ana.messages.last().delivery)
+        beto.say("cade voce?")
+        runCurrent()
+
+        ana.api.online = true
+        ana.api.loseNextReply = true // chega ao servidor, mas a resposta se perde
+        advanceTimeBy(200_000)
+
+        assertEquals(listOf("oi", "cade voce?", "cheguei"), beto.texts)
+        assertEquals(listOf("oi", "cheguei", "cade voce?"), ana.texts)
+        assertEquals(Delivery.Delivered, ana.messages[1].delivery)
+    }
+
+    @Test
+    fun `os dois comecam a conversa ao mesmo tempo`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("eu primeiro")
+        beto.say("nao, eu")
+        advanceTimeBy(120_000)
+        assertEquals(setOf("eu primeiro", "nao, eu"), ana.texts.toSet())
+        assertEquals(setOf("eu primeiro", "nao, eu"), beto.texts.toSet())
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
+    }
+
+    @Test
+    fun `resposta perdida ao abrir o grupo nao atrapalha`() = runTest {
+        val (ana, beto) = phones()
+        ana.api.loseNextReply = true
+        ana.say("oi")
+        advanceTimeBy(120_000)
+        assertEquals(listOf("oi"), beto.texts)
+        assertEquals(1, server.generation)
+    }
+
+    @Test
+    fun `troca de aparelho avisa e reenvia o que se perdeu`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("antiga")
+        runCurrent()
+        val code = ana.repository.securityCode(CHAT)
+        beto.api.drop()
+        ana.say("no caminho")
+        runCurrent()
+        assertEquals(Delivery.Sent, ana.messages.last().delivery)
+
+        val novo = Phone(this, server, "beto", "b2")
+        beto.api.online = true
         advanceTimeBy(60_000)
-        runCurrent()
+        assertTrue(beto.signedOut)
+        ana.say("e agora?")
+        advanceTimeBy(120_000)
 
-        assertEquals(listOf("cade voce?", "cheguei"), repository.texts())
-        assertEquals(Delivery.Sent, repository.chats.value.single().messages.last().delivery)
-        assertEquals(2, api.log.size)
+        // O aparelho novo não tem o histórico, mas recebe o que o antigo não chegou a receber.
+        assertEquals(listOf("no caminho", "e agora?"), novo.texts)
+        assertTrue(ana.messages.any { it.content is Content.Notice })
+        assertNotEquals(code, ana.repository.securityCode(CHAT))
+        assertEquals(ana.repository.securityCode(CHAT), novo.repository.securityCode(CHAT))
+
+        novo.say("cheguei")
+        runCurrent()
+        assertEquals("cheguei", ana.texts.last())
     }
 
     @Test
-    fun `busca varias paginas perdidas e o historico antigo`() = runTest {
-        repeat(70) { api.post("bia", "a$it") }
-        val repository = repository()
-        assertEquals("a20", repository.texts().first())
-        repository.loadOlder(FakeApi.CHAT)
+    fun `voltar ao mesmo aparelho mantem o historico`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
         runCurrent()
-        assertEquals(70, repository.texts().size)
+        beto.scope.cancel()
+        val volta = Phone(this, server, "beto", "b2", store = beto.store)
+        runCurrent()
+        volta.say("voltei")
+        advanceTimeBy(120_000)
+        assertEquals(listOf("oi", "voltei"), volta.texts)
+        assertEquals("voltei", ana.texts.last())
+    }
 
-        api.drop()
+    @Test
+    fun `reabrir o app continua de onde parou`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("um")
         runCurrent()
-        repeat(120) { api.post("bia", "b$it") }
-        api.online = true
+        ana.api.drop()
+        ana.say("dois")
+        runCurrent()
+        ana.scope.cancel()
+
+        ana.api.online = true
+        val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api)
         advanceTimeBy(60_000)
-        assertEquals(190, repository.texts().size)
-        assertEquals("b119", repository.texts().last())
+        beto.say("tres")
+        runCurrent()
+        assertEquals(listOf("um", "dois", "tres"), beto.texts)
+        assertEquals(listOf("um", "dois", "tres"), reaberto.texts)
+        assertEquals(1, server.generation)
     }
 
     @Test
-    fun `recibos mudam o estado da mensagem`() = runTest {
-        val repository = repository()
-        repository.send(FakeApi.CHAT, "oi")
+    fun `recebe varias paginas perdidas em ordem`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
         runCurrent()
-        val state = { repository.chats.value.single().messages.single().delivery }
-        assertEquals(Delivery.Sent, state())
-        api.emit(EventDto.Receipt(FakeApi.CHAT, "bia", deliveredId = 1, readId = 0))
+        beto.api.drop()
+        repeat(120) { ana.say("$it") }
         runCurrent()
-        assertEquals(Delivery.Delivered, state())
-        api.emit(EventDto.Receipt(FakeApi.CHAT, "bia", deliveredId = 1, readId = 1))
-        runCurrent()
-        assertEquals(Delivery.Read, state())
+        beto.api.online = true
+        advanceTimeBy(60_000)
+        assertEquals(listOf("oi") + List(120) { "$it" }, beto.texts)
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
     }
 
     @Test
-    fun `conversas e fila continuam no aparelho ao reabrir`() = runTest {
-        api.post("bia", "oi")
-        val file = folder.newFile()
-        val first = repository(file)
-        api.drop()
-        first.send(FakeApi.CHAT, "volto ja")
+    fun `conteudo adulterado aparece como ilegivel e a conversa se recupera`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
         runCurrent()
+        val fake = EnvelopeDto(
+            server.everything.size + 1L, CHAT, "ana", "x", "message", server.generation, ByteArray(200), 0,
+        )
+        server.everything += fake
+        beto.api.deliver(EventDto.Envelope(fake))
+        runCurrent()
+        assertTrue(beto.messages.last().content is Content.Unreadable)
 
-        assertEquals(listOf("oi", "volto ja"), repository(file).texts())
+        advanceTimeBy(120_000)
+        beto.say("nao abriu")
+        advanceTimeBy(120_000)
+        ana.say("e agora?")
+        advanceTimeBy(120_000)
+        assertEquals("nao abriu", ana.texts[1])
+        assertEquals("e agora?", beto.texts.last())
+        assertFalse(ana.messages.any { it.content is Content.Notice })
     }
 
     @Test
-    fun `sessao encerrada no servidor sai da conta`() = runTest {
-        api.expired = true
-        repository()
-        assertTrue(signedOut)
+    fun `troca as chaves depois de uma semana`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        advanceTimeBy(8L * 24 * 60 * 60 * 1_000)
+        beto.say("sumida!")
+        runCurrent()
+        ana.say("pois e")
+        runCurrent()
+        assertEquals(2, server.generation)
+        assertEquals(listOf("oi", "sumida!", "pois e"), beto.texts)
+        assertEquals(listOf("oi", "sumida!", "pois e"), ana.texts)
     }
 }

@@ -13,6 +13,8 @@ data class Contact(
 
 sealed interface Content {
     data class Text(val text: String) : Content
+    data class Notice(val text: String) : Content
+    data object Unreadable : Content
     data class Audio(val duration: String) : Content
     data class Photo(@param:DrawableRes val image: Int, val caption: String) : Content
 }
@@ -51,6 +53,8 @@ data class Chat(
 
 fun Content.summary(): String = when (this) {
     is Content.Text -> text
+    is Content.Notice -> text
+    is Content.Unreadable -> "Não foi possível abrir esta mensagem"
     is Content.Audio -> "Áudio, $duration"
     is Content.Photo -> caption.ifBlank { "Foto" }
 }

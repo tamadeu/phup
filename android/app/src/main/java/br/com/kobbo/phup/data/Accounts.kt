@@ -3,7 +3,6 @@ package br.com.kobbo.phup.data
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,21 +14,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 sealed interface AccountState {
-    data object SignedOut : AccountState
+    data class SignedOut(val notice: String? = null) : AccountState
     data object MissingProfile : AccountState
     class Ready(val repository: ChatRepository) : AccountState
 }
 
 /** Entrada, perfil e saída. O token fica na área privada do app, que não entra em backup. */
 class Accounts(
-    context: Context,
+    private val context: Context,
     private val api: HttpApi,
     private val foreground: StateFlow<Boolean>,
     private val scope: CoroutineScope,
 ) {
     private val preferences = context.getSharedPreferences("conta", Context.MODE_PRIVATE)
-    private val directory = context.filesDir
     private var token: String? = preferences.getString("token", null)
+    private var deviceId: String? = preferences.getString("device_id", null)
     private var accountScope: CoroutineScope? = null
 
     private val _state = MutableStateFlow(open())
@@ -40,22 +39,26 @@ class Accounts(
     suspend fun verify(email: String, code: String) {
         val login = api.verify(email, code, "${Build.MANUFACTURER} ${Build.MODEL}")
         token = login.token
+        deviceId = login.deviceId
         remember(login.user)
     }
 
     suspend fun updateProfile(name: String, username: String) {
-        val token = token ?: return signOut()
+        val token = token ?: return
         try {
             remember(api.withToken(token).updateProfile(name, username))
         } catch (e: ApiException) {
-            if (e.status == 401) signOut()
+            if (e.status == 401) expire()
             throw e
         }
     }
 
+    /** Sai de propósito: apaga também as conversas, que só existem neste aparelho. */
     fun logout() {
         val old = token ?: return
-        signOut()
+        val user = savedUser()
+        signOut(notice = null)
+        if (user != null) context.deleteDatabase(SqliteChatStore.fileName(user.id))
         scope.launch {
             try {
                 api.withToken(old).logout()
@@ -65,46 +68,44 @@ class Accounts(
         }
     }
 
+    /** A sessão acabou no servidor. As conversas ficam guardadas para quando a pessoa voltar. */
+    private fun expire() = signOut("Sua conta foi aberta em outro aparelho. Entre de novo para usar neste.")
+
     @Synchronized
-    private fun signOut() {
+    private fun signOut(notice: String?) {
         accountScope?.cancel()
         accountScope = null
         token = null
+        deviceId = null
         preferences.edit(commit = true) { clear() }
-        deleteChats(except = null)
-        _state.value = AccountState.SignedOut
+        _state.value = AccountState.SignedOut(notice)
     }
 
     @Synchronized
     private fun remember(user: UserDto) {
         preferences.edit(commit = true) {
             putString("token", token)
+            putString("device_id", deviceId)
             putString("user", ApiJson.encodeToString(user))
         }
         _state.value = open()
     }
 
+    private fun savedUser(): UserDto? =
+        runCatching { ApiJson.decodeFromString<UserDto>(preferences.getString("user", "")!!) }.getOrNull()
+
     private fun open(): AccountState {
-        val token = token ?: return AccountState.SignedOut
-        val user = runCatching { ApiJson.decodeFromString<UserDto>(preferences.getString("user", "")!!) }.getOrNull()
-            ?: return AccountState.SignedOut
+        val token = token ?: return AccountState.SignedOut()
+        // Contas da versão sem criptografia não têm aparelho e precisam entrar de novo.
+        val deviceId = deviceId ?: return AccountState.SignedOut()
+        val user = savedUser() ?: return AccountState.SignedOut()
         if (user.username == null) return AccountState.MissingProfile
         accountScope?.cancel()
-        val file = File(directory, "$CHATS_PREFIX${user.id}.json")
-        deleteChats(except = file)
         val own = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         accountScope = own
+        val store = SqliteChatStore(context, user.id)
         return AccountState.Ready(
-            RemoteChatRepository(api.withToken(token), user, file, foreground, own, ::signOut),
+            RemoteChatRepository(api.withToken(token), user, deviceId, store, foreground, own, ::expire),
         )
-    }
-
-    /** Um arquivo por conta: uma gravação atrasada de quem saiu nunca aparece para quem entrou. */
-    private fun deleteChats(except: File?) {
-        directory.listFiles { file -> file.name.startsWith(CHATS_PREFIX) && file != except }?.forEach { it.delete() }
-    }
-
-    private companion object {
-        const val CHATS_PREFIX = "conversas-"
     }
 }

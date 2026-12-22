@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,17 +48,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.Reply
-import kotlinx.coroutines.flow.filter
+import br.com.kobbo.phup.data.summary
 
 /** O mesmo limite do servidor. */
 private const val MAX_TEXT = 4_000
@@ -82,17 +86,16 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         listState.animateScrollToItem(0)
     }
 
-    // Perto do começo do que está no aparelho, busca o trecho anterior.
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.run { totalItemsCount > 0 && visibleItemsInfo.last().index >= totalItemsCount - 8 } }
-            .filter { it }
-            .collect { repository.loadOlder(chatId) }
+    var showingCode by rememberSaveable { mutableStateOf(false) }
+    val onSecurity = { showingCode = true }.takeIf { !repository.demo }
+    if (showingCode) {
+        SecurityDialog(chat.contact.name, remember(chat.messages.size) { repository.securityCode(chatId) }) { showingCode = false }
     }
 
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
-                ChatHeader(chat.contact, chatId in typing, onBack, onCall)
+                ChatHeader(chat.contact, chatId in typing, onBack, onCall, onSecurity)
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -109,7 +112,16 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                         Column(Modifier.animateItem()) {
                             // A lista está invertida: o próximo item é a mensagem anterior.
                             if (messages.getOrNull(index + 1)?.day != message.day) DayChip(message.day)
-                            Bubble(message)
+                            val content = message.content
+                            if (content is Content.Notice) SystemNote(content.text, onSecurity) else Bubble(message)
+                        }
+                    }
+                    if (!repository.demo) {
+                        item(key = "criptografia") {
+                            SystemNote(
+                                "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler.",
+                                onSecurity,
+                            )
                         }
                     }
                 }
@@ -127,7 +139,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 }
 
 @Composable
-private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, onCall: (String) -> Unit) {
+private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, onCall: (String) -> Unit, onSecurity: (() -> Unit)?) {
     val status = when {
         typing -> "digitando…"
         contact.isGroup -> "grupo"
@@ -145,7 +157,12 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
     ) {
         RoundButton(PhupIcons.Back, "Voltar", onBack)
         Avatar(contact, 44.dp)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable(enabled = onSecurity != null, onClickLabel = "Ver código de segurança") { onSecurity?.invoke() }
+                .padding(start = 12.dp),
+        ) {
             Text(
                 contact.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -159,6 +176,53 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
         RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
         RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
     }
+}
+
+/** Aviso do próprio app no meio da conversa. */
+@Composable
+private fun SystemNote(text: String, onClick: (() -> Unit)?) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = PhupColors.Wine,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(PhupColors.DayChip)
+                .clickable(enabled = onClick != null) { onClick?.invoke() }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Código de segurança", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (code == null) {
+                    Text("O código aparece depois da primeira mensagem.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(
+                        code.split(' ').chunked(4).joinToString("\n") { it.joinToString("  ") },
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum", lineHeight = 30.sp),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Compare com o que aparece no aparelho de $name, pessoalmente ou em uma ligação. " +
+                            "Se os números forem iguais, ninguém está no meio da conversa.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Fechar") } },
+    )
 }
 
 @Composable
@@ -195,6 +259,13 @@ private fun Bubble(message: Message, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (mine) Color.White else PhupColors.Ink,
                 )
+                is Content.Unreadable -> Text(
+                    content.summary(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontStyle = FontStyle.Italic,
+                    color = PhupColors.Muted,
+                )
+                is Content.Notice -> Unit // aparece fora do balão
                 is Content.Audio -> AudioPlayer(content.duration, mine)
                 is Content.Photo -> Photo(content)
             }

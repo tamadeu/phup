@@ -527,15 +527,15 @@ private fun YouTab(me: Profile, onLogout: (() -> Unit)?) {
             Setting(PhupIcons.Devices, "Aparelhos conectados", "Computador e tablet")
             Setting(PhupIcons.Help, "Ajuda", "Dúvidas e contato")
             Setting(PhupIcons.Plus, "Convidar amigos", "Mande o link do Phup")
-            if (onLogout != null) Setting(PhupIcons.Exit, "Sair", "Encerra a sessão neste aparelho") { leaving = true }
+            if (onLogout != null) Setting(PhupIcons.Exit, "Sair", "Apaga as conversas deste aparelho") { leaving = true }
         }
     }
     if (leaving && onLogout != null) {
         AlertDialog(
             onDismissRequest = { leaving = false },
             title = { Text("Sair do Phup?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("Suas conversas voltam quando você entrar de novo. Mensagens ainda não enviadas serão perdidas.") },
-            confirmButton = { TextButton(onLogout) { Text("Sair") } },
+            text = { Text("Suas conversas ficam só neste aparelho e serão apagadas. Não dá para recuperar depois.") },
+            confirmButton = { TextButton(onLogout) { Text("Sair e apagar", color = PhupColors.Missed) } },
             dismissButton = { TextButton({ leaving = false }) { Text("Cancelar") } },
         )
     }

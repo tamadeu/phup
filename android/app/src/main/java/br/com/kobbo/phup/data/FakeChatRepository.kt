@@ -122,7 +122,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun onTyping(chatId: String) = Unit
 
-    override fun loadOlder(chatId: String) = Unit
+    override fun securityCode(chatId: String): String? = null
 
     override suspend fun startChat(username: String): String = error("indisponível na demonstração")
 

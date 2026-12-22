@@ -1,15 +1,20 @@
 package br.com.kobbo.phup.data
 
 import java.io.IOException
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.Call as HttpCall
@@ -26,15 +31,26 @@ import okhttp3.WebSocketListener
 data class UserDto(val id: String, val username: String? = null, val name: String? = null)
 
 @Serializable
-data class LoginDto(val token: String, val user: UserDto)
+data class LoginDto(val token: String, val deviceId: String, val user: UserDto)
 
+/** Bytes em base64 dentro do JSON. */
+object Base64Serializer : KSerializer<ByteArray> {
+    override val descriptor = PrimitiveSerialDescriptor("Base64", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: ByteArray) = encoder.encodeString(Base64.getEncoder().encodeToString(value))
+    override fun deserialize(decoder: Decoder): ByteArray = Base64.getDecoder().decode(decoder.decodeString())
+}
+typealias Base64Bytes = @Serializable(Base64Serializer::class) ByteArray
+
+/** Um item cifrado da fila: convite para um grupo novo (`welcome`) ou mensagem (`message`). */
 @Serializable
-data class MessageDto(
+class EnvelopeDto(
     val id: Long,
     val chatId: String,
     val senderId: String,
     val clientId: String,
-    val text: String,
+    val kind: String,
+    val generation: Int,
+    val payload: Base64Bytes,
     val sentAt: Long,
 )
 
@@ -42,37 +58,47 @@ data class MessageDto(
 data class ChatDto(
     val id: String,
     val peer: UserDto,
-    val lastMessage: MessageDto? = null,
-    val unread: Int,
-    val readId: Long,
+    val lastId: Long,
+    val generation: Int,
+    val ready: Boolean,
     val peerDeliveredId: Long,
     val peerReadId: Long,
 )
 
 @Serializable
+class ClaimDto(val generation: Int, val keyPackage: Base64Bytes)
+
+@Serializable
+class SentDto(val id: Long, val sentAt: Long)
+
+@Serializable
 sealed interface EventDto {
     @Serializable
-    @SerialName("message")
-    data class Message(val message: MessageDto) : EventDto
+    @SerialName("envelope")
+    class Envelope(val envelope: EnvelopeDto) : EventDto
 
     @Serializable
     @SerialName("receipt")
-    data class Receipt(val chatId: String, val userId: String, val deliveredId: Long, val readId: Long) : EventDto
+    data class Receipt(val chatId: String, val deliveredId: Long, val readId: Long) : EventDto
 
     @Serializable
     @SerialName("typing")
-    data class Typing(val chatId: String, val userId: String) : EventDto
+    data class Typing(val chatId: String) : EventDto
 }
 
 /** Resposta de erro do servidor, com texto pronto para mostrar. */
-class ApiException(val status: Int, override val message: String) : IOException(message)
+class ApiException(val status: Int, val code: String, override val message: String) : IOException(message)
 
 /** Chamadas de uma conta já conectada. */
 interface ChatApi {
+    suspend fun remainingKeys(): Int
+    suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray)
     suspend fun chats(): List<ChatDto>
     suspend fun createChat(username: String): ChatDto
-    suspend fun messages(chatId: String, after: Long? = null, before: Long? = null): List<MessageDto>
-    suspend fun send(chatId: String, clientId: String, text: String): MessageDto
+    suspend fun claim(chatId: String): ClaimDto
+    suspend fun openGroup(chatId: String, group: Candidate)
+    suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto>
+    suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
 
     /** Fica conectado até a conexão cair. Os eventos esperam [onOpen] terminar e chegam um por vez. */
@@ -89,7 +115,7 @@ val ApiJson = Json {
 }
 
 @Serializable
-private class ErrorBody(val message: String)
+private class ErrorBody(val code: String, val message: String)
 
 @Serializable
 private class CodeBody(val email: String)
@@ -104,7 +130,16 @@ private class ProfileBody(val name: String, val username: String)
 private class ChatBody(val username: String)
 
 @Serializable
-private class MessageBody(val clientId: String, val text: String)
+private class MessageBody(val clientId: String, val generation: Int, val payload: Base64Bytes)
+
+@Serializable
+private class GroupBody(val clientId: String, val generation: Int, val welcome: Base64Bytes)
+
+@Serializable
+private class KeysBody(val keyPackages: List<Base64Bytes>, val lastResort: Base64Bytes)
+
+@Serializable
+private class RemainingDto(val remaining: Int)
 
 @Serializable
 private class ReceiptBody(val messageId: Long, val read: Boolean)
@@ -137,13 +172,23 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     override suspend fun createChat(username: String): ChatDto = decode(call("POST", "/chats", encode(ChatBody(username))))
 
-    override suspend fun messages(chatId: String, after: Long?, before: Long?): List<MessageDto> {
-        val query = after?.let { "?after=$it" } ?: before?.let { "?before=$it" } ?: ""
-        return decode(call("GET", "/chats/$chatId/messages$query"))
+    override suspend fun remainingKeys(): Int = decode<RemainingDto>(call("GET", "/keys")).remaining
+
+    override suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray) {
+        call("PUT", "/keys", encode(KeysBody(keyPackages, lastResort)))
     }
 
-    override suspend fun send(chatId: String, clientId: String, text: String): MessageDto =
-        decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, text))))
+    override suspend fun claim(chatId: String): ClaimDto = decode(call("POST", "/chats/$chatId/claim", "{}"))
+
+    override suspend fun openGroup(chatId: String, group: Candidate) {
+        call("POST", "/chats/$chatId/group", encode(GroupBody(group.clientId, group.generation, group.welcome)))
+    }
+
+    override suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto> =
+        decode(call("GET", "/chats/$chatId/messages?after=$after"))
+
+    override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto =
+        decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload))))
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))
@@ -166,7 +211,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                frames.close(if (response?.code == 401) ApiException(401, "Sua sessão terminou.") else IOException(t))
+                frames.close(if (response?.code == 401) ApiException(401, "unauthorized", "Sua sessão terminou.") else IOException(t))
             }
         }
         val opened = client.newWebSocket(request("/ws").build(), listener)
@@ -178,7 +223,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
                 } else {
                     val event = try {
                         ApiJson.decodeFromString<EventDto>(frame)
-                    } catch (_: SerializationException) {
+                    } catch (_: IllegalArgumentException) {
                         continue // evento de uma versão mais nova do servidor
                     }
                     onEvent(event)
@@ -212,7 +257,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
                     val result = runCatching {
                         response.use {
                             val text = it.body?.string().orEmpty()
-                            if (!it.isSuccessful) throw ApiException(it.code, errorMessage(text))
+                            if (!it.isSuccessful) throw apiException(it.code, text)
                             text
                         }
                     }
@@ -222,14 +267,16 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
         }
     }
 
-    private fun errorMessage(body: String): String =
-        runCatching { ApiJson.decodeFromString<ErrorBody>(body).message }.getOrDefault("O servidor não respondeu direito. Tente de novo.")
+    private fun apiException(status: Int, body: String): ApiException {
+        val error = runCatching { ApiJson.decodeFromString<ErrorBody>(body) }.getOrNull()
+        return ApiException(status, error?.code.orEmpty(), error?.message ?: "O servidor não respondeu direito. Tente de novo.")
+    }
 
     private inline fun <reified T> encode(value: T) = ApiJson.encodeToString(value)
 
     private inline fun <reified T> decode(text: String): T = try {
         ApiJson.decodeFromString(text)
-    } catch (e: SerializationException) {
+    } catch (e: IllegalArgumentException) { // JSON ou base64 inválido
         throw IOException(e)
     }
 

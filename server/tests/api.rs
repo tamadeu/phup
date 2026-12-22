@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{App, hub::Hub, mail::Mailer, router};
 use reqwest::{Method, StatusCode};
@@ -106,8 +107,24 @@ impl Server {
         body["id"].as_str().unwrap().to_owned()
     }
 
-    async fn say(&self, from: &Person, chat: &str, text: &str) -> Value {
-        let body = json!({ "client_id": Uuid::new_v4(), "text": text });
+    /// Publica chaves de mentira: para o servidor, são só bytes.
+    async fn publish(&self, person: &Person, packages: &[&str]) {
+        let body = json!({
+            "key_packages": packages.iter().map(|p| b64(p)).collect::<Vec<_>>(),
+            "last_resort": b64("reserva"),
+        });
+        let (status, body) = self.call(Method::PUT, "/keys", &person.token, body).await;
+        assert_eq!(status, 204, "{body}");
+    }
+
+    async fn open(&self, from: &Person, chat: &str, generation: i32) -> (StatusCode, Value) {
+        let body = json!({ "client_id": Uuid::new_v4(), "generation": generation, "welcome": b64("convite") });
+        self.post(&format!("/chats/{chat}/group"), &from.token, body)
+            .await
+    }
+
+    async fn say(&self, from: &Person, chat: &str, generation: i32, text: &str) -> Value {
+        let body = message(generation, text);
         let (status, body) = self
             .post(&format!("/chats/{chat}/messages"), &from.token, body)
             .await;
@@ -217,104 +234,191 @@ async fn valida_email_e_perfil(db: PgPool) {
     assert_eq!(put("Ana Souza", "@Ana_1").await.1["username"], "ana_1");
 }
 
+fn b64(text: &str) -> String {
+    base64::engine::general_purpose::STANDARD.encode(text)
+}
+
+fn message(generation: i32, text: &str) -> Value {
+    json!({ "client_id": Uuid::new_v4(), "generation": generation, "payload": b64(text) })
+}
+
+async fn stored(db: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM envelopes")
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
 #[sqlx::test]
-async fn conversa_em_tempo_real(db: PgPool) {
-    let server = Server::start(db).await;
+async fn conversa_em_tempo_real_e_apaga_o_que_chegou(db: PgPool) {
+    let server = Server::start(db.clone()).await;
     let (ana, beto) = (server.person("ana").await, server.person("beto").await);
     let (mut ana_ws, mut beto_ws) = (server.socket(&ana).await, server.socket(&beto).await);
-
     let chat = server.chat(&ana, "@Beto").await;
     assert_eq!(server.chat(&beto, "ana").await, chat);
 
     let typing = json!({ "type": "typing", "chat_id": chat }).to_string();
     ana_ws.0.send(Frame::text(typing)).await.unwrap();
-    let event = beto_ws.next().await.unwrap();
+    assert_eq!(beto_ws.next().await.unwrap()["type"], "typing");
+
+    assert_eq!(server.open(&ana, &chat, 1).await.0, 204);
+    let sent = server.say(&ana, &chat, 1, "cifrado").await;
+    let invite = beto_ws.next().await.unwrap()["envelope"].clone();
     assert_eq!(
-        (&event["type"], &event["user_id"]),
-        (&json!("typing"), &json!(ana.id))
+        (&invite["kind"], &invite["generation"]),
+        (&json!("welcome"), &json!(1))
     );
+    let received = beto_ws.next().await.unwrap()["envelope"].clone();
+    assert_eq!(
+        (&received["id"], &received["payload"]),
+        (&sent["id"], &json!(b64("cifrado")))
+    );
+    assert_eq!(received["sender_id"], ana.id);
 
-    let sent = server.say(&ana, &chat, "  oi, Beto  ").await;
-    assert_eq!(sent["text"], "oi, Beto");
-    for socket in [&mut ana_ws, &mut beto_ws] {
-        assert_eq!(socket.next().await.unwrap()["message"], sent);
-    }
-    let listed = server.get("/chats", &beto.token).await;
-    assert_eq!(listed[0]["unread"], 1);
-    assert_eq!(listed[0]["peer"]["name"], "ANA");
-    assert_eq!(listed[0]["last_message"], sent);
+    let path = format!("/chats/{chat}/messages");
+    assert_eq!(
+        server.get(&path, &beto.token).await,
+        json!([invite, received])
+    );
+    assert_eq!(server.get(&path, &ana.token).await, json!([]));
+    assert_eq!(stored(&db).await, 2);
 
-    // O recibo não passa da última mensagem, mesmo com um id absurdo.
+    // O recibo não passa do último envelope, mesmo com um id absurdo.
     let body = json!({ "message_id": 999_999, "read": true });
-    let (status, _) = server
-        .post(&format!("/chats/{chat}/receipt"), &beto.token, body)
-        .await;
-    assert_eq!(status, 204);
+    let receipt = format!("/chats/{chat}/receipt");
+    assert_eq!(server.post(&receipt, &beto.token, body).await.0, 204);
     let event = ana_ws.next().await.unwrap();
-    assert_eq!(event["type"], "receipt");
     assert_eq!(
         (&event["read_id"], &event["delivered_id"]),
         (&sent["id"], &sent["id"])
     );
-    assert_eq!(server.get("/chats", &beto.token).await[0]["unread"], 0);
     assert_eq!(
         server.get("/chats", &ana.token).await[0]["peer_read_id"],
         sent["id"]
     );
+    assert_eq!(stored(&db).await, 0);
 }
 
 #[sqlx::test]
 async fn reenviar_nao_duplica(db: PgPool) {
-    let server = Server::start(db).await;
+    let server = Server::start(db.clone()).await;
     let (ana, beto) = (server.person("ana").await, server.person("beto").await);
     let chat = server.chat(&ana, "beto").await;
+    server.open(&ana, &chat, 1).await;
     let path = format!("/chats/{chat}/messages");
-    let body = json!({ "client_id": Uuid::new_v4(), "text": "oi" });
+    let body = message(1, "oi");
 
     let first = server.post(&path, &ana.token, body.clone()).await;
     let second = server.post(&path, &ana.token, body.clone()).await;
     assert_eq!(first, second);
     assert_eq!(server.post(&path, &beto.token, body).await.0, 409);
-    assert_eq!(
-        server
-            .get(&path, &ana.token)
-            .await
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(stored(&db).await, 2);
 }
 
 #[sqlx::test]
-async fn pagina_o_historico(db: PgPool) {
+async fn so_uma_pessoa_abre_cada_geracao(db: PgPool) {
     let server = Server::start(db).await;
-    let ana = server.person("ana").await;
-    server.person("beto").await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
     let chat = server.chat(&ana, "beto").await;
-    for n in 1..=60 {
-        server.say(&ana, &chat, &n.to_string()).await;
-    }
-    let page = async |query: String| {
-        let page = server
-            .get(&format!("/chats/{chat}/messages{query}"), &ana.token)
-            .await;
-        let page = page.as_array().unwrap().clone();
-        let text = |m: &Value| m["text"].as_str().unwrap().to_owned();
-        let first = page[0]["id"].clone();
-        (
-            page.len(),
-            text(&page[0]),
-            text(page.last().unwrap()),
-            first,
-        )
+    let messages = format!("/chats/{chat}/messages");
+
+    let early = server.post(&messages, &ana.token, message(0, "x")).await;
+    assert_eq!(early.1["code"], "group_stale");
+    let body = json!({ "client_id": Uuid::new_v4(), "generation": 1, "welcome": b64("c") });
+    let group = format!("/chats/{chat}/group");
+    assert_eq!(server.post(&group, &ana.token, body.clone()).await.0, 204);
+    assert_eq!(server.post(&group, &ana.token, body).await.0, 204);
+    assert_eq!(server.open(&beto, &chat, 1).await.1["code"], "group_taken");
+    assert_eq!(server.open(&beto, &chat, 2).await.0, 204);
+    let stale = server.post(&messages, &ana.token, message(1, "x")).await;
+    assert_eq!(stale.1["code"], "group_stale");
+    server.say(&ana, &chat, 2, "x").await;
+}
+
+#[sqlx::test]
+async fn cada_pacote_de_chaves_sai_uma_vez(db: PgPool) {
+    let server = Server::start(db).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let chat = server.chat(&ana, "beto").await;
+    let claim = async || {
+        let path = format!("/chats/{chat}/claim");
+        server.post(&path, &ana.token, json!({})).await.1
     };
-    let latest = page(String::new()).await;
-    assert_eq!((latest.0, &*latest.1, &*latest.2), (50, "11", "60"));
-    let older = page(format!("?before={}", latest.3)).await;
-    assert_eq!((older.0, &*older.1, &*older.2), (10, "1", "10"));
-    let newer = page(format!("?after={}", older.3)).await;
-    assert_eq!((newer.0, &*newer.1, &*newer.2), (50, "2", "51"));
+    assert_eq!(claim().await["code"], "peer_without_device");
+    server.publish(&beto, &["um", "dois"]).await;
+    assert_eq!(server.get("/keys", &beto.token).await["remaining"], 2);
+    for expected in ["um", "dois", "reserva", "reserva"] {
+        let claimed = claim().await;
+        assert_eq!(claimed["key_package"], b64(expected));
+        assert_eq!(claimed["generation"], 1);
+    }
+    assert_eq!(server.get("/keys", &beto.token).await["remaining"], 0);
+}
+
+#[sqlx::test]
+async fn trocar_de_aparelho_encerra_o_anterior(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let mut old_socket = server.socket(&beto).await;
+    server.publish(&beto, &["antigo"]).await;
+    let chat = server.chat(&ana, "beto").await;
+    server.open(&ana, &chat, 1).await;
+    server.say(&ana, &chat, 1, "para o antigo").await;
+    server.say(&beto, &chat, 1, "do antigo").await;
+    for _ in 0..2 {
+        assert_eq!(old_socket.next().await.unwrap()["type"], "envelope");
+    }
+    sqlx::query("DELETE FROM login_requests")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let code = server.code_for("beto@exemplo.com").await;
+    let body = json!({ "email": "beto@exemplo.com", "code": code });
+    let (_, login) = server.post("/auth/verify", "", body).await;
+    assert_eq!(login["user"]["username"], "beto");
+    let token = login["token"].as_str().unwrap();
+
+    assert_eq!(old_socket.next().await, None);
+    let (status, _) = server
+        .call(Method::GET, "/me", &beto.token, Value::Null)
+        .await;
+    assert_eq!(status, 401);
+    // O que esperava pelo aparelho antigo some; o que ele mandou continua na fila da Ana.
+    let path = format!("/chats/{chat}/messages");
+    assert_eq!(server.get(&path, token).await, json!([]));
+    assert_eq!(
+        server.get(&path, &ana.token).await[0]["payload"],
+        b64("do antigo")
+    );
+    let listed = server.get("/chats", token).await;
+    assert_eq!(
+        (&listed[0]["generation"], &listed[0]["ready"]),
+        (&json!(2), &json!(false))
+    );
+    let claim = format!("/chats/{chat}/claim");
+    let (_, claimed) = server.post(&claim, &ana.token, json!({})).await;
+    assert_eq!(claimed["code"], "peer_without_device");
+}
+
+#[sqlx::test]
+async fn entrega_a_fila_em_paginas(db: PgPool) {
+    let server = Server::start(db).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let chat = server.chat(&ana, "beto").await;
+    server.open(&ana, &chat, 1).await;
+    for n in 1..=60 {
+        server.say(&ana, &chat, 1, &n.to_string()).await;
+    }
+    let path = format!("/chats/{chat}/messages");
+    let first = server.get(&path, &beto.token).await;
+    let first = first.as_array().unwrap();
+    assert_eq!(first.len(), 50);
+    let rest = server
+        .get(&format!("{path}?after={}", first[49]["id"]), &beto.token)
+        .await;
+    assert_eq!(rest.as_array().unwrap().len(), 11);
+    assert_eq!(rest[10]["payload"], b64("60"));
 }
 
 #[sqlx::test]
@@ -326,15 +430,19 @@ async fn estranhos_nao_entram_na_conversa(db: PgPool) {
         server.person("eva").await,
     );
     let chat = server.chat(&ana, "beto").await;
-    server.say(&ana, &chat, "segredo").await;
-
+    server.open(&ana, &chat, 1).await;
     let messages = format!("/chats/{chat}/messages");
     let (status, _) = server
         .call(Method::GET, &messages, &eva.token, Value::Null)
         .await;
     assert_eq!(status, 404);
-    let body = json!({ "client_id": Uuid::new_v4(), "text": "oi" });
-    assert_eq!(server.post(&messages, &eva.token, body).await.0, 404);
+    assert_eq!(
+        server.post(&messages, &eva.token, message(1, "x")).await.0,
+        404
+    );
+    assert_eq!(server.open(&eva, &chat, 2).await.0, 404);
+    let claim = format!("/chats/{chat}/claim");
+    assert_eq!(server.post(&claim, &eva.token, json!({})).await.0, 404);
     let body = json!({ "message_id": 1, "read": true });
     let receipt = format!("/chats/{chat}/receipt");
     assert_eq!(server.post(&receipt, &eva.token, body).await.0, 404);

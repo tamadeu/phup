@@ -17,7 +17,9 @@ interface ChatRepository {
     fun send(chatId: String, text: String)
     fun markRead(chatId: String)
     fun onTyping(chatId: String)
-    fun loadOlder(chatId: String)
+
+    /** Números para as duas pessoas compararem. `null` enquanto a conversa não tem chaves. */
+    fun securityCode(chatId: String): String?
 
     /** Devolve o id da conversa. */
     suspend fun startChat(username: String): String

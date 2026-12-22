@@ -5,11 +5,44 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Endereço do servidor, como https://chat.exemplo.com. Vazio: o app abre com dados fictícios.
-val apiUrl = providers.gradleProperty("phup.apiUrl")
-    .orElse(providers.environmentVariable("PHUP_API_URL"))
-    .getOrElse("")
-    .trimEnd('/')
+val apiUrl = providers.gradleProperty("phup.apiUrl").get().trimEnd('/')
+
+// O núcleo de criptografia, em Rust: uma biblioteca para cada processador e a ponte em Kotlin.
+val cryptoDir = rootDir.resolve("../crypto")
+val nativeLibs = layout.buildDirectory.dir("rust/jniLibs")
+val bindings = layout.buildDirectory.dir("rust/kotlin")
+
+val cargoHost by tasks.registering(Exec::class) {
+    description = "Compila a criptografia para este computador (testes e geração da ponte)."
+    workingDir = cryptoDir
+    commandLine("cargo", "build", "--locked", "--lib")
+}
+
+val cargoBindings by tasks.registering(Exec::class) {
+    description = "Gera a ponte em Kotlin."
+    dependsOn(cargoHost)
+    workingDir = cryptoDir
+    commandLine(
+        "cargo", "run", "--locked", "--quiet", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
+        "generate", "--library", "target/debug/" + System.mapLibraryName("phup_crypto"),
+        "--language", "kotlin", "--no-format", "--out-dir", bindings.get().asFile.path,
+    )
+}
+
+val cargoAndroid by tasks.registering(Exec::class) {
+    description = "Compila a criptografia para Android."
+    workingDir = cryptoDir
+    commandLine(
+        "cargo", "ndk", "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64", "--platform", "26",
+        "-o", nativeLibs.get().asFile.path, "build", "--locked", "--release", "--lib",
+    )
+}
+
+tasks.named("preBuild") { dependsOn(cargoBindings, cargoAndroid) }
+
+tasks.withType<Test>().configureEach {
+    systemProperty("jna.library.path", cryptoDir.resolve("target/debug").path)
+}
 
 android {
     namespace = "br.com.kobbo.phup"
@@ -19,9 +52,14 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
+    }
+
+    sourceSets["main"].apply {
+        kotlin.srcDir(bindings)
+        jniLibs.srcDir(nativeLibs)
     }
 
     buildFeatures {
@@ -53,6 +91,9 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.core.ktx)
 
+    implementation(variantOf(libs.jna) { artifactType("aar") })
+
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }

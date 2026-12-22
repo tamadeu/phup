@@ -3,6 +3,7 @@ pub mod chats;
 pub mod config;
 pub mod error;
 pub mod hub;
+pub mod keys;
 pub mod mail;
 pub mod users;
 
@@ -31,14 +32,17 @@ pub fn router(app: App) -> Router {
         .route("/v1/auth/verify", post(auth::verify))
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/me", get(users::me).put(users::update_me))
+        .route("/v1/keys", get(keys::remaining).put(keys::replace))
         .route("/v1/chats", get(chats::list).post(chats::create))
         .route(
             "/v1/chats/{id}/messages",
-            get(chats::messages).post(chats::send),
+            get(chats::envelopes).post(chats::send),
         )
+        .route("/v1/chats/{id}/claim", post(chats::claim))
+        .route("/v1/chats/{id}/group", post(chats::open_group))
         .route("/v1/chats/{id}/receipt", post(chats::receipt))
         .route("/v1/ws", get(hub::connect))
-        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(DefaultBodyLimit::max(320 * 1024))
         .with_state(app)
 }
 

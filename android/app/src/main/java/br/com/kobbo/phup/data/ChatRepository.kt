@@ -21,6 +21,12 @@ interface ChatRepository {
     /** Números para as duas pessoas compararem. `null` enquanto a conversa não tem chaves. */
     fun securityCode(chatId: String): String?
 
+    /**
+     * Busca as mensagens com o app fechado e devolve as conversas que receberam alguma.
+     * Falha com [java.io.IOException] se não houver rede.
+     */
+    suspend fun fetch(): List<Chat>
+
     /** Devolve o id da conversa. */
     suspend fun startChat(username: String): String
 }

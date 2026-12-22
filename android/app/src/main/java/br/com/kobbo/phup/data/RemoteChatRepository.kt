@@ -10,6 +10,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import uniffi.phup_crypto.CryptoException
@@ -43,6 +46,8 @@ class RemoteChatRepository(
     deviceId: String,
     private val store: ChatStore,
     private val foreground: StateFlow<Boolean>,
+    /** Endereço deste aparelho no Firebase, quando houver. */
+    private val pushToken: StateFlow<String?>,
     private val scope: CoroutineScope,
     private val onUnauthorized: () -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -88,9 +93,12 @@ class RemoteChatRepository(
     override val typing = _typing.asStateFlow()
     private val typingTimeouts = HashMap<String, Job>()
     private var lastTypingSent = 0L
+    private var registeredPush: String? = null
+    private val syncing = Mutex()
     private val outbox = Channel<Unit>(Channel.CONFLATED)
 
     init {
+        scope.launch { pushToken.collect { attempt { registerPush() } } }
         scope.launch { foreground.collectLatest { if (it) stayConnected() } }
         scope.launch {
             var wait = FIRST_RETRY
@@ -152,6 +160,7 @@ class RemoteChatRepository(
             attempt {
                 api.listen(
                     onOpen = {
+                        registerPush()
                         publishKeys()
                         sync()
                         wait = 1_000L
@@ -164,6 +173,27 @@ class RemoteChatRepository(
             wait = (wait * 2).coerceAtMost(30_000L)
         }
     }
+
+    private suspend fun registerPush() {
+        val token = pushToken.value ?: return
+        if (token == registeredPush) return
+        api.registerPush(token)
+        registeredPush = token
+    }
+
+    override suspend fun fetch(): List<Chat> = scope.async {
+        val before = stored.value.associate { it.id to it.syncedId }
+        try {
+            sync()
+        } catch (e: ApiException) {
+            if (e.status != 401) throw e
+            onUnauthorized()
+        }
+        val news = stored.value.filter { chat ->
+            chat.unread > 0 && chat.messages.any { !it.mine && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
+        }
+        toChats(news)
+    }.await()
 
     /** Deixa chaves públicas no servidor para outras pessoas conseguirem abrir conversas. */
     private suspend fun publishKeys() {
@@ -181,7 +211,7 @@ class RemoteChatRepository(
     }
 
     /** Busca o que mudou enquanto o app esteve desconectado. */
-    private suspend fun sync() {
+    private suspend fun sync() = syncing.withLock {
         for (remote in api.chats()) sync(remote)
     }
 
@@ -494,6 +524,7 @@ class RemoteChatRepository(
                             else -> Delivery.Sent
                         },
                         day = day(message.sentAt),
+                        sentAt = message.sentAt,
                     )
                 },
                 listTime = chat.messages.lastOrNull()?.sentAt

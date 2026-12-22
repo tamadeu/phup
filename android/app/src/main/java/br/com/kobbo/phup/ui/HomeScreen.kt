@@ -63,6 +63,7 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.Moment
 import br.com.kobbo.phup.data.Profile
+import br.com.kobbo.phup.push.Notifier
 
 @Composable
 fun HomeScreen(
@@ -508,6 +509,7 @@ private fun EmptyText(text: String) {
 @Composable
 private fun YouTab(me: Profile, onLogout: (() -> Unit)?) {
     var leaving by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
     TabPage(
         header = {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -521,7 +523,7 @@ private fun YouTab(me: Profile, onLogout: (() -> Unit)?) {
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(listPadding(top = 14))) {
             Setting(PhupIcons.Shield, "Privacidade", "Visto por último, foto, bloqueados")
-            Setting(PhupIcons.Bell, "Notificações", "Sons, grupos, horário de silêncio")
+            Setting(PhupIcons.Bell, "Notificações", "Som, vibração e tela bloqueada") { Notifier.openSettings(context) }
             Setting(PhupIcons.Sun, "Aparência", "Cores, papel de parede, tema escuro")
             Setting(PhupIcons.Storage, "Armazenamento", "Fotos, vídeos e backups")
             Setting(PhupIcons.Devices, "Aparelhos conectados", "Computador e tablet")

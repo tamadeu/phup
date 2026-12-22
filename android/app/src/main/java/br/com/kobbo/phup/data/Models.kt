@@ -33,6 +33,7 @@ data class Message(
     val author: String? = null,
     val replyTo: Reply? = null,
     val day: String = "Hoje",
+    val sentAt: Long = 0,
 )
 
 data class Reply(val author: String, val text: String)

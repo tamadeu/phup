@@ -5,14 +5,15 @@ pub mod error;
 pub mod hub;
 pub mod keys;
 pub mod mail;
+pub mod push;
 pub mod users;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
     extract::{DefaultBodyLimit, State},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use sqlx::PgPool;
 
@@ -21,6 +22,9 @@ pub struct App {
     pub db: PgPool,
     pub mailer: mail::Mailer,
     pub hub: hub::Hub,
+    pub pusher: push::Pusher,
+    /// Quanto esperar o recibo de quem parece conectado antes de avisar pelo Firebase.
+    pub push_grace: Duration,
     pub secret: Arc<str>,
     pub trust_proxy: bool,
 }
@@ -33,6 +37,7 @@ pub fn router(app: App) -> Router {
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/me", get(users::me).put(users::update_me))
         .route("/v1/keys", get(keys::remaining).put(keys::replace))
+        .route("/v1/push", put(push::register))
         .route("/v1/chats", get(chats::list).post(chats::create))
         .route(
             "/v1/chats/{id}/messages",

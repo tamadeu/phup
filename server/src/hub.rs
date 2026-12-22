@@ -55,6 +55,10 @@ impl Hub {
         }
     }
 
+    pub fn is_online(&self, user: Uuid) -> bool {
+        self.0.lock().unwrap().contains_key(&user)
+    }
+
     /// Derruba as conexões da pessoa, menos as da sessão `except`.
     pub fn close(&self, user: Uuid, except: Option<Uuid>) {
         if let Some(connections) = self.0.lock().unwrap().get_mut(&user) {

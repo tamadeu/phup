@@ -92,6 +92,7 @@ class ApiException(val status: Int, val code: String, override val message: Stri
 /** Chamadas de uma conta já conectada. */
 interface ChatApi {
     suspend fun remainingKeys(): Int
+    suspend fun registerPush(token: String)
     suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray)
     suspend fun chats(): List<ChatDto>
     suspend fun createChat(username: String): ChatDto
@@ -139,6 +140,9 @@ private class GroupBody(val clientId: String, val generation: Int, val welcome: 
 private class KeysBody(val keyPackages: List<Base64Bytes>, val lastResort: Base64Bytes)
 
 @Serializable
+private class PushBody(val token: String)
+
+@Serializable
 private class RemainingDto(val remaining: Int)
 
 @Serializable
@@ -173,6 +177,10 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     override suspend fun createChat(username: String): ChatDto = decode(call("POST", "/chats", encode(ChatBody(username))))
 
     override suspend fun remainingKeys(): Int = decode<RemainingDto>(call("GET", "/keys")).remaining
+
+    override suspend fun registerPush(token: String) {
+        call("PUT", "/push", encode(PushBody(token)))
+    }
 
     override suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray) {
         call("PUT", "/keys", encode(KeysBody(keyPackages, lastResort)))

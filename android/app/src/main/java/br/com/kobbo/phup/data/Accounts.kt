@@ -24,6 +24,7 @@ class Accounts(
     private val context: Context,
     private val api: HttpApi,
     private val foreground: StateFlow<Boolean>,
+    private val pushToken: StateFlow<String?>,
     private val scope: CoroutineScope,
 ) {
     private val preferences = context.getSharedPreferences("conta", Context.MODE_PRIVATE)
@@ -105,7 +106,7 @@ class Accounts(
         accountScope = own
         val store = SqliteChatStore(context, user.id)
         return AccountState.Ready(
-            RemoteChatRepository(api.withToken(token), user, deviceId, store, foreground, own, ::expire),
+            RemoteChatRepository(api.withToken(token), user, deviceId, store, foreground, pushToken, own, ::expire),
         )
     }
 }

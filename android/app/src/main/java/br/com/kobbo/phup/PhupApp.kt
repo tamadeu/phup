@@ -39,6 +39,7 @@ class PhupApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 foreground.value = true
+                requestPushToken()
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -56,7 +57,11 @@ class PhupApp : Application() {
             .setApiKey(BuildConfig.FIREBASE_KEY)
             .build()
         FirebaseApp.initializeApp(this, options)
-        // Sem os serviços do Google no aparelho, o token não vem e o app segue sem notificações.
+    }
+
+    /** Sem os serviços do Google no aparelho, o token nunca vem e o app segue sem notificações. */
+    private fun requestPushToken() {
+        if (BuildConfig.FIREBASE_APP.isEmpty() || pushToken.value != null) return
         FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken.value = it }
     }
 }

@@ -420,11 +420,12 @@ class RemoteChatRepository(
                 val sealed = try {
                     api.downloadFile(chat.id, file.id)
                 } catch (e: ApiException) {
-                    when (e.status) {
-                        401 -> onUnauthorized().also { return true }
-                        404 -> null
-                        else -> return false
+                    if (e.status == 401) {
+                        onUnauthorized()
+                        return true
                     }
+                    if (e.status != 404) return false
+                    null
                 } catch (_: IOException) {
                     return false
                 }

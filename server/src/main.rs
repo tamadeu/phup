@@ -1,7 +1,7 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use phup_server::{App, config::Config, hub::Hub, mail::Mailer, router};
+use phup_server::{App, config::Config, hub::Hub, mail::Mailer, push, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
 use tracing_subscriber::EnvFilter;
@@ -19,10 +19,19 @@ async fn main() -> anyhow::Result<()> {
         .context("não foi possível conectar ao PostgreSQL")?;
     sqlx::migrate!().run(&db).await?;
 
+    let pusher = match config.fcm {
+        Some(account) => push::Pusher::Fcm(Arc::new(push::Fcm::new(&account)?)),
+        None => {
+            tracing::warn!("sem FCM_SERVICE_ACCOUNT: as notificações estão desligadas");
+            push::Pusher::Off
+        }
+    };
     let app = App {
         db,
         mailer: Mailer::new(config.mail)?,
         hub: Hub::default(),
+        pusher,
+        push_grace: Duration::from_secs(5),
         secret: config.secret.into(),
         trust_proxy: config.trust_proxy,
     };

@@ -8,6 +8,8 @@ pub struct Config {
     /// Atrás do Traefik, o IP real vem no X-Forwarded-For.
     pub trust_proxy: bool,
     pub mail: MailConfig,
+    /// JSON da conta de serviço do Firebase. Sem ele, não há notificações.
+    pub fcm: Option<String>,
 }
 
 pub enum MailConfig {
@@ -41,15 +43,17 @@ impl Config {
             secret,
             trust_proxy: flag("TRUST_PROXY"),
             mail,
+            fcm: optional("FCM_SERVICE_ACCOUNT"),
         })
     }
 }
 
 fn required(name: &str) -> anyhow::Result<String> {
-    std::env::var(name)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .with_context(|| format!("defina a variável {name}"))
+    optional(name).with_context(|| format!("defina a variável {name}"))
+}
+
+fn optional(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
 fn flag(name: &str) -> bool {

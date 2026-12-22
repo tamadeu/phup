@@ -373,7 +373,9 @@ fn fingerprint(user_id: &str, public_key: &[u8]) -> String {
     hash.update(user_id);
     hash.update(public_key);
     hash.finalize()
-        .chunks_exact(5)
+        .as_chunks::<5>()
+        .0
+        .iter()
         .take(6)
         .map(|chunk| {
             let number = chunk.iter().fold(0u64, |n, byte| n << 8 | u64::from(*byte));

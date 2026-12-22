@@ -12,6 +12,7 @@ services:
       PHUP_SECRET: ${PHUP_SECRET}
       SMTP_URL: ${SMTP_URL}
       MAIL_FROM: ${MAIL_FROM}
+      FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
       TRUST_PROXY: "true"
     expose:
       - "8080"

@@ -122,6 +122,8 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun onTyping(chatId: String) = Unit
 
+    override suspend fun fetch() = emptyList<Chat>()
+
     override fun securityCode(chatId: String): String? = null
 
     override suspend fun startChat(username: String): String = error("indisponível na demonstração")

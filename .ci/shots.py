@@ -60,23 +60,11 @@ tap('Mensagem'); typ('segredo do bolo'); tap('Enviar'); time.sleep(3); shot('2-e
 print('NA FILA', db("select kind,generation,length(payload),position('segredo' in encode(payload,'escape')) from envelopes"))
 print('BIA LEU',bia.read()); print('DEPOIS DE LER', db('select count(*) from envelopes'))
 
-def wake(n):
-    print(adb('shell','am','broadcast','-n','br.com.kobbo.phup/com.google.firebase.iid.FirebaseInstanceIdReceiver','-a','com.google.android.c2dm.intent.RECEIVE','--es','type','wake','--es','google.message_id',n).decode()[-90:])
-def notes():
-    d=adb('shell','dumpsys','notification','--noredact').decode(); print('NOTIFICACOES',re.findall(r'NotificationRecord\(\S+ pkg=br.com.kobbo.phup.*?tag=(\S+)',d), re.findall(r'android.text=\S+ \((.*?)\)',d)[:4])
-adb('root'); time.sleep(4); adb('wait-for-device')
-adb('shell','input','keyevent','4'); adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1)
-print('PROCESSO', adb('shell','pidof','br.com.kobbo.phup'))
-bia.say('Você viu o jogo?'); bia.say('Que virada!'); wake('m1'); time.sleep(8); notes()
-print('FILA DEPOIS DO AVISO', db('select count(*) from envelopes'))
-adb('shell','cmd','statusbar','expand-notifications'); shot('3-notificacao'); 
-tap('Que virada!'); time.sleep(4); shot('4-aberta-pela-notificacao'); notes()
-# tela bloqueada
-adb('shell','settings','put','secure','lock_screen_allow_private_notifications','0'); adb('shell','locksettings','set-pin','1234')
-adb('shell','input','keyevent','3'); time.sleep(2); adb('shell','input','keyevent','26'); time.sleep(2)
-bia.say('Mensagem secreta'); wake('m2'); time.sleep(6); adb('shell','input','keyevent','224'); shot('5-tela-bloqueada')
-adb('shell','input','keyevent','82'); time.sleep(1); adb('shell','input','text','1234'); adb('shell','input','keyevent','66'); time.sleep(2); adb('shell','locksettings','clear','--old','1234')
-# sem rede
-adb('shell','cmd','connectivity','airplane-mode','enable'); time.sleep(3); wake('m3'); time.sleep(18); notes()
-adb('shell','cmd','statusbar','expand-notifications'); shot('6-sem-rede'); adb('shell','cmd','connectivity','airplane-mode','disable')
-open('shots/log.txt','wb').write(adb('logcat','-d','-b','crash')+b'\n=====\n'+adb('logcat','-d','-s','AndroidRuntime:E','FirebaseMessaging:*','FirebaseApp:*'))
+
+for _ in range(30):
+    r=db("select length(push_token) from sessions s join users u on u.id=s.user_id where u.username='talles'")
+    if r: break
+    time.sleep(2)
+print('TOKEN DO FIREBASE NO SERVIDOR (tamanho):', r or 'NENHUM')
+log=adb('logcat','-d','-s','FirebaseMessaging:*','FirebaseInstallations:*').decode()
+print('ERROS', [l[33:200] for l in log.splitlines() if ' E ' in l or ' W ' in l][:8])

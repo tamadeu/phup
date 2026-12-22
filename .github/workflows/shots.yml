@@ -20,12 +20,19 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "crypto\nserver" }
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android && cargo install cargo-ndk --version 4.1.2 --locked
       - run: |
           set -o pipefail
           cd android && ./gradlew testDebugUnitTest assembleDebug -Pphup.apiUrl=http://10.0.2.2:8080 --console=plain 2>&1 | tee build.log
       - if: failure()
         run: |
-          grep -E '^e: |FAILED|error:|went wrong|Could not|Assert|Exception' -A1 android/build.log | grep -v '^--' | head -10 | while IFS= read -r l; do echo "::error::$l"; done
+          msg=$(grep -E '^e: |FAILED|error|went wrong|Could not|Assert|Exception|expected' -A2 android/build.log | grep -v '^--' | head -60 | cut -c1-400 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g'); echo "::error::$msg"
+          find android/app/build/test-results -name '*.xml' | xargs grep -hE -A3 '<failure' | cut -c1-300 | head -40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/^/::error::/'
+      - run: |
+          cd crypto && cargo run -q --features bindgen --bin uniffi-bindgen -- generate --library target/debug/libphup_crypto.so --language python --no-format --out-dir ../.ci/bind
+          cp target/debug/libphup_crypto.so ../.ci/bind/
       - run: cd server && cargo build --locked
       - run: |
           DATABASE_URL=postgres://postgres:teste@localhost:5432/postgres PHUP_SECRET=0123456789012345678901234567890123456789 PHUP_DEV_LOG_CODES=true NO_COLOR=1 nohup server/target/debug/phup-server > server.log 2>&1 &

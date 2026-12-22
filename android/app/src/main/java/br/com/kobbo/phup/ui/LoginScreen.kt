@@ -87,7 +87,7 @@ fun rememberRequest(): RequestState {
 }
 
 @Composable
-fun LoginScreen(accounts: Accounts) {
+fun LoginScreen(accounts: Accounts, notice: String?) {
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var codeSent by rememberSaveable { mutableStateOf(false) }
@@ -102,7 +102,7 @@ fun LoginScreen(accounts: Accounts) {
     BackHandler(enabled = codeSent) { changeEmail() }
 
     if (!codeSent) {
-        EntryPage("Oi! Qual é o seu e-mail?", "Vamos mandar um código para você entrar. Não precisa de senha.") {
+        EntryPage("Oi! Qual é o seu e-mail?", notice ?: "Vamos mandar um código para você entrar. Não precisa de senha.") {
             PhupField(email, { email = it }, "E-mail", keyboard = KeyboardType.Email, error = request.error)
             PhupButton("Receber código", enabled = email.isNotBlank(), busy = request.busy) {
                 request.run {
@@ -112,7 +112,7 @@ fun LoginScreen(accounts: Accounts) {
             }
         }
     } else {
-        EntryPage("Digite o código", "Enviamos 6 números para ${email.trim()}. Eles valem por 10 minutos.") {
+        EntryPage("Digite o código", "Enviamos 6 números para ${email.trim()}. Eles valem por 10 minutos. Se a sua conta estiver aberta em outro aparelho, ela sai de lá.") {
             PhupField(
                 value = code,
                 onChange = { typed ->

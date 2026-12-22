@@ -1,0 +1,27 @@
+name: Criptografia
+
+on:
+  push:
+    branches: [main]
+    paths: ["crypto/**", ".github/workflows/crypto.yml"]
+  pull_request:
+    paths: ["crypto/**", ".github/workflows/crypto.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: crypto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked

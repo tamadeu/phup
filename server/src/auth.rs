@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    App,
+    App, chats,
     error::{Error, Result},
     users::User,
 };
@@ -139,6 +139,8 @@ pub struct VerifyRequest {
 #[derive(Serialize)]
 pub struct LoginResponse {
     token: String,
+    /// Identifica o aparelho nas chaves de criptografia.
+    device_id: Uuid,
     user: User,
 }
 
@@ -184,22 +186,38 @@ pub async fn verify(
     .await?;
     let token = hex::encode(rand::rng().random::<[u8; 32]>());
     let device: String = body.device.chars().take(80).collect();
-    sqlx::query("INSERT INTO sessions (user_id, token_hash, device) VALUES ($1, $2, $3)")
+    // Uma conta fica em um aparelho por vez: entrar aqui encerra a sessão do anterior.
+    chats::forget_device(&mut tx, user.id).await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
         .bind(user.id)
-        .bind(hash_token(&token))
-        .bind(device)
         .execute(&mut *tx)
         .await?;
+    let device_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO sessions (user_id, token_hash, device) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(user.id)
+    .bind(hash_token(&token))
+    .bind(device)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(Json(LoginResponse { token, user }))
+    app.hub.close(user.id, Some(device_id));
+    Ok(Json(LoginResponse {
+        token,
+        device_id,
+        user,
+    }))
 }
 
 pub async fn logout(State(app): State<App>, session: Session) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    chats::forget_device(&mut tx, session.user_id).await?;
     sqlx::query("DELETE FROM sessions WHERE id = $1")
         .bind(session.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
-    app.hub.close_session(session.user_id, session.id);
+    tx.commit().await?;
+    app.hub.close(session.user_id, None);
     Ok(StatusCode::NO_CONTENT)
 }
 

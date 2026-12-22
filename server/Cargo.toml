@@ -10,6 +10,7 @@ name = "phup_server"
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
 futures-util = "0.3"
 hex = "0.4"
 hmac = "0.12"

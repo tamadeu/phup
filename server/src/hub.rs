@@ -15,24 +15,22 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::mpsc, time};
 use uuid::Uuid;
 
-use crate::{App, auth::Session, chats, chats::Message};
+use crate::{App, auth::Session, chats, chats::Envelope};
 
 /// Eventos perdidos não são guardados: ao reconectar, o app busca o que faltou pela API.
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    Message {
-        message: Message,
+    Envelope {
+        envelope: Envelope,
     },
     Receipt {
         chat_id: Uuid,
-        user_id: Uuid,
         delivered_id: i64,
         read_id: i64,
     },
     Typing {
         chat_id: Uuid,
-        user_id: Uuid,
     },
 }
 
@@ -57,9 +55,10 @@ impl Hub {
         }
     }
 
-    pub fn close_session(&self, user: Uuid, session: Uuid) {
+    /// Derruba as conexões da pessoa, menos as da sessão `except`.
+    pub fn close(&self, user: Uuid, except: Option<Uuid>) {
         if let Some(connections) = self.0.lock().unwrap().get_mut(&user) {
-            connections.retain(|c| c.session != session);
+            connections.retain(|c| Some(c.session) == except);
         }
     }
 
@@ -138,7 +137,6 @@ async fn handle(app: &App, session: &Session, text: &str) {
         return;
     };
     if let Ok(peer) = chats::peer_of(app, chat_id, session.user_id).await {
-        let user_id = session.user_id;
-        app.hub.send(peer, &Event::Typing { chat_id, user_id });
+        app.hub.send(peer, &Event::Typing { chat_id });
     }
 }

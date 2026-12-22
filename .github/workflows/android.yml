@@ -3,9 +3,9 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "crypto/**", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "crypto/**", ".github/workflows/android.yml"]
 
 permissions:
   contents: read
@@ -24,10 +24,14 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - name: Preparar o Rust para Android
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
       - name: Testar e gerar o APK
-        env:
-          # Settings > Secrets and variables > Actions > Variables. Sem ela, o APK usa dados fictícios.
-          PHUP_API_URL: ${{ vars.PHUP_API_URL }}
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest assembleDebug --console=plain 2>&1 | tee build.log

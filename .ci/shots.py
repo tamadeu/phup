@@ -61,10 +61,16 @@ print('NA FILA', db("select kind,generation,length(payload),position('segredo' i
 print('BIA LEU',bia.read()); print('DEPOIS DE LER', db('select count(*) from envelopes'))
 
 
-for _ in range(30):
-    r=db("select length(push_token) from sessions s join users u on u.id=s.user_id where u.username='talles'")
+
+q="select length(push_token) from sessions s join users u on u.id=s.user_id where u.username='talles'"
+print('PLAY SERVICES', re.findall(r'versionName=(\S+)',adb('shell','dumpsys','package','com.google.android.gms').decode())[:1], 'HORA', adb('shell','date').decode().strip())
+r=''
+for n in range(12):
+    r=db(q)
     if r: break
-    time.sleep(2)
-print('TOKEN DO FIREBASE NO SERVIDOR (tamanho):', r or 'NENHUM')
-log=adb('logcat','-d','-s','FirebaseMessaging:*','FirebaseInstallations:*').decode()
-print('ERROS', [l[33:200] for l in log.splitlines() if ' E ' in l or ' W ' in l][:8])
+    adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','am','start','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(20)
+print('TOKEN DO FIREBASE NO SERVIDOR (tamanho):', r or 'NENHUM', 'tentativas', n)
+log=adb('logcat','-d').decode(errors='replace')
+print('ERROS', '\n'.join([l[:230] for l in log.splitlines() if re.search(r'FirebaseMess|FirebaseInst|GCM|Checkin|FCM|AUTHENTICATION',l) and re.search(r' [EW] ',l)][:25]))
+if r:
+    adb('shell','input','keyevent','3'); time.sleep(2); shot('1')

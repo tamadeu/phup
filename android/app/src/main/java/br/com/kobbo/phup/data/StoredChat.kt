@@ -3,7 +3,7 @@ package br.com.kobbo.phup.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-enum class Kind { Text, Notice, Unreadable }
+enum class Kind { Text, Notice, Unreadable, Photo, Audio }
 
 class StoredMessage(
     /** O mesmo id nos dois aparelhos; é ele que evita mensagem repetida. */
@@ -18,16 +18,34 @@ class StoredMessage(
     /** Já cifrada, para um reenvio repetir exatamente os mesmos bytes. */
     val payload: ByteArray? = null,
     val generation: Int = 0,
+    val file: StoredFile? = null,
 ) {
-    val pending get() = mine && kind == Kind.Text && serverId == null && !failed
+    val fromPerson get() = kind == Kind.Text || file != null
+    val pending get() = mine && fromPerson && serverId == null && !failed
+    val missingFile get() = !mine && file != null && !file.ready && !file.gone
 
     fun with(
         serverId: Long? = this.serverId,
         failed: Boolean = this.failed,
         payload: ByteArray? = this.payload,
         generation: Int = this.generation,
-    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation)
+        file: StoredFile? = this.file,
+    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file)
 }
+
+@Serializable
+data class StoredFile(
+    val id: String,
+    val key: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0,
+    val waveform: List<Int> = emptyList(),
+    val uploaded: Boolean = false,
+    /** O conteúdo aberto está neste aparelho. */
+    val ready: Boolean = false,
+    val gone: Boolean = false,
+)
 
 /** Um grupo que criei e que o servidor ainda não confirmou. */
 @Serializable
@@ -67,13 +85,13 @@ data class StoredChat(
     val unread get() = messages.count { !it.mine && it.kind != Kind.Notice && (it.serverId ?: 0) > readId }
     val lastActivity get() = messages.lastOrNull()?.sentAt ?: openedAt
 
-    fun change(key: String, transform: (StoredMessage) -> StoredMessage) =
-        copy(messages = messages.map { if (it.mine && it.key == key) transform(it) else it })
+    fun change(key: String, mine: Boolean = true, transform: (StoredMessage) -> StoredMessage) =
+        copy(messages = messages.map { if (it.mine == mine && it.key == key) transform(it) else it })
 
     /** O aparelho de destino mudou, e o que ele não recebeu se perdeu: volta tudo para a fila. */
     fun requeueUndelivered() = copy(
         messages = messages.map {
-            val lost = it.mine && it.kind == Kind.Text && (it.serverId ?: 0) > peerDeliveredId
+            val lost = it.mine && it.fromPerson && (it.serverId ?: 0) > peerDeliveredId
             if (lost) it.with(serverId = null, payload = null) else it
         },
     )

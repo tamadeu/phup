@@ -62,6 +62,7 @@ import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.summary
+import br.com.kobbo.phup.push.Notifier
 
 /** O mesmo limite do servidor. */
 private const val MAX_TEXT = 4_000
@@ -77,12 +78,14 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val chat = chats.find { it.contact.id == chatId } ?: return
     val backdrop = rememberBackdrop()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
     var composerHeight by remember { mutableIntStateOf(0) }
     val messages = remember(chat.messages) { chat.messages.asReversed() }
 
     // Enquanto a conversa está aberta, tudo o que chega já conta como lido.
     LaunchedEffect(chat.messages.lastOrNull()?.id) {
         repository.markRead(chatId)
+        Notifier.cancel(context, chatId)
         listState.animateScrollToItem(0)
     }
 

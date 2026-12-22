@@ -1,16 +1,20 @@
 package br.com.kobbo.phup.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import br.com.kobbo.phup.data.ChatRepository
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
-fun PhupNavigation(repository: ChatRepository, onLogout: (() -> Unit)?) {
+fun PhupNavigation(repository: ChatRepository, requestedChat: MutableStateFlow<String?>, onLogout: (() -> Unit)?) {
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val context = LocalContext.current
@@ -18,6 +22,8 @@ fun PhupNavigation(repository: ChatRepository, onLogout: (() -> Unit)?) {
     val openCall = { id: String ->
         if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.notReady()
     }
+
+    val requested by requestedChat.collectAsStateWithLifecycle()
 
     NavHost(nav, startDestination = "home") {
         composable("home") {
@@ -37,6 +43,17 @@ fun PhupNavigation(repository: ChatRepository, onLogout: (() -> Unit)?) {
         }
         composable("moment/{index}", listOf(navArgument("index") { type = NavType.IntType })) { entry ->
             MomentScreen(repository.moments[entry.arguments?.getInt("index") ?: 0], nav::popBackStack)
+        }
+    }
+
+    // Depois do NavHost, que precisa existir para a navegação funcionar.
+    LaunchedEffect(requested) {
+        val id = requested ?: return@LaunchedEffect
+        requestedChat.value = null
+        if (repository.chats.value.none { it.contact.id == id }) return@LaunchedEffect
+        nav.navigate("chat/$id") {
+            popUpTo("home")
+            launchSingleTop = true
         }
     }
 }

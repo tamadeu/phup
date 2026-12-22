@@ -13,6 +13,7 @@ use crate::{
     error::{Error, Result},
     hub::Event,
     keys::Blob,
+    push,
     users::{User, normalize_username},
 };
 
@@ -410,6 +411,7 @@ pub async fn send(
         sent_at: envelope.sent_at,
     };
     app.hub.send(peer, &Event::Envelope { envelope });
+    push::notify(&app, peer, sent.id);
     Ok(Json(sent))
 }
 

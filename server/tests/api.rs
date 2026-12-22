@@ -6,7 +6,13 @@ use std::{
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use phup_server::{App, hub::Hub, mail::Mailer, router};
+use phup_server::{
+    App,
+    hub::Hub,
+    mail::Mailer,
+    push::{Fcm, Outcome, Pusher},
+    router,
+};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -20,6 +26,7 @@ struct Server {
     host: String,
     http: reqwest::Client,
     mails: Arc<Mutex<Vec<(String, String)>>>,
+    pushes: Arc<Mutex<Vec<String>>>,
 }
 
 struct Person {
@@ -30,10 +37,13 @@ struct Person {
 impl Server {
     async fn start(db: PgPool) -> Self {
         let mails = Arc::default();
+        let pushes = Arc::default();
         let app = App {
             db,
             mailer: Mailer::Memory(Arc::clone(&mails)),
             hub: Hub::default(),
+            pusher: Pusher::Memory(Arc::clone(&pushes)),
+            push_grace: Duration::from_millis(300),
             secret: "segredo-de-teste".into(),
             trust_proxy: false,
         };
@@ -42,7 +52,12 @@ impl Server {
         let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
-        Self { host, http, mails }
+        Self {
+            host,
+            http,
+            mails,
+            pushes,
+        }
     }
 
     async fn call(
@@ -469,4 +484,107 @@ async fn sair_encerra_a_sessao_e_o_socket(db: PgPool) {
         .call(Method::GET, "/me", &ana.token, Value::Null)
         .await;
     assert_eq!(status, 401);
+}
+
+#[sqlx::test]
+async fn avisa_so_quem_nao_recebeu(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let chat = server.chat(&ana, "beto").await;
+    let register = async |person: &Person, token: &str| {
+        let body = json!({ "token": token });
+        let (status, _) = server.call(Method::PUT, "/push", &person.token, body).await;
+        assert_eq!(status, 204);
+    };
+    let pushed = async || {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        std::mem::take(&mut *server.pushes.lock().unwrap())
+    };
+    register(&beto, "celular-do-beto").await;
+
+    // O convite sozinho não vira notificação; a mensagem, sim.
+    server.open(&ana, &chat, 1).await;
+    assert!(pushed().await.is_empty());
+    server.say(&ana, &chat, 1, "oi").await;
+    assert_eq!(pushed().await, ["celular-do-beto"]);
+
+    // Conectado e confirmando: não precisa de aviso. Conectado e mudo: precisa.
+    let mut socket = server.socket(&beto).await;
+    let sent = server.say(&ana, &chat, 1, "de novo").await;
+    socket.next().await.unwrap();
+    let body = json!({ "message_id": sent["id"], "read": false });
+    let receipt = format!("/chats/{chat}/receipt");
+    server.post(&receipt, &beto.token, body).await;
+    assert!(pushed().await.is_empty());
+    server.say(&ana, &chat, 1, "alguém aí?").await;
+    assert_eq!(pushed().await, ["celular-do-beto"]);
+
+    // O mesmo aparelho passa para outra conta: a anterior para de avisar.
+    drop(socket);
+    let eva = server.person("eva").await;
+    register(&eva, "celular-do-beto").await;
+    server.say(&ana, &chat, 1, "sumiu").await;
+    assert!(pushed().await.is_empty());
+}
+
+#[tokio::test]
+async fn fala_com_o_firebase() {
+    use axum::{Json, Router, extract::Form, http::HeaderMap, routing::post};
+
+    let openssl = std::process::Command::new("openssl")
+        .args([
+            "genpkey",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            "rsa_keygen_bits:2048",
+        ])
+        .output()
+        .unwrap();
+    let logins = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&logins);
+    let google = Router::new()
+        .route(
+            "/token",
+            post(async move |Form(form): Form<Vec<(String, String)>>| {
+                *count.lock().unwrap() += 1;
+                assert_eq!(form[1].0, "assertion");
+                assert_eq!(form[1].1.split('.').count(), 3);
+                Json(json!({ "access_token": "acesso", "expires_in": 3600 }))
+            }),
+        )
+        .route(
+            "/v1/projects/phup-teste/messages:send",
+            post(async |headers: HeaderMap, Json(body): Json<Value>| {
+                assert_eq!(headers["authorization"], "Bearer acesso");
+                // Nada além do pedido para acordar pode ir para o Google.
+                assert_eq!(body["message"]["data"], json!({ "type": "wake" }));
+                assert_eq!(body["message"].as_object().unwrap().len(), 3);
+                match body["message"]["token"].as_str().unwrap() {
+                    "bom" => axum::http::StatusCode::OK,
+                    "sumiu" => axum::http::StatusCode::NOT_FOUND,
+                    _ => axum::http::StatusCode::BAD_REQUEST,
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, google).await.unwrap() });
+
+    let account = json!({
+        "project_id": "phup-teste",
+        "client_email": "phup@exemplo.com",
+        "private_key": String::from_utf8(openssl.stdout).unwrap(),
+        "token_uri": format!("{base}/token"),
+    });
+    let pusher = Pusher::Fcm(Arc::new(
+        Fcm::with_base(&b64(&account.to_string()), &base).unwrap(),
+    ));
+    assert_eq!(pusher.wake("bom").await.unwrap(), Outcome::Sent);
+    assert_eq!(pusher.wake("sumiu").await.unwrap(), Outcome::Gone);
+    assert!(pusher.wake("ruim").await.is_err());
+    assert_eq!(*logins.lock().unwrap(), 1);
+
+    let error = Fcm::new(r#"{"private_key":"SEGREDO"}"#).err().unwrap();
+    assert!(!format!("{error:?}").contains("SEGREDO"));
 }

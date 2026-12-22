@@ -100,6 +100,7 @@ private class FakeServer {
         private var expired = false
         private var events: Channel<EventDto>? = null
         val packages = mutableListOf<ByteArray>()
+        var push: String? = null
         private var reserve: ByteArray? = null
 
         fun drop() {
@@ -131,6 +132,11 @@ private class FakeServer {
         override suspend fun remainingKeys(): Int {
             check()
             return packages.size
+        }
+
+        override suspend fun registerPush(token: String) {
+            check()
+            push = token
         }
 
         override suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray) {
@@ -225,9 +231,10 @@ private class Phone(
     val api: FakeServer.FakeApi = server.login(user),
 ) {
     var signedOut = false
+    val foreground = MutableStateFlow(true)
     val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
     val repository = RemoteChatRepository(
-        api, UserDto(user, user, user), device, store, MutableStateFlow(true), scope,
+        api, UserDto(user, user, user), device, store, foreground, MutableStateFlow("endereco-$device"), scope,
         onUnauthorized = {
             signedOut = true
             scope.cancel()
@@ -414,6 +421,29 @@ class RemoteChatRepositoryTest {
         assertEquals("nao abriu", ana.texts[1])
         assertEquals("e agora?", beto.texts.last())
         assertFalse(ana.messages.any { it.content is Content.Notice })
+    }
+
+    @Test
+    fun `com o app fechado busca as mensagens uma vez e conta quem escreveu`() = runTest {
+        val (ana, beto) = phones()
+        assertEquals("endereco-b1", beto.api.push)
+        ana.say("oi")
+        runCurrent()
+        beto.foreground.value = false
+        runCurrent()
+
+        ana.say("esta ai?")
+        runCurrent()
+        assertEquals(listOf("oi"), beto.texts)
+        val news = beto.repository.fetch().single()
+        assertEquals(listOf("oi", "esta ai?"), news.messages.map { it.content.summary() })
+        assertEquals(2, news.unread)
+        runCurrent()
+        assertEquals(Delivery.Delivered, ana.messages.last().delivery)
+        assertEquals(emptyList<Any>(), beto.repository.fetch())
+
+        beto.api.online = false
+        assertTrue(runCatching { beto.repository.fetch() }.exceptionOrNull() is IOException)
     }
 
     @Test

@@ -7,6 +7,22 @@ plugins {
 
 val apiUrl = providers.gradleProperty("phup.apiUrl").get().trimEnd('/')
 
+// Baixado do console do Firebase. Sem ele, o app compila, mas não recebe notificações.
+val firebase: Map<String, String> = file("google-services.json").takeIf { it.exists() }?.let { file ->
+    val json = groovy.json.JsonSlurper().parse(file) as Map<*, *>
+    val project = json["project_info"] as Map<*, *>
+    val client = (json["client"] as List<*>).map { it as Map<*, *> }.first {
+        val info = (it["client_info"] as Map<*, *>)["android_client_info"] as Map<*, *>
+        info["package_name"] == "br.com.kobbo.phup"
+    }
+    mapOf(
+        "FIREBASE_PROJECT" to project["project_id"].toString(),
+        "FIREBASE_SENDER" to project["project_number"].toString(),
+        "FIREBASE_APP" to (client["client_info"] as Map<*, *>)["mobilesdk_app_id"].toString(),
+        "FIREBASE_KEY" to ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"].toString(),
+    )
+}.orEmpty()
+
 // O núcleo de criptografia, em Rust: uma biblioteca para cada processador e a ponte em Kotlin.
 val cryptoDir = rootDir.resolve("../crypto")
 val nativeLibs = layout.buildDirectory.dir("rust/jniLibs")
@@ -52,9 +68,12 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
+        for (name in listOf("FIREBASE_PROJECT", "FIREBASE_SENDER", "FIREBASE_APP", "FIREBASE_KEY")) {
+            buildConfigField("String", name, "\"${firebase[name].orEmpty()}\"")
+        }
     }
 
     sourceSets["main"].apply {
@@ -89,6 +108,7 @@ dependencies {
     implementation(libs.navigation.compose)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
+    implementation(libs.firebase.messaging)
     implementation(libs.core.ktx)
 
     implementation(variantOf(libs.jna) { artifactType("aar") })

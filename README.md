@@ -16,6 +16,7 @@ App de conversas da Kobbo.
 
 O que ela não cobre:
 
+- O Google sabe quando o aparelho recebe um aviso.
 - O servidor sabe quem conversa com quem, quando e o tamanho aproximado das mensagens.
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
 - Não há cópia de segurança. Perder o aparelho é perder as conversas.
@@ -58,11 +59,30 @@ O app usa o servidor de `phup.apiUrl`, em `android/gradle.properties`. Para outr
 
 Fora do emulador, o endereço precisa ser HTTPS. A cada mudança em `android/` ou `crypto/` na `main`, os testes rodam e o APK sai no artefato `phup-debug`.
 
+### Assinatura
+
+O Android só instala uma versão por cima da outra se as duas tiverem a mesma assinatura. Crie a chave uma vez, guarde uma cópia em lugar seguro e nunca a coloque no repositório:
+
+```sh
+keytool -genkeypair -keystore phup.jks -alias phup -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Phup"
+base64 -w0 phup.jks
+```
+
+No GitHub, em Settings > Secrets and variables > Actions, crie os segredos `PHUP_KEYSTORE_BASE64` e `PHUP_KEYSTORE_PASSWORD`.
+
+## Notificações
+
+O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado no nosso servidor e o abre no aparelho. O Google sabe que chegou algo e quando.
+
+1. No [console do Firebase](https://console.firebase.google.com), crie um projeto e adicione um app Android com o pacote `br.com.kobbo.phup`.
+2. Baixe o `google-services.json` e coloque em `android/app/`. Ele identifica o projeto e pode ir para o repositório.
+3. Em Configurações do projeto > Contas de serviço, gere uma chave privada. **Ela é secreta**: ponha o conteúdo em base64 na variável `FCM_SERVICE_ACCOUNT` do servidor.
+
 ## Etapas
 
 1. App navegável com dados fictícios (pronto)
 2. Login e conversa de texto entre duas pessoas, em tempo real (pronto), com criptografia de ponta a ponta
-3. Notificações, fotos e áudios
+3. Notificações (pronto, falta ligar o Firebase), fotos e áudios
 4. Grupos e Momentos
 5. Chamadas
 

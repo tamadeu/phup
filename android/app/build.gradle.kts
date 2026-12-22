@@ -81,6 +81,16 @@ android {
         jniLibs.srcDir(nativeLibs)
     }
 
+    // Uma chave fixa permite instalar uma versão por cima da outra sem perder as conversas.
+    System.getenv("PHUP_KEYSTORE")?.takeIf { it.isNotEmpty() }?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storePassword = System.getenv("PHUP_KEYSTORE_PASSWORD")
+            keyAlias = "phup"
+            keyPassword = System.getenv("PHUP_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

@@ -31,7 +31,19 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Preparar a assinatura
+        env:
+          KEYSTORE: ${{ secrets.PHUP_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::Sem PHUP_KEYSTORE_BASE64, este APK não atualiza os anteriores: seria preciso desinstalar e perder as conversas."
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/phup.jks"
+          echo "PHUP_KEYSTORE=$RUNNER_TEMP/phup.jks" >> "$GITHUB_ENV"
       - name: Testar e gerar o APK
+        env:
+          PHUP_KEYSTORE_PASSWORD: ${{ secrets.PHUP_KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest assembleDebug --console=plain 2>&1 | tee build.log

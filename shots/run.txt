@@ -1,0 +1,7 @@
+b'Performing Streamed Install\nSuccess\n'
+NA FILA welcome|1|919|0
+message|1|318|0
+BIA LEU ['segredo do bolo']
+DEPOIS DE LER 0
+TOKEN DO FIREBASE NO SERVIDOR (tamanho): NENHUM
+ERROS ['FirebaseMessaging: Topic sync or token retrieval failed on hard failure exceptions: java.util.concurrent.ExecutionException: java.io.IOException: AUTHENTICATION_FAILED']

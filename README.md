@@ -82,7 +82,7 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 
 1. App navegável com dados fictícios (pronto)
 2. Login e conversa de texto entre duas pessoas, em tempo real (pronto), com criptografia de ponta a ponta
-3. Notificações (pronto, falta ligar o Firebase), fotos e áudios
+3. Notificações (pronto), fotos e áudios
 4. Grupos e Momentos
 5. Chamadas
 

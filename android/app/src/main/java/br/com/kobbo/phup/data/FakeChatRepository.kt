@@ -1,0 +1,152 @@
+package br.com.kobbo.phup.data
+
+import br.com.kobbo.phup.R
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Dados fictícios em memória: tudo volta ao início quando o app é encerrado. */
+class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
+
+    private val nextId = AtomicLong(1)
+    private val replyCount = AtomicLong(0)
+    private val replies = listOf("Perfeito!", "Tô anotando aqui", "Combinado, te ligo mais tarde")
+
+    private val bia = Contact("bia", "Bia Nogueira", R.drawable.avatar_bia)
+    private val caio = Contact("caio", "Caio Duarte", R.drawable.avatar_caio)
+    private val mae = Contact("mae", "Mãe", R.drawable.avatar_mae)
+    private val rafa = Contact("rafa", "Rafa Lima", R.drawable.avatar_rafa)
+    private val ines = Contact("ines", "Inês Prado", R.drawable.avatar_ines)
+    private val trilha = Contact("trilha", "Trilha de domingo", R.drawable.avatar_trilha, isGroup = true)
+    private val predio = Contact("predio", "Vizinhos do 402", R.drawable.avatar_predio, isGroup = true)
+    private val vinil = Contact("vinil", "Clube do vinil", R.drawable.scene_vinil, isGroup = true)
+    private val cafe = Contact("cafe", "Turma do café", R.drawable.scene_cafe, isGroup = true)
+    private val serra = Contact("serra", "Casa na serra", R.drawable.scene_serra, isGroup = true)
+
+    private val _chats = MutableStateFlow(
+        listOf(
+            Chat(
+                bia,
+                listOf(
+                    their("Sábado a gente foge pra praia?", "17:24"),
+                    mine("Fecho agora. Que horas?", "17:26"),
+                    message(Content.Audio("0:18"), "17:28"),
+                    message(Content.Photo(R.drawable.scene_praia, "Olha esse lugar"), "17:30"),
+                    mine("Nossa, é aí mesmo que eu quero estar", "17:33", Reply("Bia", "Olha esse lugar")),
+                    their("Então combinado", "17:37"),
+                    their("Levo a canga e você leva o gelo", "17:38"),
+                ),
+                "17:38",
+                unread = 2,
+            ),
+            Chat(
+                trilha,
+                listOf(
+                    their("Alguém tem bastão sobrando?", "16:58", "Inês"),
+                    mine("Tenho um par, levo", "17:05"),
+                    their("Saímos às 6h da praça", "17:21", "Caio"),
+                ),
+                "17:21",
+                unread = 1,
+            ),
+            Chat(mae, listOf(their("Vem almoçar no domingo?", "16:41"), mine("Chego pro almoço, sim!", "16:50")), "16:50"),
+            Chat(
+                caio,
+                listOf(
+                    their("Conseguiu ver o orçamento?", "15:02"),
+                    message(Content.Audio("0:42"), "15:12", mine = true),
+                ),
+                "15:12",
+            ),
+            Chat(
+                predio,
+                listOf(their("Faltou água aí também?", "12:20", "Rafa"), their("A água já voltou", "13:04", "Inês")),
+                "13:04",
+            ),
+            Chat(rafa, listOf(their("Achei o disco que você queria", "19:40")), "Ontem", unread = 1),
+            Chat(ines, listOf(their("O segredo é assar tampado", "18:02"), mine("Obrigado pela receita", "18:10")), "Ontem"),
+            Chat(vinil, listOf(their("Sábado tem feira no centro", "11:15", "Rafa")), "Ontem"),
+            Chat(cafe, listOf(their("Quem traz o pão de queijo?", "09:30", "Bia")), "Dom."),
+            Chat(serra, listOf(mine("Fechado para o feriado", "20:12")), "Sáb."),
+        ),
+    )
+    override val chats = _chats.asStateFlow()
+
+    private val _typing = MutableStateFlow(emptySet<String>())
+    override val typing = _typing.asStateFlow()
+
+    override val calls = listOf(
+        Call(mae, CallDirection.Incoming, "hoje, 16:12"),
+        Call(caio, CallDirection.Missed, "hoje, 14:55"),
+        Call(bia, CallDirection.Outgoing, "hoje, 11:30", video = true),
+        Call(trilha, CallDirection.Incoming, "ontem, 20:04", video = true),
+        Call(rafa, CallDirection.Outgoing, "ontem, 18:47"),
+        Call(ines, CallDirection.Incoming, "ontem, 10:21"),
+        Call(mae, CallDirection.Missed, "ontem, 09:03"),
+        Call(caio, CallDirection.Outgoing, "ontem, 08:40"),
+    )
+
+    override val moments = listOf(
+        Moment(bia, R.drawable.scene_praia, "há 12 min", 250),
+        Moment(ines, R.drawable.scene_cafe, "há 40 min", 214),
+        Moment(rafa, R.drawable.scene_vinil, "há 3 h", 214),
+        Moment(caio, R.drawable.scene_serra, "há 5 h", 250),
+    )
+
+    override fun send(chatId: String, text: String) {
+        val body = text.trim()
+        val chat = chats.value.find { it.contact.id == chatId } ?: return
+        if (body.isEmpty()) return
+
+        val sent = message(Content.Text(body), now(), mine = true, delivery = Delivery.Delivered)
+        append(chatId, sent)
+        scope.launch {
+            delay(600)
+            setDelivery(chatId, sent.id, Delivery.Read)
+            _typing.update { it + chatId }
+            delay(1_600)
+            _typing.update { it - chatId }
+            val reply = replies[(replyCount.getAndIncrement() % replies.size).toInt()]
+            append(chatId, their(reply, now(), author = if (chat.contact.isGroup) "Caio" else null))
+        }
+    }
+
+    override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0) }
+
+    private fun append(chatId: String, message: Message) = _chats.update { all ->
+        val chat = all.first { it.contact.id == chatId }
+        val unread = if (message.mine) 0 else chat.unread + 1
+        val updated = chat.copy(messages = chat.messages + message, listTime = message.time, unread = unread)
+        listOf(updated) + all.filterNot { it.contact.id == chatId }
+    }
+
+    private fun setDelivery(chatId: String, messageId: Long, delivery: Delivery) = updateChat(chatId) { chat ->
+        chat.copy(messages = chat.messages.map { if (it.id == messageId) it.copy(delivery = delivery) else it })
+    }
+
+    private fun updateChat(chatId: String, change: (Chat) -> Chat) =
+        _chats.update { all -> all.map { if (it.contact.id == chatId) change(it) else it } }
+
+    private fun their(text: String, time: String, author: String? = null) =
+        message(Content.Text(text), time, author = author)
+
+    private fun mine(text: String, time: String, replyTo: Reply? = null) =
+        message(Content.Text(text), time, mine = true, replyTo = replyTo)
+
+    private fun message(
+        content: Content,
+        time: String,
+        mine: Boolean = false,
+        delivery: Delivery = Delivery.Read,
+        author: String? = null,
+        replyTo: Reply? = null,
+    ) = Message(nextId.getAndIncrement(), content, time, mine, delivery, author, replyTo)
+
+    private fun now(): String = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+}

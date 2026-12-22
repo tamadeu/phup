@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Phup</string>
+    <color name="wine">#5A0F32</color>
+    <style name="Theme.Phup" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/wine</item>
+    </style>
+</resources>

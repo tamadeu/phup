@@ -1,0 +1,56 @@
+package br.com.kobbo.phup.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+
+/** Ícones de traço do Phup, em uma grade de 24 por 24. */
+object PhupIcons {
+    private const val CHAT = "M4 5h16v11H11l-5 4v-4H4z"
+    private const val PHONE = "M5 4h4l2 5-2.5 1.7a12 12 0 0 0 4.8 4.8L15 13l5 2v4a1.5 1.5 0 0 1-1.5 1.5" +
+        "C10.5 20.5 3.5 13.5 3.5 5.5A1.5 1.5 0 0 1 5 4z"
+    private const val PERSON = "M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 20.5c1-4.500 4-6 8-6s7 1.500 8 6z"
+
+    val Chat = icon(CHAT)
+    val ChatFilled = icon(CHAT, filled = true)
+    val Moments = icon("M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M12 3a9 9 0 0 1 9 9M18 18.700A9 9 0 0 1 5 17.600M3 12a9 9 0 0 1 4-7.500")
+    val Phone = icon(PHONE)
+    val PhoneFilled = icon(PHONE, filled = true)
+    val Person = icon(PERSON)
+    val PersonFilled = icon(PERSON, filled = true)
+    val Video = icon("M3 7h12v10H3zM15 11l6-3.500v9L15 13z")
+    val Camera = icon("M3 8h4l2-3h6l2 3h4v11H3zM8.500 13a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0")
+    val Search = icon("M4.500 11a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0M16 16l4.500 4.500")
+    val Back = icon("M15 5l-7 7 7 7")
+    val Chevron = icon("M9 5l7 7-7 7")
+    val Plus = icon("M12 5v14M5 12h14")
+    val Mic = icon("M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21")
+    val MicOff = icon("M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M4 4l16 16")
+    val Send = icon("M4 12l16-8-6 16-3-7z")
+    val Speaker = icon("M4 9h4l5-4v14l-5-4H4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11")
+    val Play = icon("M8 5l11 7-11 7z", filled = true)
+    val Pause = icon("M7 5h3v14H7zM14 5h3v14h-3z", filled = true)
+    val Ticks = icon("M3 13l4 4 7-9M11 16l1 1 8-9")
+    val Shield = icon("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5")
+    val Bell = icon("M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4")
+    val Sun = icon("M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 3v1M12 20v1M3 12h1M20 12h1M5.600 5.600l.7 .7M17.700 17.700l.7 .7M5.600 18.400l.7-.7M17.700 6.300l.7-.7")
+    val Storage = icon("M4 7c0-4 16-4 16 0v10c0 4-16 4-16 0zM4 7c0 4 16 4 16 0M4 12c0 4 16 4 16 0")
+    val Devices = icon("M3 5h18v11H3zM8 20h8M12 16v4")
+    val Help = icon("M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7 .3-1 .9-1 1.700M12 16.500v.1M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z")
+
+    private fun icon(path: String, filled: Boolean = false): ImageVector =
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .addPath(
+                pathData = PathParser().parsePathString(path).toNodes(),
+                fill = if (filled) SolidColor(Color.Black) else null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            .build()
+}

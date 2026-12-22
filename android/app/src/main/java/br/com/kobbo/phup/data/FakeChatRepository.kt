@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 /** Dados fictícios em memória: tudo volta ao início quando o app é encerrado. */
 class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
+    override val demo = true
+    override val me = Profile("Talles", null, R.drawable.avatar_eu)
+
     private val nextId = AtomicLong(1)
     private val replyCount = AtomicLong(0)
     private val replies = listOf("Perfeito!", "Tô anotando aqui", "Combinado, te ligo mais tarde")
@@ -117,6 +120,12 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         }
     }
 
+    override fun onTyping(chatId: String) = Unit
+
+    override fun loadOlder(chatId: String) = Unit
+
+    override suspend fun startChat(username: String): String = error("indisponível na demonstração")
+
     override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0) }
 
     private fun append(chatId: String, message: Message) = _chats.update { all ->
@@ -126,7 +135,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         listOf(updated) + all.filterNot { it.contact.id == chatId }
     }
 
-    private fun setDelivery(chatId: String, messageId: Long, delivery: Delivery) = updateChat(chatId) { chat ->
+    private fun setDelivery(chatId: String, messageId: String, delivery: Delivery) = updateChat(chatId) { chat ->
         chat.copy(messages = chat.messages.map { if (it.id == messageId) it.copy(delivery = delivery) else it })
     }
 
@@ -146,7 +155,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         delivery: Delivery = Delivery.Read,
         author: String? = null,
         replyTo: Reply? = null,
-    ) = Message(nextId.getAndIncrement(), content, time, mine, delivery, author, replyTo)
+    ) = Message(nextId.getAndIncrement().toString(), content, time, mine, delivery, author, replyTo)
 
     private fun now(): String = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
 }

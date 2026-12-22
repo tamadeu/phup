@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -54,12 +55,37 @@ fun Context.notReady() = Toast.makeText(this, "Ainda não disponível nesta vers
 @Composable
 fun Avatar(contact: Contact, size: Dp, modifier: Modifier = Modifier) {
     val shape = if (contact.isGroup) RoundedCornerShape(size / 3) else CircleShape
+    if (contact.avatar == null) {
+        Initials(contact.name, size, modifier)
+        return
+    }
     Image(
         painter = painterResource(contact.avatar),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.size(size).clip(shape),
     )
+}
+
+private val InitialsColors = listOf(
+    PhupColors.Mango to PhupColors.Ink,
+    Color(0xFF8FC9D9) to PhupColors.Ink,
+    Color(0xFFF3A6B8) to PhupColors.Ink,
+    Color(0xFFD9CBEF) to PhupColors.Ink,
+    Color(0xFF2F6F7E) to Color.White,
+    PhupColors.Magenta to Color.White,
+)
+
+@Composable
+fun Initials(name: String, size: Dp, modifier: Modifier = Modifier) {
+    val words = name.split(' ').filter { it.isNotBlank() }
+    val letters = listOfNotNull(words.firstOrNull(), words.drop(1).lastOrNull())
+        .joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }
+    val (background, color) = InitialsColors[name.hashCode().mod(InitialsColors.size)]
+    Box(modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+        val fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }
+        Text(letters.uppercase(), fontFamily = Gabarito, fontWeight = FontWeight.Bold, fontSize = fontSize, color = color)
+    }
 }
 
 @Composable

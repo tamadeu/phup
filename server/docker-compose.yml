@@ -1,0 +1,34 @@
+# Para o Dokploy: crie o serviço apontando para este arquivo, preencha as variáveis
+# e ligue o domínio à porta 8080 do serviço "server".
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://phup:${POSTGRES_PASSWORD}@db:5432/phup
+      PHUP_SECRET: ${PHUP_SECRET}
+      SMTP_URL: ${SMTP_URL}
+      MAIL_FROM: ${MAIL_FROM}
+      TRUST_PROXY: "true"
+    expose:
+      - "8080"
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: phup
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: phup
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phup"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  db:

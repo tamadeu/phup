@@ -5,8 +5,10 @@ import androidx.annotation.DrawableRes
 data class Contact(
     val id: String,
     val name: String,
-    @param:DrawableRes val avatar: Int,
+    /** Sem imagem, o app mostra as iniciais. */
+    @param:DrawableRes val avatar: Int?,
     val isGroup: Boolean = false,
+    val username: String? = null,
 )
 
 sealed interface Content {
@@ -15,10 +17,12 @@ sealed interface Content {
     data class Photo(@param:DrawableRes val image: Int, val caption: String) : Content
 }
 
-enum class Delivery { Delivered, Read }
+enum class Delivery { Pending, Failed, Sent, Delivered, Read }
+
+data class Profile(val name: String, val username: String?, @param:DrawableRes val avatar: Int? = null)
 
 data class Message(
-    val id: Long,
+    val id: String,
     val content: Content,
     val time: String,
     val mine: Boolean = false,
@@ -26,6 +30,7 @@ data class Message(
     /** Nome de quem escreveu, só em grupos. */
     val author: String? = null,
     val replyTo: Reply? = null,
+    val day: String = "Hoje",
 )
 
 data class Reply(val author: String, val text: String)

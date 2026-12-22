@@ -3,50 +3,17 @@ on:
   push:
     branches: [tmp/verificacao-visual]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  shots:
-    if: "!startsWith(github.event.head_commit.message, 'capturas')"
+  assinatura:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    services:
-      db:
-        image: postgres:17-alpine
-        env: { POSTGRES_PASSWORD: teste }
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-      - uses: Swatinem/rust-cache@v2
-        with: { workspaces: "crypto\nserver" }
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android && cargo install cargo-ndk --version 4.1.2 --locked
       - run: |
-          set -o pipefail
-          cd android && ./gradlew testDebugUnitTest assembleDebug -Pphup.apiUrl=http://10.0.2.2:8080 --console=plain 2>&1 | tee build.log
-      - if: failure()
-        run: |
-          msg=$(grep -E '^e: |FAILED|error|went wrong|Could not|Assert|Exception|expected' -A2 android/build.log | grep -v '^--' | head -60 | cut -c1-400 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g'); echo "::error::$msg"
-          find android/app/build/test-results -name '*.xml' | xargs grep -hE -A3 '<failure' | cut -c1-300 | head -40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/^/::error::/'
-      - run: |
-          cd crypto && cargo run -q --features bindgen --bin uniffi-bindgen -- generate --library target/debug/libphup_crypto.so --language python --no-format --out-dir ../.ci/bind
-          cp target/debug/libphup_crypto.so ../.ci/bind/
-      - run: cd server && cargo build --locked
-      - run: |
-          DATABASE_URL=postgres://postgres:teste@localhost:5432/postgres PHUP_SECRET=0123456789012345678901234567890123456789 PHUP_DEV_LOG_CODES=true NO_COLOR=1 nohup server/target/debug/phup-server > server.log 2>&1 &
-          sleep 4; curl -fsS localhost:8080/health
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          script: python3 .ci/shots.py 2>&1 | tee /tmp/run.txt
-      - run: |
-          git config user.name ci && git config user.email ci@users.noreply.github.com
-          mkdir -p shots && cp /tmp/run.txt shots/ ; git add shots && git commit -m "capturas" && git push
+          keytool -genkeypair -keystore /tmp/k.jks -alias phup -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Phup" -storepass teste123
+          base64 -w0 /tmp/k.jks | base64 -d > /tmp/k2.jks
+          cd android && PHUP_KEYSTORE=/tmp/k2.jks PHUP_KEYSTORE_PASSWORD=teste123 ./gradlew assembleDebug -q
+          $(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee /tmp/c; grep -q 'CN=Phup' /tmp/c

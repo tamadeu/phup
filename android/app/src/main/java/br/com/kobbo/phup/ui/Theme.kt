@@ -69,6 +69,7 @@ private val PhupScheme = lightColorScheme(
     onSurface = PhupColors.Ink,
     onSurfaceVariant = PhupColors.Muted,
     surfaceContainerLow = Color.White,
+    surfaceContainerHigh = Color.White,
     error = PhupColors.Missed,
 )
 

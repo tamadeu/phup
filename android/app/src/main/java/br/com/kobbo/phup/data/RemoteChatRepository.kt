@@ -181,19 +181,25 @@ class RemoteChatRepository(
         registeredPush = token
     }
 
-    override suspend fun fetch(): List<Chat> = scope.async {
-        val before = stored.value.associate { it.id to it.syncedId }
-        try {
-            sync()
-        } catch (e: ApiException) {
-            if (e.status != 401) throw e
-            onUnauthorized()
+    override suspend fun fetch(): List<Chat> {
+        // A falha volta como valor: uma exceção dentro do `async` derrubaria o escopo inteiro.
+        val result = scope.async {
+            val before = stored.value.associate { it.id to it.syncedId }
+            try {
+                sync()
+            } catch (e: ApiException) {
+                if (e.status != 401) return@async Result.failure(e)
+                onUnauthorized()
+            } catch (e: IOException) {
+                return@async Result.failure(e)
+            }
+            val news = stored.value.filter { chat ->
+                chat.unread > 0 && chat.messages.any { !it.mine && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
+            }
+            Result.success(toChats(news))
         }
-        val news = stored.value.filter { chat ->
-            chat.unread > 0 && chat.messages.any { !it.mine && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
-        }
-        toChats(news)
-    }.await()
+        return result.await().getOrThrow()
+    }
 
     /** Deixa chaves públicas no servidor para outras pessoas conseguirem abrir conversas. */
     private suspend fun publishKeys() {

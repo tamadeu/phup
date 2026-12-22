@@ -3,6 +3,7 @@ package br.com.kobbo.phup.data
 import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,10 @@ class Accounts(
         val old = token ?: return
         val user = savedUser()
         signOut(notice = null)
-        if (user != null) context.deleteDatabase(SqliteChatStore.fileName(user.id))
+        if (user != null) {
+            context.deleteDatabase(SqliteChatStore.fileName(user.id))
+            scope.launch { mediaFolder(user).deleteRecursively() }
+        }
         scope.launch {
             try {
                 api.withToken(old).logout()
@@ -92,6 +96,8 @@ class Accounts(
         _state.value = open()
     }
 
+    private fun mediaFolder(user: UserDto) = File(context.filesDir, "media-${user.id}")
+
     private fun savedUser(): UserDto? =
         runCatching { ApiJson.decodeFromString<UserDto>(preferences.getString("user", "")!!) }.getOrNull()
 
@@ -106,7 +112,7 @@ class Accounts(
         accountScope = own
         val store = SqliteChatStore(context, user.id)
         return AccountState.Ready(
-            RemoteChatRepository(api.withToken(token), user, deviceId, store, foreground, pushToken, own, ::expire),
+            RemoteChatRepository(api.withToken(token), user, deviceId, store, mediaFolder(user), foreground, pushToken, own, ::expire),
         )
     }
 }

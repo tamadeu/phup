@@ -1,0 +1,115 @@
+use axum::{
+    body::Bytes,
+    extract::{Path, State},
+    http::{StatusCode, header},
+    response::IntoResponse,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    auth::Session,
+    chats::peer_of,
+    error::{Error, Result},
+};
+
+pub const MAX_FILE: usize = 10 * 1024 * 1024;
+/// Quanto uma pessoa pode ter esperando para ser baixado.
+const MAX_WAITING: i64 = 100 * 1024 * 1024;
+
+/// O id vem do aparelho: repetir o envio não duplica nem troca o arquivo.
+pub async fn upload(
+    State(app): State<App>,
+    session: Session,
+    Path((chat, file)): Path<(Uuid, Uuid)>,
+    data: Bytes,
+) -> Result<StatusCode> {
+    if data.is_empty() {
+        return Err(Error::invalid("file_empty", "Arquivo vazio."));
+    }
+    peer_of(&app, chat, session.user_id).await?;
+    let mut tx = app.db.begin().await?;
+    // Um envio por vez por pessoa, para o limite valer com pedidos simultâneos.
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(session.user_id)
+        .execute(&mut *tx)
+        .await?;
+    let owner =
+        sqlx::query_as::<_, (Uuid, Uuid)>("SELECT sender_id, chat_id FROM files WHERE id = $1")
+            .bind(file)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(owner) = owner {
+        return if owner == (session.user_id, chat) {
+            Ok(StatusCode::NO_CONTENT)
+        } else {
+            Err(Error::conflict("file_taken", "Tente enviar de novo."))
+        };
+    }
+    let waiting: i64 =
+        sqlx::query_scalar("SELECT coalesce(sum(size), 0) FROM files WHERE sender_id = $1")
+            .bind(session.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if waiting + data.len() as i64 > MAX_WAITING {
+        return Err(Error::too_many(
+            "files_full",
+            "Muitos arquivos esperando entrega. Eles saem quando as pessoas receberem os anteriores.",
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO files (id, chat_id, sender_id, size, data) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(file)
+    .bind(chat)
+    .bind(session.user_id)
+    .bind(data.len() as i32)
+    .bind(&data[..])
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn gone() -> Error {
+    Error::not_found("file_gone", "O arquivo não está mais disponível.")
+}
+
+pub async fn download(
+    State(app): State<App>,
+    session: Session,
+    Path((chat, file)): Path<(Uuid, Uuid)>,
+) -> Result<impl IntoResponse> {
+    peer_of(&app, chat, session.user_id).await?;
+    let data: Vec<u8> = sqlx::query_scalar("SELECT data FROM files WHERE id = $1 AND chat_id = $2")
+        .bind(file)
+        .bind(chat)
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or_else(gone)?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
+}
+
+/// Quem recebeu avisa que já guardou, e o servidor apaga a cópia.
+pub async fn delete(
+    State(app): State<App>,
+    session: Session,
+    Path((chat, file)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    peer_of(&app, chat, session.user_id).await?;
+    sqlx::query("DELETE FROM files WHERE id = $1 AND chat_id = $2")
+        .bind(file)
+        .bind(chat)
+        .execute(&app.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Arquivos que ninguém baixou em 30 dias.
+pub async fn delete_expired(db: &PgPool) -> sqlx::Result<u64> {
+    let result = sqlx::query("DELETE FROM files WHERE created_at < now() - interval '30 days'")
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected())
+}

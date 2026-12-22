@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só a foto que a câmera está tirando agora. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

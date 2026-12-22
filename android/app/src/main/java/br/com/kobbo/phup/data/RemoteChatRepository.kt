@@ -1,11 +1,13 @@
 package br.com.kobbo.phup.data
 
+import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +35,18 @@ import uniffi.phup_crypto.InternalException
 
 /** O que vai dentro da criptografia. */
 @Serializable
-private class Body(val id: String, val text: String, val sentAt: Long)
+private class Body(val id: String, val text: String, val sentAt: Long, val file: BodyFile? = null)
+
+@Serializable
+private class BodyFile(
+    val type: String,
+    val id: String,
+    val key: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0,
+    val waveform: List<Int> = emptyList(),
+)
 
 /**
  * Conversas cifradas de ponta a ponta. O [scope] precisa rodar uma coisa por vez.
@@ -45,6 +58,8 @@ class RemoteChatRepository(
     private val user: UserDto,
     deviceId: String,
     private val store: ChatStore,
+    /** Pasta das fotos e áudios desta conta. */
+    private val media: File,
     private val foreground: StateFlow<Boolean>,
     /** Endereço deste aparelho no Firebase, quando houver. */
     private val pushToken: StateFlow<String?>,
@@ -96,35 +111,74 @@ class RemoteChatRepository(
     private var registeredPush: String? = null
     private val syncing = Mutex()
     private val outbox = Channel<Unit>(Channel.CONFLATED)
+    private val downloads = Channel<Unit>(Channel.CONFLATED)
 
     init {
         scope.launch { pushToken.collect { attempt { registerPush() } } }
         scope.launch { foreground.collectLatest { if (it) stayConnected() } }
-        scope.launch {
-            var wait = FIRST_RETRY
-            while (true) {
-                foreground.first { it }
-                val done = flush()
-                val signaled = if (done) {
-                    outbox.receive()
-                    true
-                } else {
-                    withTimeoutOrNull(wait) { outbox.receive() } != null
-                }
-                wait = if (signaled) FIRST_RETRY else (wait * 2).coerceAtMost(LAST_RETRY)
+        scope.launch { work(outbox, ::flush) }
+        scope.launch { work(downloads, ::downloadAll) }
+    }
+
+    /** Repete [task] a cada [signal]. Se ela devolve `false`, tenta de novo com espera crescente. */
+    private suspend fun work(signal: Channel<Unit>, task: suspend () -> Boolean) {
+        var wait = FIRST_RETRY
+        while (true) {
+            foreground.first { it }
+            val done = task()
+            val signaled = if (done) {
+                signal.receive()
+                true
+            } else {
+                withTimeoutOrNull(wait) { signal.receive() } != null
             }
+            wait = if (signaled) FIRST_RETRY else (wait * 2).coerceAtMost(LAST_RETRY)
         }
     }
 
     override fun send(chatId: String, text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
-        val message = StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock())
+        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock()))
+    }
+
+    private fun enqueue(chatId: String, message: StoredMessage) = scope.launch {
+        commit(chatId) { it.copy(messages = it.messages + message) }
+        outbox.trySend(Unit)
+    }
+
+    override fun sendFile(chatId: String, draft: FileDraft, caption: String) {
+        val message = StoredMessage(
+            key = UUID.randomUUID().toString(),
+            kind = if (draft.type == FileType.Photo) Kind.Photo else Kind.Audio,
+            mine = true,
+            text = caption.trim(),
+            sentAt = clock(),
+            file = StoredFile(
+                id = UUID.randomUUID().toString(),
+                key = Base64.getEncoder().encodeToString(FileCipher.newKey()),
+                width = draft.width,
+                height = draft.height,
+                durationMs = draft.durationMs,
+                waveform = draft.waveform,
+                ready = true,
+            ),
+        )
         scope.launch {
-            commit(chatId) { it.copy(messages = it.messages + message) }
-            outbox.trySend(Unit)
+            try {
+                media.mkdirs()
+                draft.source.copyTo(mediaFile(message), overwrite = true)
+                draft.source.delete()
+            } catch (_: IOException) {
+                return@launch // sem espaço no aparelho
+            }
+            enqueue(chatId, message)
         }
     }
+
+    /** O nome vem de um resumo do id, que a outra pessoa escolhe: ele nunca vira caminho. */
+    private fun mediaFile(message: StoredMessage) =
+        File(media, UUID.nameUUIDFromBytes("${message.mine}/${message.key}".toByteArray()).toString())
 
     override fun markRead(chatId: String) {
         scope.launch {
@@ -323,20 +377,75 @@ class RemoteChatRepository(
         val body = chat.groups[envelope.generation]
             ?.let { group -> crypto { device.decrypt(group, envelope.payload) } }
             ?.let { runCatching { ApiJson.decodeFromString<Body>(it.decodeToString()) }.getOrNull() }
-            ?.takeIf { it.id == envelope.clientId }
+            ?.takeIf { it.id == envelope.clientId && it.file?.isValid() != false }
+        val file = body?.file
+        if (file != null) downloads.trySend(Unit)
         val message = StoredMessage(
             key = envelope.clientId,
-            kind = if (body == null) Kind.Unreadable else Kind.Text,
+            kind = when {
+                body == null -> Kind.Unreadable
+                file == null -> Kind.Text
+                file.type == "photo" -> Kind.Photo
+                else -> Kind.Audio
+            },
             mine = false,
             text = body?.text.orEmpty(),
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
+            file = file?.let {
+                StoredFile(
+                    it.id, it.key, it.width, it.height,
+                    durationMs = it.durationMs.coerceIn(0, 60 * 60 * 1_000L),
+                    waveform = it.waveform.take(60).map { level -> level.coerceIn(0, 100) },
+                )
+            },
         )
         return chat.copy(
             messages = chat.messages + message,
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
         )
+    }
+
+    /** O id entra no endereço do servidor, e a chave precisa ter o tamanho certo. */
+    private fun BodyFile.isValid() = runCatching {
+        (type == "photo" || type == "audio") && UUID.fromString(id).toString() == id && Base64.getDecoder().decode(key).size == 32
+    }.getOrDefault(false)
+
+    /** Baixa e abre o que falta. Devolve `false` se precisa tentar de novo. */
+    private suspend fun downloadAll(): Boolean {
+        for (chat in stored.value) {
+            for (message in chat.messages) {
+                val file = message.file?.takeIf { message.missingFile } ?: continue
+                val sealed = try {
+                    api.downloadFile(chat.id, file.id)
+                } catch (e: ApiException) {
+                    when (e.status) {
+                        401 -> onUnauthorized().also { return true }
+                        404 -> null
+                        else -> return false
+                    }
+                } catch (_: IOException) {
+                    return false
+                }
+                val plain = sealed?.let { FileCipher.open(it, Base64.getDecoder().decode(file.key), file.id) }
+                if (plain != null) {
+                    try {
+                        media.mkdirs()
+                        val temporary = File(media, "baixando")
+                        temporary.writeBytes(plain)
+                        if (!temporary.renameTo(mediaFile(message))) return false
+                    } catch (_: IOException) {
+                        return false // sem espaço: a cópia do servidor continua lá
+                    }
+                }
+                commit(chat.id) { c ->
+                    c.change(message.key, mine = false) { it.with(file = file.copy(ready = plain != null, gone = plain == null)) }
+                }
+                if (plain != null) attempt { api.deleteFile(chat.id, file.id) }
+            }
+        }
+        return true
     }
 
     // Grupos
@@ -445,9 +554,15 @@ class RemoteChatRepository(
             }
             if (message == null) return true
 
+            val file = message.file
+            if (file != null && !file.uploaded) {
+                upload(chatId, message, file)
+                continue
+            }
+
             val generation = chat.generation
             val payload = message.payload?.takeIf { message.generation == generation } ?: run {
-                val body = ApiJson.encodeToString(Body(message.key, message.text, message.sentAt)).encodeToByteArray()
+                val body = ApiJson.encodeToString(message.toBody()).encodeToByteArray()
                 val sealed = device.encrypt(chat.groups.getValue(generation), body)
                 commit(chatId) { c ->
                     c.change(message.key) { it.with(payload = sealed, generation = generation) }
@@ -460,12 +575,38 @@ class RemoteChatRepository(
                 commit(chatId) { c -> c.change(message.key) { it.with(serverId = sent.id, payload = null) } }
             } catch (e: ApiException) {
                 if (e.code == "group_stale") return false
-                if (e.status !in 400..499 || e.status in listOf(401, 408, 429)) throw e
-                // O servidor recusou: insistir não adianta.
-                commit(chatId) { c -> c.change(message.key) { it.with(failed = true, payload = null) } }
+                failOrRetry(chatId, message, e)
             }
         }
     }
+
+    private suspend fun upload(chatId: String, message: StoredMessage, file: StoredFile) {
+        val plain = mediaFile(message).takeIf { it.exists() }?.readBytes()
+        if (plain == null) {
+            commit(chatId) { c -> c.change(message.key) { it.with(failed = true) } }
+            return
+        }
+        try {
+            api.uploadFile(chatId, file.id, FileCipher.seal(plain, Base64.getDecoder().decode(file.key), file.id))
+            commit(chatId) { c -> c.change(message.key) { it.with(file = file.copy(uploaded = true)) } }
+        } catch (e: ApiException) {
+            failOrRetry(chatId, message, e)
+        }
+    }
+
+    /** Erros passageiros voltam para a fila; se o servidor recusou de vez, insistir não adianta. */
+    private fun failOrRetry(chatId: String, message: StoredMessage, e: ApiException) {
+        if (e.status !in 400..499 || e.status in listOf(401, 408, 429)) throw e
+        commit(chatId) { c -> c.change(message.key) { it.with(failed = true, payload = null) } }
+    }
+
+    private fun StoredMessage.toBody() = Body(
+        key, text, sentAt,
+        file?.let {
+            val type = if (kind == Kind.Photo) "photo" else "audio"
+            BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
+        },
+    )
 
     // Estado
 
@@ -519,6 +660,11 @@ class RemoteChatRepository(
                             Kind.Text -> Content.Text(message.text)
                             Kind.Notice -> Content.Notice(message.text)
                             Kind.Unreadable -> Content.Unreadable
+                            Kind.Photo -> message.file!!.let {
+                                val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
+                                Content.Photo(message.text, aspect, message.toMediaFile())
+                            }
+                            Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
                         },
                         time = time(message.sentAt),
                         mine = message.mine,
@@ -538,6 +684,12 @@ class RemoteChatRepository(
                 unread = chat.unread,
             )
         }
+
+    private fun StoredMessage.toMediaFile(): MediaFile = when {
+        file!!.ready -> MediaFile.Ready(mediaFile(this).path)
+        file.gone -> MediaFile.Gone
+        else -> MediaFile.Loading
+    }
 
     private fun time(millis: Long) = at(millis).format(HOUR)
 

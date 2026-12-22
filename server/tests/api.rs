@@ -7,7 +7,7 @@ use std::{
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{
-    App,
+    App, files,
     hub::Hub,
     mail::Mailer,
     push::{Fcm, Outcome, Pusher},
@@ -587,4 +587,89 @@ async fn fala_com_o_firebase() {
 
     let error = Fcm::new(r#"{"private_key":"SEGREDO"}"#).err().unwrap();
     assert!(!format!("{error:?}").contains("SEGREDO"));
+}
+
+#[sqlx::test]
+async fn arquivos_ficam_ate_serem_baixados(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto, eva) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("eva").await,
+    );
+    let chat = server.chat(&ana, "beto").await;
+    let other = server.chat(&eva, "beto").await;
+    let request = async |method: Method, person: &Person, chat: &str, id: Uuid, body: Vec<u8>| {
+        let url = format!("http://{}/v1/chats/{chat}/files/{id}", server.host);
+        let response = server
+            .http
+            .request(method, url)
+            .bearer_auth(&person.token)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        (
+            response.status().as_u16(),
+            response.bytes().await.unwrap().to_vec(),
+        )
+    };
+    let (put, get, delete) = (Method::PUT, Method::GET, Method::DELETE);
+    let id = Uuid::new_v4();
+    let data = vec![7; files::MAX_FILE];
+
+    assert_eq!(
+        request(put.clone(), &ana, &chat, id, data.clone()).await.0,
+        204
+    );
+    // Repetir não troca o conteúdo, e o id não serve para mais ninguém.
+    assert_eq!(request(put.clone(), &ana, &chat, id, vec![1]).await.0, 204);
+    assert_eq!(request(put.clone(), &eva, &other, id, vec![1]).await.0, 409);
+    assert_eq!(
+        request(put.clone(), &eva, &chat, Uuid::new_v4(), vec![1])
+            .await
+            .0,
+        404
+    );
+    assert_eq!(request(get.clone(), &eva, &chat, id, vec![]).await.0, 404);
+    assert_eq!(request(get.clone(), &eva, &other, id, vec![]).await.0, 404);
+    assert_eq!(
+        request(delete.clone(), &eva, &other, id, vec![]).await.0,
+        204
+    );
+
+    assert_eq!(
+        request(get.clone(), &beto, &chat, id, vec![]).await,
+        (200, data.clone())
+    );
+    assert_eq!(request(delete, &beto, &chat, id, vec![]).await.0, 204);
+    assert_eq!(request(get.clone(), &beto, &chat, id, vec![]).await.0, 404);
+
+    let big = vec![7; files::MAX_FILE + 1];
+    assert_eq!(
+        request(put.clone(), &ana, &chat, Uuid::new_v4(), big)
+            .await
+            .0,
+        413
+    );
+    assert_eq!(
+        request(put.clone(), &ana, &chat, Uuid::new_v4(), vec![])
+            .await
+            .0,
+        422
+    );
+    sqlx::query("INSERT INTO files SELECT gen_random_uuid(), $1::uuid, $2::uuid, 99 * 1024 * 1024, ''::bytea, now() - interval '31 days'")
+        .bind(&chat)
+        .bind(&ana.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        request(put.clone(), &ana, &chat, Uuid::new_v4(), data.clone())
+            .await
+            .0,
+        429
+    );
+    assert_eq!(files::delete_expired(&db).await.unwrap(), 1);
+    assert_eq!(request(put, &ana, &chat, Uuid::new_v4(), data).await.0, 204);
 }

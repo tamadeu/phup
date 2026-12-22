@@ -15,6 +15,7 @@ interface ChatRepository {
     val moments: List<Moment>
 
     fun send(chatId: String, text: String)
+    fun sendFile(chatId: String, draft: FileDraft, caption: String)
     fun markRead(chatId: String)
     fun onTyping(chatId: String)
 

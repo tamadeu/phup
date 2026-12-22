@@ -2,6 +2,7 @@ pub mod auth;
 pub mod chats;
 pub mod config;
 pub mod error;
+pub mod files;
 pub mod hub;
 pub mod keys;
 pub mod mail;
@@ -46,6 +47,13 @@ pub fn router(app: App) -> Router {
         .route("/v1/chats/{id}/claim", post(chats::claim))
         .route("/v1/chats/{id}/group", post(chats::open_group))
         .route("/v1/chats/{id}/receipt", post(chats::receipt))
+        .route(
+            "/v1/chats/{id}/files/{file}",
+            put(files::upload)
+                .get(files::download)
+                .delete(files::delete)
+                .layer(DefaultBodyLimit::max(files::MAX_FILE)),
+        )
         .route("/v1/ws", get(hub::connect))
         .layer(DefaultBodyLimit::max(320 * 1024))
         .with_state(app)

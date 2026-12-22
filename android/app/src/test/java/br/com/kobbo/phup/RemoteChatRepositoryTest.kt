@@ -10,6 +10,9 @@ import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.EnvelopeDto
 import br.com.kobbo.phup.data.EventDto
+import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.FileType
+import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.SentDto
@@ -17,7 +20,9 @@ import br.com.kobbo.phup.data.Snapshot
 import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.summary
+import java.io.File
 import java.io.IOException
+import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -74,6 +79,7 @@ private class MemoryStore : ChatStore {
 private class FakeServer {
     val queue = mutableListOf<EnvelopeDto>()
     val everything = mutableListOf<EnvelopeDto>()
+    val files = mutableMapOf<String, ByteArray>()
     var generation = 0
     var ready = false
     private var groupClientId: String? = null
@@ -199,6 +205,22 @@ private class FakeServer {
             return SentDto(envelope.id, envelope.sentAt)
         }
 
+        override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
+            check()
+            files.putIfAbsent(fileId, data)
+            reply()
+        }
+
+        override suspend fun downloadFile(chatId: String, fileId: String): ByteArray {
+            check()
+            return files[fileId] ?: throw ApiException(404, "file_gone", "")
+        }
+
+        override suspend fun deleteFile(chatId: String, fileId: String) {
+            check()
+            files -= fileId
+        }
+
         override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
             check()
             delivered[user] = maxOf(delivered.getValue(user), messageId)
@@ -232,9 +254,10 @@ private class Phone(
 ) {
     var signedOut = false
     val foreground = MutableStateFlow(true)
+    val media = createTempDirectory("midia").toFile().apply { deleteOnExit() }
     val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
     val repository = RemoteChatRepository(
-        api, UserDto(user, user, user), device, store, foreground, MutableStateFlow("endereco-$device"), scope,
+        api, UserDto(user, user, user), device, store, media, foreground, MutableStateFlow("endereco-$device"), scope,
         onUnauthorized = {
             signedOut = true
             scope.cancel()
@@ -444,6 +467,74 @@ class RemoteChatRepositoryTest {
 
         beto.api.online = false
         assertTrue(runCatching { beto.repository.fetch() }.exceptionOrNull() is IOException)
+    }
+
+    private fun photo(content: String) =
+        FileDraft(FileType.Photo, File.createTempFile("foto", ".jpg").apply { writeText(content) }, 400, 300)
+
+    private fun Phone.file(index: Int) = when (val content = messages[index].content) {
+        is Content.Photo -> content.file
+        is Content.Audio -> content.file
+        else -> error("sem arquivo")
+    }
+
+    @Test
+    fun `foto e audio chegam cifrados e somem do servidor`() = runTest {
+        val (ana, beto) = phones()
+        beto.api.drop()
+        ana.api.loseNextReply = true // o envio do arquivo é repetido
+        ana.repository.sendFile(CHAT, photo("imagem da praia"), " Olha! ")
+        val voice = File.createTempFile("voz", ".m4a").apply { writeText("minha voz") }
+        ana.repository.sendFile(CHAT, FileDraft(FileType.Audio, voice, durationMs = 4_200, waveform = listOf(10, 90)), "")
+        advanceTimeBy(60_000)
+
+        assertEquals(listOf(Delivery.Sent, Delivery.Sent), ana.messages.map { it.delivery })
+        assertFalse(voice.exists())
+        assertEquals(2, server.files.size)
+        assertTrue(server.files.values.none { "praia" in String(it, Charsets.ISO_8859_1) })
+
+        beto.api.online = true
+        advanceTimeBy(120_000)
+        val received = beto.messages[0].content as Content.Photo
+        assertEquals("Olha!", received.caption)
+        assertEquals(4f / 3, received.aspect)
+        assertEquals("imagem da praia", File((received.file as MediaFile.Ready).path).readText())
+        assertEquals("Áudio, 0:04", beto.texts[1])
+        assertEquals("minha voz", File((beto.file(1) as MediaFile.Ready).path).readText())
+        assertEquals(emptyMap<String, ByteArray>(), server.files)
+    }
+
+    @Test
+    fun `arquivo vencido ou alterado aparece como indisponivel`() = runTest {
+        val (ana, beto) = phones()
+        beto.api.drop()
+        ana.repository.sendFile(CHAT, photo("um"), "")
+        ana.repository.sendFile(CHAT, photo("dois"), "")
+        advanceTimeBy(60_000)
+        val ids = server.files.keys.toList()
+        server.files -= ids[0]
+        server.files[ids[1]]!![20]++
+        beto.api.online = true
+        advanceTimeBy(120_000)
+        assertEquals(listOf(MediaFile.Gone, MediaFile.Gone), listOf(beto.file(0), beto.file(1)))
+        ana.say("e o texto?")
+        advanceTimeBy(120_000)
+        assertEquals("e o texto?", beto.texts.last())
+    }
+
+    @Test
+    fun `foto que nao chegou ao aparelho antigo vai para o novo`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        beto.api.drop()
+        ana.repository.sendFile(CHAT, photo("praia"), "")
+        advanceTimeBy(60_000)
+        val novo = Phone(this, server, "beto", "b2")
+        ana.say("viu?")
+        advanceTimeBy(120_000)
+        assertEquals(listOf("Foto", "viu?"), novo.texts)
+        assertEquals("praia", File((novo.file(0) as MediaFile.Ready).path).readText())
     }
 
     @Test

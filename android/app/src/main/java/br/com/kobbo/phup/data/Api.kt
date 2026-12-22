@@ -100,6 +100,9 @@ interface ChatApi {
     suspend fun openGroup(chatId: String, group: Candidate)
     suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto>
     suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto
+    suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray)
+    suspend fun downloadFile(chatId: String, fileId: String): ByteArray
+    suspend fun deleteFile(chatId: String, fileId: String)
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
 
     /** Fica conectado até a conexão cair. Os eventos esperam [onOpen] terminar e chegam um por vez. */
@@ -153,6 +156,9 @@ private class TypingCommand(val type: String, val chatId: String)
 
 class HttpApi(private val baseUrl: String, private val client: OkHttpClient, private val token: String? = null) : ChatApi {
 
+    /** Fotos e áudios levam mais tempo que o resto em redes lentas. */
+    private val files = client.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
+
     @Volatile
     private var socket: WebSocket? = null
 
@@ -197,6 +203,17 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto =
         decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload))))
+
+    override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
+        execute(files, request("/chats/$chatId/files/$fileId").put(data.toRequestBody(BINARY_TYPE)).build())
+    }
+
+    override suspend fun downloadFile(chatId: String, fileId: String): ByteArray =
+        execute(files, request("/chats/$chatId/files/$fileId").build())
+
+    override suspend fun deleteFile(chatId: String, fileId: String) {
+        call("DELETE", "/chats/$chatId/files/$fileId")
+    }
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))
@@ -253,7 +270,11 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     private suspend fun call(method: String, path: String, body: String? = null): String {
         val request = request(path).method(method, body?.toRequestBody(JSON_TYPE)).build()
-        return suspendCancellableCoroutine { continuation ->
+        return execute(client, request).decodeToString()
+    }
+
+    private suspend fun execute(client: OkHttpClient, request: Request): ByteArray =
+        suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -264,16 +285,15 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
                 override fun onResponse(call: HttpCall, response: Response) {
                     val result = runCatching {
                         response.use {
-                            val text = it.body?.string().orEmpty()
-                            if (!it.isSuccessful) throw apiException(it.code, text)
-                            text
+                            val bytes = it.body?.bytes() ?: ByteArray(0)
+                            if (!it.isSuccessful) throw apiException(it.code, bytes.decodeToString())
+                            bytes
                         }
                     }
                     result.fold(continuation::resume, continuation::resumeWithException)
                 }
             })
         }
-    }
 
     private fun apiException(status: Int, body: String): ApiException {
         val error = runCatching { ApiJson.decodeFromString<ErrorBody>(body) }.getOrNull()
@@ -289,6 +309,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     companion object {
+        private val BINARY_TYPE = "application/octet-stream".toMediaType()
         private val JSON_TYPE = "application/json".toMediaType()
 
         fun client(): OkHttpClient = OkHttpClient.Builder()

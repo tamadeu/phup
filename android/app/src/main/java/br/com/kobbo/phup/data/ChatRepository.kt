@@ -3,6 +3,9 @@ package br.com.kobbo.phup.data
 import kotlinx.coroutines.flow.StateFlow
 
 interface ChatRepository {
+    /** Dados fictícios: libera as telas que ainda não têm servidor. */
+    val demo: Boolean
+    val me: Profile
     val chats: StateFlow<List<Chat>>
 
     /** Ids das conversas em que a outra pessoa está digitando. */
@@ -13,4 +16,9 @@ interface ChatRepository {
 
     fun send(chatId: String, text: String)
     fun markRead(chatId: String)
+    fun onTyping(chatId: String)
+    fun loadOlder(chatId: String)
+
+    /** Devolve o id da conversa. */
+    suspend fun startChat(username: String): String
 }

@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,10 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.Reply
+import kotlinx.coroutines.flow.filter
+
+/** O mesmo limite do servidor. */
+private const val MAX_TEXT = 4_000
 
 private val HeaderShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
 private val MineShape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
@@ -72,9 +77,16 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val messages = remember(chat.messages) { chat.messages.asReversed() }
 
     // Enquanto a conversa está aberta, tudo o que chega já conta como lido.
-    LaunchedEffect(chat.messages.size) {
+    LaunchedEffect(chat.messages.lastOrNull()?.id) {
         repository.markRead(chatId)
         listState.animateScrollToItem(0)
+    }
+
+    // Perto do começo do que está no aparelho, busca o trecho anterior.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.run { totalItemsCount > 0 && visibleItemsInfo.last().index >= totalItemsCount - 8 } }
+            .filter { it }
+            .collect { repository.loadOlder(chatId) }
     }
 
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
@@ -93,12 +105,19 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     ),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(messages, key = { it.id }) { Bubble(it, Modifier.animateItem()) }
+                    itemsIndexed(messages, key = { _, it -> it.id }) { index, message ->
+                        Column(Modifier.animateItem()) {
+                            // A lista está invertida: o próximo item é a mensagem anterior.
+                            if (messages.getOrNull(index + 1)?.day != message.day) DayChip(message.day)
+                            Bubble(message)
+                        }
+                    }
                 }
             }
         }
         Composer(
             backdrop = backdrop,
+            onType = { repository.onTyping(chatId) },
             onSend = { repository.send(chatId, it) },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -112,6 +131,7 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
     val status = when {
         typing -> "digitando…"
         contact.isGroup -> "grupo"
+        contact.username != null -> "@${contact.username}"
         else -> "online agora"
     }
     Row(
@@ -138,6 +158,18 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
         }
         RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
         RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+    }
+}
+
+@Composable
+private fun DayChip(day: String) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+        Text(
+            day,
+            style = MaterialTheme.typography.labelMedium,
+            color = PhupColors.Wine,
+            modifier = Modifier.clip(CircleShape).background(PhupColors.DayChip).padding(horizontal = 14.dp, vertical = 5.dp),
+        )
     }
 }
 
@@ -243,7 +275,7 @@ private fun AudioPlayer(duration: String, mine: Boolean) {
 }
 
 @Composable
-private fun Composer(backdrop: Backdrop, onSend: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun Composer(backdrop: Backdrop, onType: () -> Unit, onSend: (String) -> Unit, modifier: Modifier = Modifier) {
     var draft by rememberSaveable { mutableStateOf("") }
     val canSend = draft.isNotBlank()
     val context = LocalContext.current
@@ -255,7 +287,10 @@ private fun Composer(backdrop: Backdrop, onSend: (String) -> Unit, modifier: Mod
     ) {
         BasicTextField(
             value = draft,
-            onValueChange = { draft = it },
+            onValueChange = {
+                if (it.isNotBlank() && it != draft) onType()
+                draft = it.take(MAX_TEXT)
+            },
             maxLines = 5,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
             cursorBrush = SolidColor(PhupColors.Wine),

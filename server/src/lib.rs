@@ -1,0 +1,48 @@
+pub mod auth;
+pub mod chats;
+pub mod config;
+pub mod error;
+pub mod hub;
+pub mod mail;
+pub mod users;
+
+use std::sync::Arc;
+
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, State},
+    routing::{get, post},
+};
+use sqlx::PgPool;
+
+#[derive(Clone)]
+pub struct App {
+    pub db: PgPool,
+    pub mailer: mail::Mailer,
+    pub hub: hub::Hub,
+    pub secret: Arc<str>,
+    pub trust_proxy: bool,
+}
+
+pub fn router(app: App) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/v1/auth/code", post(auth::request_code))
+        .route("/v1/auth/verify", post(auth::verify))
+        .route("/v1/auth/logout", post(auth::logout))
+        .route("/v1/me", get(users::me).put(users::update_me))
+        .route("/v1/chats", get(chats::list).post(chats::create))
+        .route(
+            "/v1/chats/{id}/messages",
+            get(chats::messages).post(chats::send),
+        )
+        .route("/v1/chats/{id}/receipt", post(chats::receipt))
+        .route("/v1/ws", get(hub::connect))
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .with_state(app)
+}
+
+async fn health(State(app): State<App>) -> error::Result<&'static str> {
+    sqlx::query("SELECT 1").execute(&app.db).await?;
+    Ok("ok")
+}

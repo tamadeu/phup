@@ -1,0 +1,257 @@
+use std::net::SocketAddr;
+
+use axum::{
+    Json,
+    extract::{ConnectInfo, FromRequestParts, State},
+    http::{HeaderMap, StatusCode, header::AUTHORIZATION, request::Parts},
+};
+use hmac::{Hmac, Mac};
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::{
+    App,
+    error::{Error, Result},
+    users::User,
+};
+
+const MAX_ATTEMPTS: i32 = 5;
+const CODES_PER_EMAIL_HOUR: i64 = 5;
+const CODES_PER_IP_HOUR: i64 = 30;
+
+/// Quem fez o pedido, a partir do cabeçalho `Authorization: Bearer`.
+pub struct Session {
+    pub id: Uuid,
+    pub user_id: Uuid,
+}
+
+impl FromRequestParts<App> for Session {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        let token = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or(Error::UNAUTHORIZED)?;
+        // Sessões sem uso por 90 dias deixam de valer.
+        let (id, user_id) = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "UPDATE sessions SET last_used_at = now()
+             WHERE token_hash = $1 AND last_used_at > now() - interval '90 days'
+             RETURNING id, user_id",
+        )
+        .bind(hash_token(token))
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or(Error::UNAUTHORIZED)?;
+        Ok(Self { id, user_id })
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CodeRequest {
+    email: String,
+}
+
+pub async fn request_code(
+    State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<CodeRequest>,
+) -> Result<StatusCode> {
+    let email = normalize_email(&body.email)?;
+    let ip = client_ip(&app, peer, &headers);
+
+    let mut tx = app.db.begin().await?;
+    // Pedidos simultâneos para o mesmo e-mail ou IP esperam a vez, senão furariam o limite.
+    for key in [&email, &ip] {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM login_requests WHERE created_at < now() - interval '1 hour'")
+        .execute(&mut *tx)
+        .await?;
+    let (by_email, by_ip, recent) = sqlx::query_as::<_, (i64, i64, bool)>(
+        "SELECT count(*) FILTER (WHERE email = $1),
+                count(*) FILTER (WHERE ip = $2),
+                coalesce(bool_or(email = $1 AND created_at > now() - interval '45 seconds'), false)
+         FROM login_requests WHERE email = $1 OR ip = $2",
+    )
+    .bind(&email)
+    .bind(&ip)
+    .fetch_one(&mut *tx)
+    .await?;
+    if recent {
+        return Err(Error::too_many(
+            "code_recent",
+            "Acabamos de enviar um código. Espere um pouco para pedir outro.",
+        ));
+    }
+    if by_email >= CODES_PER_EMAIL_HOUR || by_ip >= CODES_PER_IP_HOUR {
+        return Err(Error::too_many(
+            "code_limit",
+            "Muitos códigos pedidos. Tente de novo em uma hora.",
+        ));
+    }
+
+    let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
+    sqlx::query("INSERT INTO login_requests (email, ip) VALUES ($1, $2)")
+        .bind(&email)
+        .bind(&ip)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO login_codes (email, code_hash, expires_at)
+         VALUES ($1, $2, now() + interval '10 minutes')
+         ON CONFLICT (email) DO UPDATE
+         SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0",
+    )
+    .bind(&email)
+    .bind(hash_code(&app, &email, &code))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    if let Err(error) = app.mailer.send_code(&email, &code).await {
+        tracing::error!("falha ao enviar o código: {error:?}");
+        return Err(Error::Client(
+            StatusCode::BAD_GATEWAY,
+            "mail_failed",
+            "Não conseguimos enviar o e-mail. Confira o endereço e tente de novo.",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct VerifyRequest {
+    email: String,
+    code: String,
+    #[serde(default)]
+    device: String,
+}
+
+#[derive(Serialize)]
+pub struct LoginResponse {
+    token: String,
+    user: User,
+}
+
+pub async fn verify(
+    State(app): State<App>,
+    Json(body): Json<VerifyRequest>,
+) -> Result<Json<LoginResponse>> {
+    let wrong = || Error::invalid("code_wrong", "Código errado ou vencido.");
+    let email = normalize_email(&body.email)?;
+
+    // Conta a tentativa antes de comparar, e fora de transação, para valer mesmo com erro.
+    let stored = sqlx::query_scalar::<_, String>(
+        "UPDATE login_codes SET attempts = attempts + 1
+         WHERE email = $1 AND attempts < $2 AND expires_at > now()
+         RETURNING code_hash",
+    )
+    .bind(&email)
+    .bind(MAX_ATTEMPTS)
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or_else(wrong)?;
+    if !code_matches(&app, &email, body.code.trim(), &stored) {
+        return Err(wrong());
+    }
+
+    let mut tx = app.db.begin().await?;
+    // O código serve uma vez só, mesmo com dois pedidos ao mesmo tempo.
+    let used = sqlx::query("DELETE FROM login_codes WHERE email = $1 AND code_hash = $2")
+        .bind(&email)
+        .bind(&stored)
+        .execute(&mut *tx)
+        .await?;
+    if used.rows_affected() == 0 {
+        return Err(wrong());
+    }
+    let user = sqlx::query_as::<_, User>(
+        "INSERT INTO users (email) VALUES ($1)
+         ON CONFLICT (email) DO UPDATE SET email = excluded.email
+         RETURNING id, username, name",
+    )
+    .bind(&email)
+    .fetch_one(&mut *tx)
+    .await?;
+    let token = hex::encode(rand::rng().random::<[u8; 32]>());
+    let device: String = body.device.chars().take(80).collect();
+    sqlx::query("INSERT INTO sessions (user_id, token_hash, device) VALUES ($1, $2, $3)")
+        .bind(user.id)
+        .bind(hash_token(&token))
+        .bind(device)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(LoginResponse { token, user }))
+}
+
+pub async fn logout(State(app): State<App>, session: Session) -> Result<StatusCode> {
+    sqlx::query("DELETE FROM sessions WHERE id = $1")
+        .bind(session.id)
+        .execute(&app.db)
+        .await?;
+    app.hub.close_session(session.user_id, session.id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn normalize_email(raw: &str) -> Result<String> {
+    let email = raw.trim().to_lowercase();
+    let valid = email.len() <= 254
+        && email.parse::<lettre::Address>().is_ok()
+        && email.rsplit('@').next().is_some_and(|d| d.contains('.'));
+    if valid {
+        Ok(email)
+    } else {
+        Err(Error::invalid(
+            "email_invalid",
+            "Confira o e-mail digitado.",
+        ))
+    }
+}
+
+/// O último item do X-Forwarded-For é o que o nosso proxy escreveu; os anteriores o cliente forja.
+fn client_ip(app: &App, peer: SocketAddr, headers: &HeaderMap) -> String {
+    let forwarded = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .map(|v| v.trim().to_owned());
+    match forwarded {
+        Some(ip) if app.trust_proxy && !ip.is_empty() => ip,
+        _ => peer.ip().to_string(),
+    }
+}
+
+/// O token é aleatório e longo, então um SHA-256 simples basta para guardá-lo.
+fn hash_token(token: &str) -> String {
+    hex::encode(Sha256::digest(token))
+}
+
+/// Seis dígitos são fáceis de testar um a um; sem a chave do servidor, o hash vazado não ajuda.
+fn code_mac(app: &App, email: &str, code: &str) -> Hmac<Sha256> {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(app.secret.as_bytes())
+        .expect("HMAC aceita chave de qualquer tamanho");
+    mac.update(email.as_bytes());
+    mac.update(b":");
+    mac.update(code.as_bytes());
+    mac
+}
+
+fn hash_code(app: &App, email: &str, code: &str) -> String {
+    hex::encode(code_mac(app, email, code).finalize().into_bytes())
+}
+
+fn code_matches(app: &App, email: &str, code: &str, stored: &str) -> bool {
+    hex::decode(stored).is_ok_and(|bytes| code_mac(app, email, code).verify_slice(&bytes).is_ok())
+}

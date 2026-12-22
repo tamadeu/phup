@@ -1,6 +1,7 @@
 package br.com.kobbo.phup.data
 
 import androidx.annotation.DrawableRes
+import java.io.File
 
 data class Contact(
     val id: String,
@@ -15,9 +16,34 @@ sealed interface Content {
     data class Text(val text: String) : Content
     data class Notice(val text: String) : Content
     data object Unreadable : Content
-    data class Audio(val duration: String) : Content
-    data class Photo(@param:DrawableRes val image: Int, val caption: String) : Content
+    data class Audio(val durationMs: Long, val waveform: List<Int>, val file: MediaFile) : Content
+    data class Photo(val caption: String, val aspect: Float, val file: MediaFile) : Content
 }
+
+/** Onde está o arquivo de uma foto ou áudio. */
+sealed interface MediaFile {
+    data class Ready(val path: String) : MediaFile
+    data object Loading : MediaFile
+
+    /** Venceu no servidor ou chegou estragado. */
+    data object Gone : MediaFile
+    data class Demo(@param:DrawableRes val image: Int? = null) : MediaFile
+}
+
+enum class FileType { Photo, Audio }
+
+/** Um arquivo pronto para enviar. Quem recebe passa a ser dono de [source]. */
+class FileDraft(
+    val type: FileType,
+    val source: File,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0,
+    /** Volume ao longo do áudio, de 0 a 100. */
+    val waveform: List<Int> = emptyList(),
+)
+
+fun formatDuration(millis: Long): String = "%d:%02d".format(millis / 60_000, millis / 1_000 % 60)
 
 enum class Delivery { Pending, Failed, Sent, Delivered, Read }
 
@@ -56,7 +82,7 @@ fun Content.summary(): String = when (this) {
     is Content.Text -> text
     is Content.Notice -> text
     is Content.Unreadable -> "Não foi possível abrir esta mensagem"
-    is Content.Audio -> "Áudio, $duration"
+    is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"
     is Content.Photo -> caption.ifBlank { "Foto" }
 }
 

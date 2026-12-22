@@ -1,0 +1,104 @@
+package br.com.kobbo.phup.media
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.Build
+import android.util.LruCache
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.FileType
+import java.io.File
+import java.io.IOException
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val MAX_SIDE = 1600
+private const val QUALITY = 82
+
+/**
+ * Prepara uma foto para enviar: reduz e regrava como JPEG. Regravar também tira os dados
+ * escondidos no arquivo original, como o lugar onde a foto foi feita.
+ */
+suspend fun importPhoto(context: Context, uri: Uri): FileDraft? = withContext(Dispatchers.IO) {
+    try {
+        val bitmap = decode(context, uri)
+        val file = File.createTempFile("foto", ".jpg", context.cacheDir)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+        FileDraft(FileType.Photo, file, bitmap.width, bitmap.height)
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+}
+
+private fun decode(context: Context, uri: Uri): Bitmap {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // Já aplica a rotação gravada pela câmera.
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = MAX_SIDE.toFloat() / max(info.size.width, info.size.height)
+            if (scale < 1) {
+                decoder.setTargetSize(scaled(info.size.width, scale), scaled(info.size.height, scale))
+            }
+        }
+    }
+    fun <T> read(block: (java.io.InputStream) -> T): T =
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("foto indisponível")).use(block)
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    read { BitmapFactory.decodeStream(it, null, bounds) }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, MAX_SIDE) }
+    val raw = read { BitmapFactory.decodeStream(it, null, options) } ?: throw IOException("foto inválida")
+    val degrees = when (read { ExifInterface(it) }.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    val scale = (MAX_SIDE.toFloat() / max(raw.width, raw.height)).coerceAtMost(1f)
+    val matrix = Matrix().apply {
+        postScale(scale, scale)
+        postRotate(degrees)
+    }
+    return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+}
+
+private fun scaled(side: Int, scale: Float) = (side * scale).roundToInt().coerceAtLeast(1)
+
+/** A maior redução que ainda deixa a imagem com pelo menos [side] no lado maior. */
+private fun sampleSize(bounds: BitmapFactory.Options, side: Int): Int {
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= side) sample *= 2
+    return sample
+}
+
+private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+/** Abre uma foto guardada no aparelho, com o lado maior perto de [side] pixels. */
+@Composable
+fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
+    val key = "$side/$path"
+    return produceState(cache.get(key), key) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, side) }
+            BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+        }?.also { cache.put(key, it) }
+    }
+}

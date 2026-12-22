@@ -39,8 +39,8 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
                 listOf(
                     their("Sábado a gente foge pra praia?", "17:24"),
                     mine("Fecho agora. Que horas?", "17:26"),
-                    message(Content.Audio("0:18"), "17:28"),
-                    message(Content.Photo(R.drawable.scene_praia, "Olha esse lugar"), "17:30"),
+                    message(audio(18), "17:28"),
+                    message(Content.Photo("Olha esse lugar", 0.8f, MediaFile.Demo(R.drawable.scene_praia)), "17:30"),
                     mine("Nossa, é aí mesmo que eu quero estar", "17:33", Reply("Bia", "Olha esse lugar")),
                     their("Então combinado", "17:37"),
                     their("Levo a canga e você leva o gelo", "17:38"),
@@ -63,7 +63,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
                 caio,
                 listOf(
                     their("Conseguiu ver o orçamento?", "15:02"),
-                    message(Content.Audio("0:42"), "15:12", mine = true),
+                    message(audio(42), "15:12", mine = true),
                 ),
                 "15:12",
             ),
@@ -120,6 +120,8 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         }
     }
 
+    override fun sendFile(chatId: String, draft: FileDraft, caption: String) = error("indisponível na demonstração")
+
     override fun onTyping(chatId: String) = Unit
 
     override suspend fun fetch() = emptyList<Chat>()
@@ -143,6 +145,12 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     private fun updateChat(chatId: String, change: (Chat) -> Chat) =
         _chats.update { all -> all.map { if (it.contact.id == chatId) change(it) else it } }
+
+    private fun audio(seconds: Long) = Content.Audio(
+        seconds * 1_000,
+        listOf(28, 50, 78, 42, 64, 92, 57, 35, 71, 100, 64, 42, 57, 78, 50, 28, 64, 42, 71, 35, 21, 50, 64, 30),
+        MediaFile.Demo(),
+    )
 
     private fun their(text: String, time: String, author: String? = null) =
         message(Content.Text(text), time, author = author)

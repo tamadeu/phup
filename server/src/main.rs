@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use phup_server::{App, config::Config, hub::Hub, mail::Mailer, push, router};
+use phup_server::{App, config::Config, files, hub::Hub, mail::Mailer, push, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
 use tracing_subscriber::EnvFilter;
@@ -26,6 +26,16 @@ async fn main() -> anyhow::Result<()> {
             push::Pusher::Off
         }
     };
+    let cleaner = db.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
+        loop {
+            hourly.tick().await;
+            if let Err(error) = files::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar arquivos vencidos: {error:?}");
+            }
+        }
+    });
     let app = App {
         db,
         mailer: Mailer::new(config.mail)?,

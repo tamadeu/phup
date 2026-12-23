@@ -1,0 +1,3 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+MOMENTO [('moment_seen', '', None), (None, 'Que lindo', 'Olha esse mar')]

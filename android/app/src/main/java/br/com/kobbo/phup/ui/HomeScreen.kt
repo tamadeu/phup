@@ -84,6 +84,7 @@ fun HomeScreen(
     val chats by repository.chats.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
     val moments by repository.moments.collectAsStateWithLifecycle()
+    val calls by repository.calls.collectAsStateWithLifecycle()
     var attaching by rememberSaveable { mutableStateOf(false) }
     var newMoment by remember { mutableStateOf<FileDraft?>(null) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { newMoment = it })
@@ -100,7 +101,7 @@ fun HomeScreen(
             when (tab) {
                 Tab.Chats -> ChatsTab(chats, onOpenChat, onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo })
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) context.notReady() else attaching = true }, onOpenMoment)
-                Tab.Calls -> CallsTab(repository.calls, onCall)
+                Tab.Calls -> CallsTab(calls, onCall)
                 Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
@@ -127,7 +128,7 @@ fun HomeScreen(
     if (picking) {
         ContactPicker(
             title = tab.action,
-            contacts = chats.map { it.contact }.filterNot { it.isSelf }.sortedBy { it.name },
+            contacts = chats.map { it.contact }.filterNot { it.isSelf || (tab == Tab.Calls && it.isGroup && !repository.demo) }.sortedBy { it.name },
             self = if (tab == Tab.Chats && !repository.demo) me else null,
             onSelf = {
                 picking = false
@@ -471,7 +472,7 @@ private fun UsernameField(startChat: suspend (String) -> String, onStarted: (Str
 private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
     TabPage(header = { PageTitle("Chamadas") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
-            if (calls.isEmpty()) item { EmptyText("As chamadas chegam em uma próxima versão.") }
+            if (calls.isEmpty()) item { EmptyText("Suas chamadas de voz aparecem aqui. Toque no botão ao lado das abas para ligar para alguém.") }
             itemsIndexed(calls) { index, call ->
                 val missed = call.direction == CallDirection.Missed
                 val kind = if (call.video) "Vídeo" else call.direction.label

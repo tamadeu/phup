@@ -17,6 +17,7 @@ App de conversas da Kobbo.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
+- Chamadas de voz são combinadas por mensagens cifradas, que levam a impressão digital das chaves do áudio. O som vai cifrado (DTLS-SRTP) direto entre os dois aparelhos ou, quando a rede não deixa, pelo coturn, que o repassa sem conseguir ouvir. Se vai direto, cada aparelho conhece o endereço IP do outro.
 - Apagar para todos é um pedido cifrado, que o app de quem recebeu cumpre. Quem já viu a mensagem pode ter guardado uma cópia.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
@@ -26,6 +27,7 @@ App de conversas da Kobbo.
 O que ela não cobre:
 
 - O Google sabe quando o aparelho recebe um aviso.
+- Pelo tamanho e pela sequência das mensagens, o servidor pode perceber que houve uma chamada, e o coturn vê os endereços IP, a hora e a duração das que passam por ele.
 - O servidor sabe quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens.
 - Quem está no grupo é o servidor que diz. Um servidor mal-intencionado poderia incluir alguém, mas não em segredo: a pessoa aparece na lista e em um aviso na conversa.
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
@@ -113,6 +115,6 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 2. Login e conversa de texto entre duas pessoas, em tempo real (pronto), com criptografia de ponta a ponta
 3. Notificações, fotos e áudios (pronto)
 4. Grupos e Momentos (pronto)
-5. Chamadas
+5. Chamadas de voz entre duas pessoas (pronto), depois com vídeo e em grupo
 
 As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).

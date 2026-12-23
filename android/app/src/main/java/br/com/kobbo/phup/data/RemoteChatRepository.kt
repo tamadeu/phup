@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -57,6 +58,7 @@ private class Body(
     /** Fica fora de [file], que as versões até a 0.10 tentariam mostrar na conversa. */
     val moment: BodyFile? = null,
     val reply: StoredReply? = null,
+    val call: CallNote? = null,
 )
 
 @Serializable
@@ -87,11 +89,12 @@ class RemoteChatRepository(
     private val pushToken: StateFlow<String?>,
     private val scope: CoroutineScope,
     private val onUnauthorized: () -> Unit,
+    /** Muda quando o aparelho passa para outra rede. */
+    private val network: StateFlow<Long> = MutableStateFlow(0),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatRepository {
 
     override val demo = false
-    override val calls = emptyList<Call>()
 
     private val device: Device
     private var keysUploadedAt: Long
@@ -137,6 +140,9 @@ class RemoteChatRepository(
     override val chats: StateFlow<List<Chat>> = combine(stored, photos) { all, _ -> toChats(all.filterNot { it.hidden }) }
         .stateIn(scope, SharingStarted.Eagerly, toChats(stored.value.filterNot { it.hidden }))
 
+    override val calls: StateFlow<List<Call>> = combine(stored, photos) { _, _ -> toCalls() }
+        .stateIn(scope, SharingStarted.Eagerly, toCalls())
+
     override val moments: StateFlow<List<MomentGroup>> = combine(stored, photos, storedMoments) { _, _, _ -> toMoments() }
         .stateIn(scope, SharingStarted.Eagerly, toMoments())
 
@@ -163,10 +169,16 @@ class RemoteChatRepository(
     private val outbox = Channel<Unit>(Channel.CONFLATED)
     private val downloads = Channel<Unit>(Channel.CONFLATED)
     private val posts = Channel<Unit>(Channel.CONFLATED)
+    private val signals = Channel<CallSignal>(Channel.UNLIMITED)
+    override val callSignals = signals.receiveAsFlow()
+
+    /** Sinais recebidos que ainda não foram entregues, com a hora em que passaram pelo servidor. */
+    private val arriving = mutableListOf<Pair<CallSignal, Long>>()
 
     init {
         scope.launch { pushToken.collect { attempt { registerPush() } } }
-        scope.launch { foreground.collectLatest { if (it) stayConnected() } }
+        // Em uma rede nova, a conexão antiga já morreu: refaz na hora, sem esperar ela dar sinal disso.
+        scope.launch { combine(foreground, network) { on, id -> on to id }.collectLatest { (on, _) -> if (on) stayConnected() } }
         scope.launch { foreground.collectLatest { if (it) repeatBackup() } }
         scope.launch { work(outbox, ::flush) }
         scope.launch { work(downloads, ::downloadAll) }
@@ -262,7 +274,7 @@ class RemoteChatRepository(
 
     override fun markRead(chatId: String) {
         scope.launch {
-            val last = find(chatId)?.messages?.lastOrNull { !it.mine && it.serverId != null }?.serverId ?: return@launch
+            val last = find(chatId)?.messages?.filter { !it.mine }?.maxOfOrNull { it.serverId ?: 0 } ?: return@launch
             if (last > find(chatId)!!.readId) commit(chatId) { it.copy(readId = last) }
             attempt { acknowledge(chatId) }
         }
@@ -515,6 +527,7 @@ class RemoteChatRepository(
             page.forEach(::receive)
             if (page.size < PAGE_SIZE) break
         }
+        releaseCalls()
         commit(remote.id) { local ->
             var chat = local.copy(
                 peerDeliveredId = maxOf(local.peerDeliveredId, remote.peerDeliveredId),
@@ -584,6 +597,7 @@ class RemoteChatRepository(
                     sync() // alguém abriu uma conversa nova
                 } else {
                     receive(envelope)
+                    releaseCalls()
                     stopTyping(envelope.chatId)
                     attempt { acknowledge(envelope.chatId) }
                 }
@@ -664,7 +678,7 @@ class RemoteChatRepository(
             kind = when {
                 body == null -> Kind.Unreadable
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
-                    ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment } ?: Kind.Hidden
+                    ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment || it.isCallNote } ?: Kind.Hidden
                 file == null -> Kind.Text
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
@@ -693,6 +707,10 @@ class RemoteChatRepository(
             Kind.MomentSeen -> changeMoment(message.text) {
                 val known = it.author == user.id && id in it.audience && envelope.senderId !in it.viewers
                 if (known) it.copy(viewers = it.viewers + envelope.senderId) else it
+            }
+            Kind.CallOffer, Kind.CallAnswer, Kind.CallEnd -> body?.call?.takeIf { it.id.length in 1..64 }?.let { note ->
+                val step = CallStep.entries[message.kind.ordinal - Kind.CallOffer.ordinal]
+                arriving += CallSignal(id, step, note, envelope.id) to envelope.sentAt
             }
             Kind.MomentErased -> keepMoments { all -> all.copy(all = all.all.filterNot { it.id == message.text && it.author == envelope.senderId }) }
             else -> Unit
@@ -881,7 +899,8 @@ class RemoteChatRepository(
         while (true) {
             val chat = find(chatId) ?: return true
             if (chat.left || chat.people.isEmpty()) return true // espera alguém entrar
-            val message = chat.messages.firstOrNull { it.pending }
+            // Uma chamada não espera na fila atrás de uma foto.
+            val message = chat.messages.firstOrNull { it.pending && it.kind.isCallNote } ?: chat.messages.firstOrNull { it.pending }
             // Um grupo recém-aberto que já falhou espera um pouco, para os dois lados não trocarem chaves sem parar.
             val repair = chat.broken && clock() - chat.groupSince > REPAIR_INTERVAL
             if (message == null && !repair) return true
@@ -910,9 +929,12 @@ class RemoteChatRepository(
                 sealed
             }
             try {
-                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent)
+                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent && message.kind != Kind.CallOffer)
                 commit(chatId) { c ->
-                    val done = c.change(message.key) { it.with(serverId = sent.id, payload = null) }
+                    val done = c.change(message.key) {
+                        val kept = if (it.kind.isCallNote) it.erased(it.kind) else it
+                        kept.with(serverId = sent.id, payload = null)
+                    }
                     // Avisar que vi um momento não conta como conversar com a pessoa.
                     if (message.kind.isSilent) done else done.copy(wrote = true).introduce()
                 }
@@ -951,7 +973,7 @@ class RemoteChatRepository(
         }
         val moment = if (kind == Kind.Moment) storedMoments.value.all.find { it.id == text } else null
         return Body(
-            key, if (kind == Kind.EraseRequest || kind.isMoment) moment?.caption.orEmpty() else text, moment?.createdAt ?: sentAt,
+            key, if (kind == Kind.EraseRequest || kind.isMoment || kind.isCallNote) moment?.caption.orEmpty() else text, moment?.createdAt ?: sentAt,
             file?.let {
                 val type = if (kind == Kind.Photo) "photo" else "audio"
                 BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
@@ -965,6 +987,8 @@ class RemoteChatRepository(
             reply = reply.takeIf { kind != Kind.Reaction },
             // Se ele já venceu ou foi apagado, a mensagem segue vazia, e quem recebe a ignora.
             moment = moment?.let { BodyFile("photo", it.id, it.key, it.width, it.height) },
+            // Já enviado uma vez, ele fica vazio: a chamada de antes não toca de novo em um aparelho novo.
+            call = text.takeIf { kind.isCallNote && it.isNotEmpty() }?.let { ApiJson.decodeFromString<CallNote>(it) },
         )
     }
 
@@ -1084,6 +1108,63 @@ class RemoteChatRepository(
         val reply = StoredReply(id, moment.author, moment.caption.take(MAX_QUOTE), moment = true)
         enqueue(chat.id, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply))
     }
+
+    // Chamadas
+
+    override fun sendCallSignal(chatId: String, step: CallStep, note: CallNote) {
+        scope.launch {
+            val offers = find(chatId)?.messages.orEmpty().filter { it.pending && it.kind == Kind.CallOffer && it.payload == null }
+            val unsent = offers.find { ApiJson.decodeFromString<CallNote>(it.text).id == note.id }
+            if (step == CallStep.End && unsent != null) {
+                // O convite nem saiu daqui: a outra pessoa não precisa saber da desistência.
+                commit(chatId) { c -> c.change(unsent.key) { it.with(failed = true) } }
+                return@launch
+            }
+            val kind = Kind.entries[Kind.CallOffer.ordinal + step.ordinal]
+            commit(chatId) {
+                it.copy(messages = it.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, ApiJson.encodeToString(note), clock()))
+            }
+            outbox.trySend(Unit)
+        }
+    }
+
+    override suspend fun relay() = inScope { api.relay() }
+
+    override fun recordCall(chatId: String, id: String, outgoing: Boolean, record: CallRecord, startedAt: Long, serverId: Long) {
+        commit(chatId) { chat ->
+            if (chat.messages.any { it.key == id }) return@commit chat
+            val message = StoredMessage(id, Kind.Call, outgoing, ApiJson.encodeToString(record), startedAt, serverId)
+            chat.copy(messages = chat.messages + message, hidden = false)
+        }
+    }
+
+    /** Entrega o que chegou junto. O convite de uma chamada que já acabou vira só uma perdida. */
+    private fun releaseCalls() {
+        val all = synchronized(this) { arriving.toList().also { arriving.clear() } }
+        val ended = all.filter { it.first.step == CallStep.End }.map { it.first.note.id }.toSet()
+        for ((signal, sentAt) in all) {
+            val late = signal.note.id in ended || clock() - sentAt > CALL_FRESH
+            if (signal.step == CallStep.Offer && late) {
+                recordCall(signal.chatId, signal.note.id, outgoing = false, CallRecord(CallOutcome.Missed), minOf(sentAt, clock()), signal.serverId)
+            } else {
+                signals.trySend(signal)
+            }
+        }
+    }
+
+    private fun toCalls(): List<Call> = stored.value.flatMap { chat -> chat.messages.filter { it.kind == Kind.Call }.map { chat to it } }
+        .asReversed() // no empate, a última registrada
+        .sortedByDescending { it.second.sentAt }
+        .take(MAX_CALLS)
+        .mapNotNull { (chat, message) ->
+            val record = message.callRecord ?: return@mapNotNull null
+            val direction = when {
+                message.mine -> CallDirection.Outgoing
+                record.outcome == CallOutcome.Missed -> CallDirection.Missed
+                else -> CallDirection.Incoming
+            }
+            Call(toContact(chat), direction, "${day(message.sentAt).lowercase()}, ${time(message.sentAt)}")
+        }
 
     // Agendar
 
@@ -1440,6 +1521,7 @@ class RemoteChatRepository(
             Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
             Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
             Kind.Erased -> Content.Erased
+            Kind.Call -> message.callRecord?.let { Content.Call(message.mine, it.outcome, it.durationMs) } ?: Content.Unreadable
             Kind.Photo -> message.file!!.let {
                 val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
                 Content.Photo(message.text, aspect, message.toMediaFile())
@@ -1519,6 +1601,9 @@ class RemoteChatRepository(
             Kind.Profile to "profile",
             Kind.EraseRequest to "erase",
             Kind.Reaction to "reaction",
+            Kind.CallOffer to "call_offer",
+            Kind.CallAnswer to "call_answer",
+            Kind.CallEnd to "call_end",
             Kind.Moment to "moment",
             Kind.MomentSeen to "moment_seen",
             Kind.MomentErased to "moment_erased",
@@ -1537,6 +1622,10 @@ class RemoteChatRepository(
 
         const val MY_MOMENTS = "meus"
         const val MAX_MOMENTS = 30
+        const val MAX_CALLS = 100
+
+        /** Mais velho que isso, quem ligou já desistiu. */
+        const val CALL_FRESH = 60_000L
         const val MAX_QUOTE = 140
         const val MAX_EMOJI = 24
         const val BACKUP_CHECK = 15 * 60 * 1_000L

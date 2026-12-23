@@ -94,6 +94,10 @@ class ClaimDto(val generation: Int, val members: List<PackageDto>)
 @Serializable
 class BackupInfoDto(val size: Int, val savedAt: Long)
 
+/** Credencial temporária do serviço que liga os aparelhos quando eles não se alcançam direto. */
+@Serializable
+class RelayDto(val urls: List<String>, val username: String, val password: String)
+
 @Serializable
 class SentDto(val id: Long, val sentAt: Long)
 
@@ -154,6 +158,7 @@ interface ChatApi {
     suspend fun saveBackup(data: ByteArray): BackupInfoDto
     suspend fun loadBackup(): ByteArray?
     suspend fun deleteBackup()
+    suspend fun relay(): RelayDto
 
     /** Fica conectado até a conexão cair. Os eventos esperam [onOpen] terminar e chegam um por vez. */
     suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit)
@@ -374,6 +379,8 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     override suspend fun deleteBackup() {
         call("DELETE", "/backup")
     }
+
+    override suspend fun relay(): RelayDto = decode(call("GET", "/calls/relay"))
 
     private inline fun <T> orNull(block: () -> T): T? = try {
         block()

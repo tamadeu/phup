@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import br.com.kobbo.phup.call.CallActivity
 import br.com.kobbo.phup.data.ChatRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -16,9 +17,8 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val context = LocalContext.current
-    // Chamadas de verdade ficam para a etapa 5.
     val openCall = { id: String ->
-        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.notReady()
+        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.startActivity(CallActivity.call(context, id))
     }
 
     val scheme by settings.scheme.collectAsStateWithLifecycle()
@@ -53,6 +53,7 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
                 chatId = id,
                 onBack = nav::popBackStack,
                 onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
+                onCall = { openCall(id) },
                 onClear = {
                     nav.popBackStack("home", inclusive = false)
                     repository.clearChat(id)
@@ -80,7 +81,7 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
             AddPeopleScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
         }
         composable("call/{id}") { entry ->
-            CallScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
+            DemoCallScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
         }
         composable("moment/{id}") { entry ->
             MomentScreen(repository, entry.arguments?.getString("id").orEmpty()) { nav.popBackStack("home", inclusive = false) }

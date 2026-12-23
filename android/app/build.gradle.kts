@@ -68,8 +68,10 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.12.0"
+        versionCode = 13
+        versionName = "0.13.0"
+        // Os mesmos processadores da criptografia.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
         for (name in listOf("FIREBASE_PROJECT", "FIREBASE_SENDER", "FIREBASE_APP", "FIREBASE_KEY")) {
             buildConfigField("String", name, "\"${firebase[name].orEmpty()}\"")
@@ -120,6 +122,7 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.firebase.messaging)
     implementation(libs.core.ktx)
+    implementation(libs.webrtc)
 
     implementation(variantOf(libs.jna) { artifactType("aar") })
 

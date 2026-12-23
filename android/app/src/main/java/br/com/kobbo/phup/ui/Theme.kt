@@ -156,6 +156,7 @@ object PhupColors {
     val DarkHeader @Composable get() = current.darkHeader
     val Missed = Color(0xFFB3261E)
     val HangUp = Color(0xFFD92D3A)
+    val Answer = Color(0xFF1B7F45)
 }
 
 val Figtree = FontFamily(

@@ -1060,7 +1060,9 @@ class RemoteChatRepositoryTest {
         val beto = others.getValue("beto")
         ana.say("texto antigo")
         ana.say("do grupo", id)
+        runCurrent()
         beto.say("resposta antiga")
+        runCurrent()
         ana.repository.sendFile(CHAT, photo("praia"), "Olha")
         ana.repository.setMyPhoto("rosto".toByteArray())
         ana.repository.send(ana.repository.openSelfChat(), "recado")
@@ -1136,6 +1138,7 @@ class RemoteChatRepositoryTest {
         novo.store.restoring = true
         assertFalse(novo.repository.restoreBackup(password))
         assertTrue(novo.repository.restoreBackup("outra senha bem longa"))
+        runCurrent()
         assertEquals(listOf("um", "dois"), novo.texts)
 
         server.backups["ana"] = last.copyOf().also { it[it.size - 5]++ }

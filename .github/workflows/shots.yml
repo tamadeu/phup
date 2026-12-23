@@ -27,6 +27,11 @@ jobs:
       - run: |
           set -o pipefail
           cd android && ./gradlew testDebugUnitTest assembleDebug -Pphup.apiUrl=http://10.0.2.2:8080 --console=plain 2>&1 | tee build.log
+          cp app/build/outputs/apk/debug/app-debug.apk ../real.apk
+          ./gradlew assembleDebug -Pphup.apiUrl= --console=plain -q 2>&1 | tee -a build.log; cp app/build/outputs/apk/debug/app-debug.apk ../demo.apk
+          ./gradlew assembleRelease bundleRelease --console=plain 2>&1 | tee -a build.log; ls -la app/build/outputs/apk/release app/build/outputs/bundle/release
+          cp $(ls app/build/outputs/apk/release/*.apk | head -1) ../release.apk; cp ../real.apk app/build/outputs/apk/debug/app-debug.apk
+          SIGNER=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner; keytool -genkey -keystore /tmp/k.jks -storepass segredo -alias a -keyalg RSA -dname CN=t -validity 9 2>/dev/null; $SIGNER sign --ks /tmp/k.jks --ks-pass pass:segredo ../release.apk
       - if: failure()
         run: |
           msg=$(grep -E '^e: |FAILED|error|went wrong|Could not|Assert|Exception|expected' -A2 android/build.log | grep -v '^--' | head -60 | cut -c1-400 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g'); echo "::error::$msg"

@@ -21,6 +21,7 @@ import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.Snapshot
 import br.com.kobbo.phup.data.StoredChat
+import br.com.kobbo.phup.data.StoredPhoto
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.summary
 import java.io.File
@@ -52,14 +53,19 @@ private class MemoryStore : ChatStore {
     private var crypto = emptyList<Change>()
     private var chats = emptyList<StoredChat>()
     private var uploadedAt = 0L
+    private var photos = emptyMap<String, StoredPhoto>()
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt)
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos)
+
+    override fun savePhotos(photos: Map<String, StoredPhoto>) {
+        this.photos = photos
+    }
 
     override fun save(before: List<StoredChat>, after: List<StoredChat>, crypto: List<Change>) {
         // O SQLite só regrava o fim da lista e o que mudou no lugar; nada pode sumir ou trocar de posição.
         for (chat in before) {
             val now = after.first { it.id == chat.id }.messages
-            check(chat.messages.map { it.key } == now.take(chat.messages.size).map { it.key })
+            check(now.isEmpty() || chat.messages.map { it.key } == now.take(chat.messages.size).map { it.key })
         }
         val changed = crypto.map { it.key.toList() }.toSet()
         this.crypto = this.crypto.filter { it.key.toList() !in changed } + crypto.filter { it.value != null }
@@ -867,5 +873,149 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf("beto"), chat.people)
         assertEquals("k", chat.keyOf("beto"))
         assertEquals("aa", chat.groups[1])
+    }
+
+    // Apagar e fotos
+
+    @Test
+    fun `apagar para todos some dos dois lados e so vale para as proprias`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("sem querer")
+        ana.repository.sendFile(CHAT, photo("segredo"), "")
+        beto.say("vi nada")
+        advanceTimeBy(30_000)
+        val path = (beto.file(beto.texts.indexOf("Foto")) as MediaFile.Ready).path
+        fun Phone.id(text: String) = messages.first { it.content.summary() == text }.id
+
+        ana.repository.eraseMessage(CHAT, ana.id("sem querer"), everyone = true)
+        ana.repository.eraseMessage(CHAT, ana.id("Foto"), everyone = true)
+        advanceTimeBy(30_000)
+        for (phone in listOf(ana, beto)) {
+            assertEquals(2, phone.messages.count { it.content is Content.Erased })
+            assertTrue("vi nada" in phone.texts)
+        }
+        assertFalse(File(path).exists())
+        assertEquals(1, beto.repository.chats.value.single().messages.count { it.mine })
+
+        // A mensagem do outro só some aqui, mesmo pedindo para todos.
+        ana.repository.eraseMessage(CHAT, ana.id("vi nada"), everyone = true)
+        runCurrent()
+        assertFalse("vi nada" in ana.texts)
+        assertTrue("vi nada" in beto.texts)
+    }
+
+    @Test
+    fun `apagar antes de sair nao manda nada`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.api.drop()
+        ana.say("melhor nao")
+        runCurrent()
+        val before = server.everything.size
+        ana.repository.eraseMessage(CHAT, ana.messages.last().id, everyone = false)
+        ana.api.online = true
+        advanceTimeBy(60_000)
+        assertEquals(before, server.everything.size)
+        assertEquals(listOf("oi"), beto.texts)
+        assertEquals(listOf("oi"), ana.texts)
+    }
+
+    @Test
+    fun `conversa apagada volta quando alguem escreve`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("um")
+        beto.say("dois")
+        runCurrent()
+        beto.repository.clearChat(CHAT)
+        runCurrent()
+        assertEquals(0, beto.repository.chats.value.size)
+        assertEquals(0, beto.store.load().chats.single().messages.size)
+        assertEquals(2, ana.texts.size)
+
+        beto.scope.cancel()
+        val reaberto = Phone(this, server, "beto", "b1", beto.store, beto.api)
+        runCurrent()
+        assertEquals(0, reaberto.repository.chats.value.size)
+        ana.say("tres")
+        runCurrent()
+        assertEquals(listOf("tres"), reaberto.texts)
+        assertEquals(1, reaberto.repository.chats.value.single().unread)
+        reaberto.repository.clearChat(CHAT)
+        runCurrent()
+        assertEquals(CHAT, reaberto.repository.startChat("ana"))
+        runCurrent()
+        assertEquals(emptyList<String>(), reaberto.texts)
+    }
+
+    @Test
+    fun `foto de perfil chega a quem ja conversa e ninguem mais ve`() = runTest {
+        val (ana, beto) = phones()
+        ana.repository.setMyPhoto("rosto da ana".toByteArray())
+        advanceTimeBy(10_000)
+        assertEquals(0, server.everything.size)
+        fun face(phone: Phone) = phone.chat(CHAT).contact.photo?.let { File(it).readText() }
+        beto.say("oi, quem e?")
+        runCurrent()
+        assertEquals(null, face(beto))
+
+        ana.say("sou eu")
+        runCurrent()
+        assertEquals("rosto da ana", face(beto))
+        assertEquals("rosto da ana", File(ana.repository.me.value.photo!!).readText())
+        assertEquals(listOf("oi, quem e?", "sou eu"), beto.texts)
+        assertEquals(1, beto.repository.chats.value.single().unread)
+        assertTrue(server.everything.none { "rosto" in String(it.payload, Charsets.ISO_8859_1) })
+        val sent = server.everything.size
+        ana.say("de novo")
+        runCurrent()
+        assertEquals("a foto vai uma vez só", sent + 1, server.everything.size)
+
+        ana.repository.setMyPhoto("cabelo novo".toByteArray())
+        runCurrent()
+        assertEquals("cabelo novo", face(beto))
+        ana.repository.setMyPhoto(null)
+        runCurrent()
+        assertEquals(null, face(beto))
+        assertEquals(null, ana.repository.me.value.photo)
+        ana.repository.setMyPhoto(ByteArray(20_000))
+        assertEquals(null, ana.repository.me.value.photo)
+
+        // Um aparelho novo recebe a foto de novo, junto com a próxima mensagem.
+        ana.repository.setMyPhoto("voltei".toByteArray())
+        runCurrent()
+        val novo = Phone(this, server, "beto", "b2")
+        runCurrent()
+        ana.say("e agora?")
+        advanceTimeBy(120_000)
+        assertEquals("voltei", face(novo))
+    }
+
+    @Test
+    fun `foto do grupo aparece para todos e para quem entra`() = runTest {
+        val (ana, others, id) = group("beto")
+        val beto = others.getValue("beto")
+        val caio = Phone(this, server, "caio", "caio-1")
+        beto.repository.setGroupPhoto(id, "praia".toByteArray())
+        runCurrent()
+        fun picture(phone: Phone) = phone.chat(id).contact.photo?.let { File(it).readText() }
+        assertEquals("praia", picture(ana))
+        assertEquals("Beto mudou a foto do grupo.", ana.texts(id).last())
+        assertEquals(0, ana.chat(id).unread)
+        ana.repository.addMembers(id, listOf("caio"))
+        runCurrent()
+        assertEquals("praia", picture(caio))
+        assertEquals(listOf("Você entrou no grupo."), caio.texts(id))
+        ana.repository.setGroupPhoto(id, null)
+        runCurrent()
+        for (phone in listOf(ana, beto, caio)) assertEquals(null, picture(phone))
+
+        ana.repository.clearChat(id)
+        runCurrent()
+        assertEquals(emptyList<String>(), ana.texts(id))
+        ana.repository.leaveGroup(id)
+        ana.repository.clearChat(id)
+        runCurrent()
+        assertTrue(ana.repository.chats.value.none { it.contact.id == id })
     }
 }

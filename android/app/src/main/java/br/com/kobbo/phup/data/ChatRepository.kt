@@ -4,10 +4,13 @@ import kotlinx.coroutines.flow.StateFlow
 
 const val MAX_TITLE = 50
 
+/** Fotos de perfil e de grupo viajam dentro de uma mensagem, que o servidor limita a 24 KB. */
+const val MAX_PORTRAIT = 15_000
+
 interface ChatRepository {
     /** Dados fictícios: libera as telas que ainda não têm servidor. */
     val demo: Boolean
-    val me: Profile
+    val me: StateFlow<Profile>
     val chats: StateFlow<List<Chat>>
 
     /** Quem está digitando, por conversa, em um texto pronto para mostrar. */
@@ -45,4 +48,16 @@ interface ChatRepository {
     suspend fun makeAdmin(chatId: String, userId: String)
     suspend fun leaveGroup(chatId: String)
     fun renameGroup(chatId: String, title: String)
+
+    /** `null` remove a foto. */
+    fun setGroupPhoto(chatId: String, jpeg: ByteArray?)
+    fun setMyPhoto(jpeg: ByteArray?)
+
+    // Apagar
+
+    /** Com [everyone], some também dos outros aparelhos; só vale para as próprias mensagens. */
+    fun eraseMessage(chatId: String, messageId: String, everyone: Boolean)
+
+    /** Apaga o histórico deste aparelho. Um grupo de que ainda se participa continua na lista. */
+    fun clearChat(chatId: String)
 }

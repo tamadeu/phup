@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override val demo = true
-    override val me = Profile("Talles", null, R.drawable.avatar_eu)
+    override val me = MutableStateFlow(Profile("Talles", null, R.drawable.avatar_eu))
 
     private val nextId = AtomicLong(1)
     private val replyCount = AtomicLong(0)
@@ -141,6 +141,14 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     override suspend fun makeAdmin(chatId: String, userId: String) = error("indisponível na demonstração")
 
     override suspend fun leaveGroup(chatId: String) = error("indisponível na demonstração")
+
+    override fun setGroupPhoto(chatId: String, jpeg: ByteArray?) = error("indisponível na demonstração")
+
+    override fun setMyPhoto(jpeg: ByteArray?) = error("indisponível na demonstração")
+
+    override fun eraseMessage(chatId: String, messageId: String, everyone: Boolean) = error("indisponível na demonstração")
+
+    override fun clearChat(chatId: String) = error("indisponível na demonstração")
 
     override fun renameGroup(chatId: String, title: String) = error("indisponível na demonstração")
 

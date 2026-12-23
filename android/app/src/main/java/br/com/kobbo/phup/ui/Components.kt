@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.Contact
+import br.com.kobbo.phup.media.rememberPhoto
 
 val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
@@ -56,6 +57,13 @@ fun Context.notReady() = Toast.makeText(this, "Ainda não disponível nesta vers
 @Composable
 fun Avatar(contact: Contact, size: Dp, modifier: Modifier = Modifier) {
     val shape = if (contact.isGroup) RoundedCornerShape(size / 3) else CircleShape
+    if (contact.photo != null) {
+        val photo by rememberPhoto(contact.photo, 320)
+        photo?.let {
+            Image(it, contentDescription = null, modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
+            return
+        }
+    }
     if (contact.avatar == null) {
         Initials(contact.name, size, modifier, shape)
         return

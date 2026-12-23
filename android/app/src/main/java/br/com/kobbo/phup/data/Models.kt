@@ -12,12 +12,17 @@ data class Contact(
     val username: String? = null,
     /** A conversa da pessoa com ela mesma. */
     val isSelf: Boolean = false,
+    /** Caminho da foto neste aparelho. */
+    val photo: String? = null,
 )
 
 sealed interface Content {
     data class Text(val text: String) : Content
     data class Notice(val text: String) : Content
     data object Unreadable : Content
+
+    /** Quem enviou apagou para todos. */
+    data object Erased : Content
     data class Audio(val durationMs: Long, val waveform: List<Int>, val file: MediaFile) : Content
     data class Photo(val caption: String, val aspect: Float, val file: MediaFile) : Content
 }
@@ -49,7 +54,7 @@ fun formatDuration(millis: Long): String = "%d:%02d".format(millis / 60_000, mil
 
 enum class Delivery { Pending, Failed, Sent, Delivered, Read }
 
-data class Profile(val name: String, val username: String?, @param:DrawableRes val avatar: Int? = null)
+data class Profile(val name: String, val username: String?, @param:DrawableRes val avatar: Int? = null, val photo: String? = null)
 
 data class Message(
     val id: String,
@@ -66,7 +71,7 @@ data class Message(
 
 data class Reply(val author: String, val text: String)
 
-data class GroupMember(val id: String, val name: String, val username: String?, val admin: Boolean, val isMe: Boolean)
+data class GroupMember(val id: String, val name: String, val username: String?, val admin: Boolean, val isMe: Boolean, val photo: String?)
 
 data class GroupInfo(
     /** Quem participa agora, com quem administra primeiro. */
@@ -95,6 +100,7 @@ fun Content.summary(): String = when (this) {
     is Content.Text -> text
     is Content.Notice -> text
     is Content.Unreadable -> "Não foi possível abrir esta mensagem"
+    is Content.Erased -> "Mensagem apagada"
     is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"
     is Content.Photo -> caption.ifBlank { "Foto" }
 }

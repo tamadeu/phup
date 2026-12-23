@@ -9,9 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -73,6 +75,8 @@ import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.importPhoto
 import br.com.kobbo.phup.media.rememberPhoto
+import br.com.kobbo.phup.media.rememberSavePhoto
+import br.com.kobbo.phup.media.toPortrait
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,7 +84,12 @@ import kotlinx.coroutines.launch
 /** Escolhe uma foto na galeria ou na câmera e a entrega já reduzida. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PhotoSourceSheet(open: Boolean, onDismiss: () -> Unit, onPhoto: (FileDraft) -> Unit) {
+fun PhotoSourceSheet(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+    onPhoto: (FileDraft) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // O Android pode encerrar o app enquanto a câmera está aberta.
@@ -118,7 +127,27 @@ fun PhotoSourceSheet(open: Boolean, onDismiss: () -> Unit, onPhoto: (FileDraft) 
                 Toast.makeText(context, "Este aparelho não tem câmera", Toast.LENGTH_SHORT).show()
             }
         }
+        if (onRemove != null) {
+            SourceRow(PhupIcons.Trash, "Remover foto") {
+                onDismiss()
+                onRemove()
+            }
+        }
         Box(Modifier.navigationBarsPadding().height(12.dp))
+    }
+}
+
+/** Troca uma foto de perfil ou de grupo. Entrega `null` para remover. */
+@Composable
+fun PortraitSheet(open: Boolean, hasPhoto: Boolean, onDismiss: () -> Unit, onChange: (ByteArray?) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    PhotoSourceSheet(open, onDismiss, onRemove = { onChange(null) }.takeIf { hasPhoto }) { photo ->
+        scope.launch {
+            val portrait = toPortrait(photo)
+            photo.source.delete()
+            if (portrait != null) onChange(portrait) else Toast.makeText(context, "Não foi possível usar a foto", Toast.LENGTH_SHORT).show()
+        }
     }
 }
 
@@ -201,6 +230,7 @@ fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
         offset = if (zoom == 1f) Offset.Zero else offset + pan
     }
     val image by rememberPhoto(path, 1600)
+    val save = rememberSavePhoto()
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} }) {
         image?.let {
             Image(
@@ -222,6 +252,11 @@ fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
             PhupIcons.Close, "Fechar foto", onClose,
             Modifier.statusBarsPadding().padding(8.dp), background = Color.Black.copy(alpha = 0.45f), tint = Color.White,
         )
+        RoundButton(
+            PhupIcons.Download, "Salvar na galeria", { save(path) },
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp),
+            background = Color.Black.copy(alpha = 0.45f), tint = Color.White,
+        )
         if (caption.isNotBlank()) {
             Text(
                 caption,
@@ -238,8 +273,9 @@ fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PhotoContent(photo: Content.Photo, mine: Boolean, onOpen: (path: String) -> Unit) {
+fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, onOpen: (path: String) -> Unit) {
     // Fotos muito compridas são cortadas na conversa e aparecem inteiras ao abrir.
     val frame = Modifier
         .width(216.dp)
@@ -250,7 +286,7 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOpen: (path: String) -> 
     when (val file = photo.file) {
         is MediaFile.Ready -> {
             val image by rememberPhoto(file.path, 800)
-            Box(frame.clickable(onClickLabel = "Ver foto") { onOpen(file.path) }) {
+            Box(frame.combinedClickable(onClickLabel = "Ver foto", onLongClickLabel = "Opções", onLongClick = onOptions) { onOpen(file.path) }) {
                 image?.let { Image(it, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
         }

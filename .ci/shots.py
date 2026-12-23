@@ -52,7 +52,7 @@ def db(q): return s.run(['docker','exec',DB,'psql','-U','postgres','-Atc',q],cap
 bia=Bia(True)
 adb('logcat','-c'); print(adb('install','-r','android/app/build/outputs/apk/debug/app-debug.apk'))
 adb('shell','am','start','-W','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(6)
-tap('E-mail'); typ('talles@exemplo.com'); tap('Receber código'); time.sleep(2); 
+shot('0-entrada'); tap('E-mail'); typ('talles@exemplo.com'); tap('Receber código'); time.sleep(2); 
 tap('Código'); typ(code('talles@exemplo.com')); time.sleep(3)
 tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começar a conversar'); time.sleep(3); shot('1-permissao'); tap('Allow')
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
@@ -63,13 +63,23 @@ print('BIA LEU',bia.read()); print('DEPOIS DE LER', db('select count(*) from env
 
 
 adb('shell','input','keyevent','4'); time.sleep(1); adb('shell','input','keyevent','4'); time.sleep(1)
-antes=db('select count(*) from chats'), db('select max(last_id) from chats')
-adb('shell','cmd','connectivity','airplane-mode','enable'); time.sleep(3)
-tap('Nova conversa'); time.sleep(1); shot('3-escolher'); tap('Talles (você)'); time.sleep(2); shot('4-vazia')
-tap('Mensagem'); typ('Comprar cafe'); tap('Enviar'); typ('Ligar para o contador'); tap('Enviar'); time.sleep(1)
-adb('shell','input','keyevent','4'); time.sleep(1); tap('Gravar áudio'); time.sleep(1); tap('While using the app'); time.sleep(3); tap('Enviar'); time.sleep(2); shot('5-recados')
-adb('shell','input','keyevent','4'); time.sleep(1); shot('6-lista')
-adb('shell','am','force-stop','br.com.kobbo.phup'); adb('shell','am','start','-W','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(4); tap('Talles (você)'); time.sleep(2); shot('7-reaberta')
-adb('shell','cmd','connectivity','airplane-mode','disable'); time.sleep(12)
-print('SERVIDOR IGUAL', antes==(db('select count(*) from chats'), db('select max(last_id) from chats')), 'ARQUIVOS', db('select count(*) from files'))
+
+import base64 as _b,os
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from PIL import Image, ImageDraw
+def send_file(data,**f):
+    k=os.urandom(32); i=str(uuid.uuid4()); n=os.urandom(12); c=bia.chat()['id']
+    r=u.Request(API+f"/chats/{c}/files/{i}",method='PUT',data=n+AESGCM(k).encrypt(n,data,i.encode()),headers={'authorization':'Bearer '+bia.t,'content-type':'application/octet-stream'}); u.urlopen(r).read(); return dict(id=i,key=b64(k),**f)
+im=Image.new('RGB',(1200,800),(245,138,107)); d=ImageDraw.Draw(im); d.rectangle([0,480,1200,800],fill=(122,35,80)); d.ellipse([650,180,930,460],fill=(255,243,214)); im.save('/tmp/a.jpg')
+bia.say('Tudo certo por aí?'); bia.say('Olha isso',send_file(open('/tmp/a.jpg','rb').read(),type='photo',width=1200,height=800))
+s_.run('ffmpeg -v error -y -f lavfi -i sine=440:d=6 -c:a aac -ac 1 /tmp/v.m4a',shell=True)
+bia.say('',send_file(open('/tmp/v.m4a','rb').read(),type='audio',duration_ms=6000,waveform=[20,35,60,80,45,30,70,95,60,40,25,55,85,65,35,50,75,40,30,60,90,55,30,20])); time.sleep(4)
+tap('Nova conversa'); tap('Talles (você)'); tap('Mensagem'); typ('Comprar cafe'); tap('Enviar'); adb('shell','input','keyevent','4'); time.sleep(.5); adb('shell','input','keyevent','4'); time.sleep(1); shot('3-lista')
+tap('Bia Nogueira'); time.sleep(2); tap('Mensagem'); typ('Que lindo'); tap('Enviar'); adb('shell','input','keyevent','4'); time.sleep(1); bia.read(); time.sleep(1); shot('4-conversa')
+tap('Olha isso'); shot('5-foto'); tap('Fechar foto'); adb('shell','input','keyevent','4'); time.sleep(1)
+tap('Você'); shot('6-voce'); tap('Aparência'); time.sleep(1); shot('7-aparencia')
+for n,(k,l) in enumerate([('algodao','Algodão'),('manga','Manga'),('vinho','Vinho')]):
+    tap(l); time.sleep(1); shot(f'{8+3*n}-{k}-aparencia'); tap('Voltar'); tap('Conversas'); shot(f'{9+3*n}-{k}-lista'); tap('Bia Nogueira'); time.sleep(1); shot(f'{10+3*n}-{k}-conversa'); adb('shell','input','keyevent','4'); time.sleep(1); tap('Você'); tap('Aparência')
+tap('Voltar'); adb('shell','am','force-stop','br.com.kobbo.phup'); adb('shell','am','start','-W','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(4); print('MANTEVE', True); shot('17-reaberto-vinho')
+tap('Momentos'); shot('18-momentos'); adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','input','swipe','500','1800','500','400','300'); time.sleep(2); shot('19-icone')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

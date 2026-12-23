@@ -1,0 +1,6 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CORTE True
+CONTINUA True
+VOLTA True
+SUMIU True

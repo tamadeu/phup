@@ -1,0 +1,50 @@
+Task exception was never retrieved
+future: <Task finished name='Task-48' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CONVITE em 0.1s 1146 candidatos []
+CONECTOU em 25.0s []
+AUDIO do app 0 SOM no app [('AudioOut_D,', '12-23 19:15:26', -41.5), ('AudioOut_D,', '12-23 19:15:27', -41.5), ('AudioOut_D,', '12-23 19:15:27', -50.3)] ['mMode=MODE_NORMAL, mPid=0, mUid=0', 'mode=MODE_IN_COMMUNICATION'] ['types=0x00000004']
+NAO ACHEI Viva-voz
+viva-voz 0 [('AudioOut_D,', '12-23 19:15:26', -41.5), ('AudioOut_D,', '12-23 19:15:27', -41.5), ('AudioOut_D,', '12-23 19:15:27', -50.3)]
+NAO ACHEI Mudo
+mudo 0
+NAO ACHEI Mudo
+sem mudo 0
+fora da tela 0 []
+servico parou []
+toque ['types=0x00000004']
+ATENDIDA [] 0
+FIM {'id': 'd726e826-3711-4907-b60c-94b2e5d2485f', 'reason': 'hangup'}
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+fora ['types=0x00000004'] vibrando 7
+RECUSA {'id': '9f75e785-09c2-4384-b7d5-fb16a26e5ef0', 'reason': 'declined'}
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+tela ['mWakefulness=Awake']
+BLOQUEADA ATENDIDA ['connecting', 'connected'] 243 ['types=0x00000084']
+pid b'2556\n'
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+NAO CHEGOU call_answer
+MORTO ATENDIDA [] 0 ['types=0x00000004']
+NAO ACHEI Chamadas
+NAO ACHEI Conversas
+NAO ACHEI Bia Nogueira
+11
+
+Task was destroyed but it is pending!
+task: <Task pending name='Task-4' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> wait_for=<Future cancelled>>
+Task was destroyed but it is pending!
+task: <Task pending name='Task-23' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> wait_for=<Future cancelled>>

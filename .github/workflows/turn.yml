@@ -1,0 +1,13 @@
+name: Turn
+on:
+  push:
+    branches: [tmp/verificacao-visual]
+    paths: [".ci/turn.py", ".github/workflows/turn.yml"]
+permissions: { contents: read }
+jobs:
+  turn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .ci/turn.py

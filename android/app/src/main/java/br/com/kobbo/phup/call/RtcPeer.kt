@@ -14,7 +14,6 @@ import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
-import org.webrtc.PeerConnection.IceGatheringState
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
@@ -36,7 +35,10 @@ class RtcEngine(private val context: Context) {
 }
 
 private class RtcPeer(factory: PeerConnectionFactory, relay: RelayDto, private val onConnected: (Boolean) -> Unit) : CallPeer {
-    private val gathering = MutableStateFlow(IceGatheringState.NEW)
+    /** Que caminhos até este aparelho já apareceram. O do nosso servidor costuma ser o último. */
+    private enum class Paths { None, Direct, Relay }
+
+    private val paths = MutableStateFlow(Paths.None)
     private val source = factory.createAudioSource(MediaConstraints())
     private val track = factory.createAudioTrack("voz", source)
     private val connection: PeerConnection
@@ -50,6 +52,9 @@ private class RtcPeer(factory: PeerConnectionFactory, relay: RelayDto, private v
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+            // Na primeira chamada, o Android pode demorar a contar que redes existem. E, no meio de uma
+            // conversa, a troca do Wi-Fi pelo 4G abre um caminho novo sem precisar combinar nada.
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         connection = factory.createPeerConnection(config, Observer()) ?: throw CallException("sem conexão de áudio")
         connection.addTrack(track, listOf("phup"))
@@ -69,11 +74,12 @@ private class RtcPeer(factory: PeerConnectionFactory, relay: RelayDto, private v
     override suspend fun accept(answer: String) =
         applied { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
 
-    /** Espera os caminhos possíveis até o aparelho e manda todos de uma vez, em uma mensagem só. */
+    /** Espera os caminhos até o aparelho e manda todos de uma vez, em uma mensagem só. */
     private suspend fun publish(description: SessionDescription): String {
-        gathering.value = IceGatheringState.NEW
+        paths.value = Paths.None
         applied { connection.setLocalDescription(it, description) }
-        withTimeoutOrNull(GATHERING) { gathering.first { it == IceGatheringState.COMPLETE } }
+        withTimeoutOrNull(GATHERING) { paths.first { it == Paths.Relay } }
+        withTimeoutOrNull(NETWORK) { paths.first { it != Paths.None } } ?: throw CallException("sem rede")
         return connection.localDescription?.description ?: throw CallException("sem descrição da conexão")
     }
 
@@ -116,14 +122,14 @@ private class RtcPeer(factory: PeerConnectionFactory, relay: RelayDto, private v
             }
         }
 
-        override fun onIceGatheringChange(state: IceGatheringState) {
-            gathering.value = state
+        override fun onIceCandidate(candidate: IceCandidate) {
+            if (" typ relay" in candidate.sdp) paths.value = Paths.Relay else paths.compareAndSet(Paths.None, Paths.Direct)
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
-        override fun onIceCandidate(candidate: IceCandidate) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) = Unit
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
         override fun onAddStream(stream: MediaStream) = Unit
         override fun onRemoveStream(stream: MediaStream) = Unit
@@ -133,5 +139,6 @@ private class RtcPeer(factory: PeerConnectionFactory, relay: RelayDto, private v
 
     private companion object {
         const val GATHERING = 3_000L
+        const val NETWORK = 5_000L
     }
 }

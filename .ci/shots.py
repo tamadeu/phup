@@ -172,6 +172,7 @@ c=Rtc(bia); a=c.answer(o['call']['sdp']); t0=time.time(); sig(bia,'call_answer',
 while 'connected' not in c.states and time.time()-t0<25: time.sleep(.2)
 print('CONECTOU em %.1fs'%(time.time()-t0),c.states); time.sleep(6); print('AUDIO do app',c.frames,'SOM no app',sound(),mode(),svc()); shot('4-em-chamada')
 tap('Viva-voz'); print('viva-voz',grow(c),sound()); tap('Mudo'); time.sleep(1); print('mudo',grow(c)); tap('Mudo'); time.sleep(1); print('sem mudo',grow(c))
+adb('shell','svc','wifi','disable'); time.sleep(12); print('sem wifi',grow(c),c.states); shot('5-sem-wifi'); adb('shell','svc','wifi','enable'); time.sleep(6); print('com wifi',grow(c),c.states)
 adb('shell','input','keyevent','3'); time.sleep(2); print('fora da tela',grow(c),svc())
 sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); print('servico parou',svc()); start(); tap('Bia Nogueira')
 
@@ -188,7 +189,7 @@ adb('shell','input','keyevent','223'); time.sleep(8); c,i=ring(); wake(); time.s
 if a: c.accept(a['call']['sdp']); time.sleep(5); print('BLOQUEADA ATENDIDA',c.states,c.frames,svc()); shot('14-bloqueada-em-chamada')
 sig(bia,'call_end',i,reason='hangup'); time.sleep(5); shot('15-volta-ao-bloqueio'); c.close(); adb('shell','input','keyevent','224'); adb('shell','wm','dismiss-keyguard'); time.sleep(1); adb('shell','input','keyevent','3')
 # 5. Processo morto e perdida
-time.sleep(2); adb('shell','locksettings','clear','--old','1234'); adb('shell','wm','dismiss-keyguard'); time.sleep(2); adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1); print('pid',adb('shell','pidof','br.com.kobbo.phup')); c,i=ring(); wake(); time.sleep(6); shot('16-processo-morto'); at(800,362); a=wait(bia,'call_answer'); a and c.accept(a['call']['sdp']); time.sleep(6); print('MORTO ATENDIDA',c.states,c.frames,svc()); shot('17-atendida-do-morto'); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); adb('shell','cmd','statusbar','expand-notifications'); shot('18-aviso'); adb('shell','cmd','statusbar','collapse'); c.close()
+time.sleep(2); adb('shell','locksettings','clear','--old','1234'); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','input','swipe','540','1900','540','500','300'); time.sleep(2); adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1); print('pid',adb('shell','pidof','br.com.kobbo.phup')); c,i=ring(); wake(); time.sleep(6); shot('16-processo-morto'); at(800,362); a=wait(bia,'call_answer'); a and c.accept(a['call']['sdp']); time.sleep(6); print('MORTO ATENDIDA',c.states,c.frames,svc()); shot('17-atendida-do-morto'); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); adb('shell','cmd','statusbar','expand-notifications'); shot('18-aviso'); adb('shell','cmd','statusbar','collapse'); c.close()
 start(); shot('18-lista'); tap('Chamadas'); shot('19-aba'); tap('Conversas'); tap('Bia Nogueira'); time.sleep(1); shot('20-historico')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))
 print(s.run('docker ps -q --filter ancestor=coturn/coturn:4.6 | xargs docker logs 2>&1 | grep -ciE "allocation count incremented"',shell=True,capture_output=True,text=True).stdout)

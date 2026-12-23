@@ -150,8 +150,15 @@ def wait(p,ev,t=25):
         time.sleep(.3)
     print('NAO CHEGOU',ev); shot('erro-'+ev)
 def sig(p,ev,cid,**k): p.say('',False,event=ev,call={'id':cid,**k})
-def sound(): 
-    o=adb('shell','dumpsys','media.audio_flinger').decode(errors='replace'); return [l.strip()[:150] for l in o.splitlines() if re.search(r'-\d\d\.\d.*-\d\d\.\d',l)][-2:]
+def sound():
+    o=adb('shell','dumpsys','media.audio_flinger').decode(errors='replace'); best=[]; name=''
+    for l in o.splitlines():
+        m=re.search(r'(Output thread|Input thread).*?name (\S+)',l); name=m.group(2) if m else name
+        v=[float(x) for x in re.findall(r'\s(-\d+\.\d)(?=\s|$)',l)] if re.match(r'\s*\d\d-\d\d \d\d:',l) else []
+        if v and max(v)>-60: best.append((name,l.strip()[:14],max(v)))
+    return best[-3:]
+def grow(c): f=c.frames; time.sleep(2); return c.frames-f
+def at(x,y): adb('shell','input','tap',str(x),str(y)); time.sleep(1.2)
 def mode(): return re.findall(r'mode.*COMMUNICATION|mMode.*',adb('shell','dumpsys','audio').decode(errors='replace'))[:2]
 def svc(): return re.findall(r'types=0x[0-9a-f]+',adb('shell','dumpsys','activity','services','br.com.kobbo.phup').decode(errors='replace'))[:2]
 def wake():
@@ -164,10 +171,9 @@ o=wait(bia,'call_offer'); print('CONVITE em %.1fs'%(time.time()-t0),len(o['call'
 c=Rtc(bia); a=c.answer(o['call']['sdp']); t0=time.time(); sig(bia,'call_answer',o['call']['id'],sdp=a)
 while 'connected' not in c.states and time.time()-t0<25: time.sleep(.2)
 print('CONECTOU em %.1fs'%(time.time()-t0),c.states); time.sleep(6); print('AUDIO do app',c.frames,'SOM no app',sound(),mode(),svc()); shot('4-em-chamada')
-tap('Viva-voz'); tap('Mudo'); shot('5-mudo-viva-voz'); back(); shot('6-faixa'); f=c.frames; time.sleep(2); print('segue',c.frames>f)
-adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','cmd','statusbar','expand-notifications'); shot('7-aviso-em-chamada'); adb('shell','cmd','statusbar','collapse'); f=c.frames; time.sleep(2); print('fora da tela segue',c.frames>f,svc())
-bia.say('Mensagem durante a chamada',False); time.sleep(3); adb('shell','cmd','statusbar','expand-notifications'); shot('8-mensagem-durante'); adb('shell','cmd','statusbar','collapse')
-sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); print('servico parou',svc()); start(); shot('9-registro')
+tap('Viva-voz'); print('viva-voz',grow(c),sound()); tap('Mudo'); time.sleep(1); print('mudo',grow(c)); tap('Mudo'); time.sleep(1); print('sem mudo',grow(c))
+adb('shell','input','keyevent','3'); time.sleep(2); print('fora da tela',grow(c),svc())
+sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); print('servico parou',svc()); start(); tap('Bia Nogueira')
 
 # 2. Recebe com o app aberto
 def ring(p=bia):
@@ -175,13 +181,14 @@ def ring(p=bia):
 c,i=ring(); time.sleep(2.5); shot('10-tocando-no-app'); print('toque',svc()); tap('Atender'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); time.sleep(6); print('ATENDIDA',c.states,c.frames); shot('11-atendida'); tap('Encerrar'); e=wait(bia,'call_end'); print('FIM',e and e['call']); c.close(); time.sleep(3)
 
 # 3. App fechado
-adb('shell','input','keyevent','3'); time.sleep(2); c,i=ring(); wake(); time.sleep(4); shot('12-tocando-fora'); print('fora',svc()); tap('Decline'); e=wait(bia,'call_end'); print('RECUSA',e and e['call']); c.close(); time.sleep(4)
+adb('shell','input','keyevent','3'); time.sleep(2); c,i=ring(); wake(); time.sleep(4); shot('12-tocando-fora'); print('fora',svc(),'vibrando',b'isVibrating=true' in adb('shell','dumpsys','vibrator_manager') or adb('shell','dumpsys','vibrator_manager').decode(errors='replace').count('RINGTONE')); at(309,362); e=wait(bia,'call_end'); print('RECUSA',e and e['call']); c.close(); time.sleep(4)
 # 4. Tela bloqueada
-adb('shell','input','keyevent','223'); time.sleep(3); c,i=ring(); wake(); time.sleep(5); shot('13-tela-bloqueada'); print('tela',re.findall(r'mWakefulness=\w+',adb('shell','dumpsys','power').decode())[:1]); tap('Atender'); a=wait(bia,'call_answer'); 
+adb('shell','locksettings','set-pin','1234')
+adb('shell','input','keyevent','223'); time.sleep(8); c,i=ring(); wake(); time.sleep(5); shot('13-tela-bloqueada'); print('tela',re.findall(r'mWakefulness=\w+',adb('shell','dumpsys','power').decode())[:1]); tap('Atender'); a=wait(bia,'call_answer'); 
 if a: c.accept(a['call']['sdp']); time.sleep(5); print('BLOQUEADA ATENDIDA',c.states,c.frames,svc()); shot('14-bloqueada-em-chamada')
 sig(bia,'call_end',i,reason='hangup'); time.sleep(5); shot('15-volta-ao-bloqueio'); c.close(); adb('shell','input','keyevent','224'); adb('shell','wm','dismiss-keyguard'); time.sleep(1); adb('shell','input','keyevent','3')
 # 5. Processo morto e perdida
-time.sleep(2); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1); print('pid',adb('shell','pidof','br.com.kobbo.phup')); c,i=ring(); wake(); time.sleep(6); shot('16-processo-morto'); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); adb('shell','cmd','statusbar','expand-notifications'); shot('17-perdida'); adb('shell','cmd','statusbar','collapse'); c.close()
+time.sleep(2); adb('shell','locksettings','clear','--old','1234'); adb('shell','wm','dismiss-keyguard'); time.sleep(2); adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1); print('pid',adb('shell','pidof','br.com.kobbo.phup')); c,i=ring(); wake(); time.sleep(6); shot('16-processo-morto'); at(800,362); a=wait(bia,'call_answer'); a and c.accept(a['call']['sdp']); time.sleep(6); print('MORTO ATENDIDA',c.states,c.frames,svc()); shot('17-atendida-do-morto'); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); adb('shell','cmd','statusbar','expand-notifications'); shot('18-aviso'); adb('shell','cmd','statusbar','collapse'); c.close()
 start(); shot('18-lista'); tap('Chamadas'); shot('19-aba'); tap('Conversas'); tap('Bia Nogueira'); time.sleep(1); shot('20-historico')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))
 print(s.run('docker ps -q --filter ancestor=coturn/coturn:4.6 | xargs docker logs 2>&1 | grep -ciE "allocation count incremented"',shell=True,capture_output=True,text=True).stdout)

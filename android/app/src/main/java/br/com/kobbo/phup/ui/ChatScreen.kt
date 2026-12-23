@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,9 +130,14 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             }.first { it > 0 }
             val index = messages.indexOfFirst { it.id == first }.coerceAtLeast(0)
             listState.scrollToItem(index, -(height * 7 / 10))
-            // Uma foto é alta e empurraria o corte para fora da tela.
-            val size = listState.layoutInfo.visibleItemsInfo.find { it.index == index }?.size ?: 0
-            if (size > height / 5) listState.scrollToItem(index, size - height * 19 / 20)
+            // Com o corte já desenhado, confere se ele aparece: uma foto é alta e o empurraria para fora.
+            repeat(2) { withFrameNanos {} }
+            val layout = listState.layoutInfo
+            val item = layout.visibleItemsInfo.find { it.index == index }
+            if (item != null) {
+                val hidden = item.offset + item.size - (layout.viewportEndOffset - layout.afterContentPadding)
+                if (hidden > 0) listState.scrollToItem(index, hidden - item.offset)
+            }
         } else if (last?.mine == true || listState.firstVisibleItemIndex <= 2) {
             listState.animateScrollToItem(0) // quem está lendo o que veio antes não é puxado para o fim
         }

@@ -85,6 +85,8 @@ data class Chat(
     val messages: List<Message>,
     val listTime: String,
     val unread: Int = 0,
+    /** Id da mensagem não lida mais antiga. */
+    val firstUnread: String? = null,
     /** Só em grupos de verdade; os da demonstração não têm participantes. */
     val group: GroupInfo? = null,
 ) {

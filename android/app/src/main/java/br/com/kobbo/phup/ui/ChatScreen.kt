@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -38,15 +39,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
@@ -77,6 +82,8 @@ import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** O mesmo limite do servidor. */
 private const val MAX_TEXT = 4_000
@@ -92,15 +99,38 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val chat = chats.find { it.contact.id == chatId } ?: return
     val backdrop = rememberBackdrop()
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var composerHeight by remember { mutableIntStateOf(0) }
     val messages = remember(chat.messages) { chat.messages.asReversed() }
 
     // Enquanto a conversa está aberta, tudo o que chega já conta como lido.
+    // O corte marca só o que chegou com a conversa fechada, e fica até a pessoa responder ou sair.
+    var divider by rememberSaveable { mutableStateOf<String?>(null) }
+    var dividerCount by rememberSaveable { mutableIntStateOf(0) }
+    var returning by remember { mutableStateOf(true) }
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { returning = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
     LaunchedEffect(chat.messages.lastOrNull()?.id) {
+        val last = chat.messages.lastOrNull()
+        val first = chat.firstUnread.takeIf { returning }
         repository.markRead(chatId)
         Notifier.cancel(context, chatId)
-        listState.animateScrollToItem(0)
+        if (last?.mine == true) divider = null
+        if (first != null) {
+            divider = first
+            dividerCount = chat.unread
+            // Deixa o corte perto do topo. Se tudo couber na tela, a lista fica no fim como sempre.
+            val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+            listState.scrollToItem(messages.indexOfFirst { it.id == first }.coerceAtLeast(0), -(height * 7 / 10))
+        } else if (last?.mine == true || listState.firstVisibleItemIndex <= 2) {
+            listState.animateScrollToItem(0) // quem está lendo o que veio antes não é puxado para o fim
+        }
+    }
+    LaunchedEffect(resumes) {
+        delay(1_500)
+        returning = false
     }
 
     var showingCode by rememberSaveable { mutableStateOf(false) }
@@ -158,6 +188,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                         Column(Modifier.animateItem()) {
                             // A lista está invertida: o próximo item é a mensagem anterior.
                             if (messages.getOrNull(index + 1)?.day != message.day) DayChip(message.day)
+                            if (message.id == divider) NewMessages(dividerCount)
                             val content = message.content
                             if (content is Content.Notice) {
                                 SystemNote(content.text, onDetails)
@@ -165,7 +196,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                 val previous = messages.getOrNull(index + 1)
                                 val sameAuthor = previous != null && previous.author == message.author &&
                                     previous.day == message.day && previous.content !is Content.Notice
-                                Bubble(message, showAuthor = !sameAuthor, showTicks = !chat.contact.isSelf, playback, { optionsFor = message.id }.takeIf { !repository.demo }) { path, caption ->
+                                Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback, { optionsFor = message.id }.takeIf { !repository.demo }) { path, caption ->
                                     viewing = path to caption
                                 }
                             }
@@ -208,6 +239,18 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { composerHeight = it.height },
+            )
+        }
+        val far by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+        if (far) {
+            RoundButton(
+                PhupIcons.Down, "Ir para a última mensagem",
+                { scope.launch { listState.animateScrollToItem(0) } },
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = with(LocalDensity.current) { composerHeight.toDp() } + 4.dp)
+                    .shadow(4.dp, CircleShape),
+                background = Color.White, tint = PhupColors.Accent,
             )
         }
         preview?.let { photo ->
@@ -380,6 +423,26 @@ fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onDismiss) { Text("Fechar") } },
     )
+}
+
+/** O corte entre o que já foi lido e o que chegou depois. */
+@Composable
+private fun NewMessages(count: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val line = Modifier.weight(1f).height(1.dp).background(PhupColors.Accent.copy(alpha = 0.35f))
+        Box(line)
+        Text(
+            if (count == 1) "1 mensagem nova" else "$count mensagens novas",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = PhupColors.Accent,
+        )
+        Box(line)
+    }
 }
 
 @Composable

@@ -103,7 +103,7 @@ for i,c in enumerate(cols):
     bia.say(f'Foto {i+1}',False,file=sfile(bia,open('/tmp/p.jpg','rb').read(),False,type='photo',width=900,height=700))
 g=caio.chat(True)['id']
 tap('Praia'); tap('Praia'); tap('Adicionar pessoas'); tap('Bia Nogueira'); tap('Adicionar'); time.sleep(3); back(2); time.sleep(1)
-tap('Bia Nogueira'); time.sleep(3); shot('1-conversa'); tap('Bia Nogueira'); time.sleep(2); shot('2-perfil'); print('EM COMUM',has('1 grupo em comum'),'FOTOS',has('7 fotos'))
-tap('Ver mais fotos'); shot('3-mais'); tap('Ver foto') if has('Ver foto') else tap('Foto 7'); time.sleep(1); shot('4-foto'); tap('Fechar foto'); tap('Código de segurança'); shot('5-codigo'); tap('Fechar')
-tap('Praia'); time.sleep(1); shot('6-grupo-comum'); back(); tap('Bia Nogueira'); tap('Bia Nogueira'); adb('shell','input','swipe','500','1700','500','600','300'); time.sleep(1); tap('Apagar conversa'); shot('7-apagar'); tap('Apagar'); time.sleep(2); shot('8-lista'); print('VOLTOU PARA A LISTA',has('Buscar pessoas e grupos'),not has('Bia Nogueira'))
+tap('Bia Nogueira'); time.sleep(3); shot('1-conversa'); print('CORTE',has('mensagens novas'))
+tap('Bia Nogueira'); time.sleep(1); back(2); bia.say('Só esta',False); time.sleep(2); tap('Bia Nogueira'); time.sleep(2); shot('2-uma'); print('UMA',has('1 mensagem nova'))
+tap('Voltar'); tap('Praia'); tap('Praia'); shot('3-grupo')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

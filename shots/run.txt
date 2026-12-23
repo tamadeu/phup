@@ -1,0 +1,4 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+EM COMUM True FOTOS True
+VOLTOU PARA A LISTA True False

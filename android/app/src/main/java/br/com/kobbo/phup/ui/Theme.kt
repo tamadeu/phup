@@ -135,6 +135,9 @@ object PhupColors {
     val HeaderIcon @Composable get() = current.headerIcon
     val Field @Composable get() = current.field
     val Soft @Composable get() = current.soft
+
+    /** Cartão sobre o fundo da tela. Onde o fundo já é branco, um branco por cima sumiria. */
+    val Card @Composable get() = if (current.header == Color.White) current.soft else Color.White
     val Ink @Composable get() = current.ink
     val Muted @Composable get() = current.muted
     val Accent @Composable get() = current.accent

@@ -130,10 +130,10 @@ private fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(PhupColors.Blush),
+            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(PhupColors.Soft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = PhupColors.Wine)
+            Icon(icon, contentDescription = null, tint = PhupColors.Accent)
         }
         Text(label, style = MaterialTheme.typography.titleMedium)
     }
@@ -144,10 +144,11 @@ private fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Unit) {
     var caption by rememberSaveable { mutableStateOf("") }
     BackHandler(onBack = onCancel)
+    LightStatusBarIcons()
     Column(
         Modifier.fillMaxSize().background(PhupColors.Ink).pointerInput(Unit) { detectTapGestures {} },
     ) {
-        RoundButton(PhupIcons.Close, "Descartar foto", onCancel, Modifier.statusBarsPadding().padding(8.dp))
+        RoundButton(PhupIcons.Close, "Descartar foto", onCancel, Modifier.statusBarsPadding().padding(8.dp), tint = Color.White)
         val image by rememberPhoto(photo.source.path, 1600)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             image?.let { Image(it, "Foto escolhida", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
@@ -162,16 +163,16 @@ fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Uni
                 onValueChange = { caption = it.take(1_000) },
                 maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
-                cursorBrush = SolidColor(PhupColors.Wine),
+                cursorBrush = SolidColor(PhupColors.Accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.weight(1f),
             ) { field ->
                 Box(
                     Modifier
-                        .heightIn(min = 58.dp)
-                        .clip(RoundedCornerShape(29.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
                         .background(Color.White)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (caption.isEmpty()) {
@@ -182,7 +183,7 @@ fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Uni
             }
             RoundButton(
                 PhupIcons.Send, "Enviar foto", { onSend(caption) },
-                size = 58.dp, background = PhupColors.Mango, tint = PhupColors.Ink,
+                size = 48.dp, background = PhupColors.Action, tint = PhupColors.OnAction,
             )
         }
     }
@@ -192,6 +193,7 @@ fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Uni
 @Composable
 fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
+    LightStatusBarIcons()
     var zoom by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val transform = rememberTransformableState { change, pan, _ ->
@@ -218,7 +220,7 @@ fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
         }
         RoundButton(
             PhupIcons.Close, "Fechar foto", onClose,
-            Modifier.statusBarsPadding().padding(8.dp), background = Color.Black.copy(alpha = 0.45f),
+            Modifier.statusBarsPadding().padding(8.dp), background = Color.Black.copy(alpha = 0.45f), tint = Color.White,
         )
         if (caption.isNotBlank()) {
             Text(
@@ -240,10 +242,10 @@ fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
 fun PhotoContent(photo: Content.Photo, mine: Boolean, onOpen: (path: String) -> Unit) {
     // Fotos muito compridas são cortadas na conversa e aparecem inteiras ao abrir.
     val frame = Modifier
-        .width(240.dp)
+        .width(216.dp)
         .aspectRatio(photo.aspect.coerceIn(0.7f, 1.8f))
-        .clip(RoundedCornerShape(17.dp))
-        .background(PhupColors.DayChip)
+        .clip(RoundedCornerShape(14.dp))
+        .background(PhupColors.Note)
     val description = photo.caption.ifBlank { "Foto" }
     when (val file = photo.file) {
         is MediaFile.Ready -> {
@@ -254,13 +256,13 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOpen: (path: String) -> 
         }
         is MediaFile.Demo -> Image(painterResource(file.image!!), description, frame, contentScale = ContentScale.Crop)
         MediaFile.Loading -> Box(frame, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = PhupColors.Wine)
+            CircularProgressIndicator(color = PhupColors.Accent)
         }
         MediaFile.Gone -> Box(frame, contentAlignment = Alignment.Center) {
             Text(
                 "Foto não disponível",
                 style = MaterialTheme.typography.bodyMedium,
-                color = PhupColors.Wine,
+                color = PhupColors.OnNote,
             )
         }
     }
@@ -268,8 +270,8 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOpen: (path: String) -> 
         Text(
             photo.caption,
             style = MaterialTheme.typography.bodyLarge,
-            color = if (mine) Color.White else PhupColors.Ink,
-            modifier = Modifier.width(240.dp).padding(start = 9.dp, end = 9.dp, top = 7.dp),
+            color = if (mine) PhupColors.OnMine else PhupColors.Ink,
+            modifier = Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp),
         )
     }
 }
@@ -277,7 +279,7 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOpen: (path: String) -> 
 @Composable
 fun AudioContent(audio: Content.Audio, mine: Boolean, playback: AudioPlayback) {
     val context = LocalContext.current
-    val muted = if (mine) PhupColors.OnWineMuted else PhupColors.Muted
+    val muted = if (mine) PhupColors.MineMuted else PhupColors.Muted
     val file = audio.file
     if (file == MediaFile.Gone) {
         Text("Áudio não disponível", style = MaterialTheme.typography.bodyLarge, color = muted)
@@ -288,22 +290,23 @@ fun AudioContent(audio: Content.Audio, mine: Boolean, playback: AudioPlayback) {
     val playing = current && playback.playing
     val progress = if (current) playback.progress else 0f
 
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         if (file == MediaFile.Loading) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp), color = PhupColors.Mango, strokeWidth = 3.dp)
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), color = PhupColors.Accent, strokeWidth = 3.dp)
             }
         } else {
             RoundButton(
                 icon = if (playing) PhupIcons.Pause else PhupIcons.Play,
                 label = if (playing) "Pausar áudio" else "Ouvir áudio",
                 onClick = { if (path != null) playback.toggle(path) else context.notReady() },
-                background = PhupColors.Mango,
-                tint = PhupColors.Ink,
+                size = 36.dp,
+                background = PhupColors.Action,
+                tint = PhupColors.OnAction,
             )
         }
-        val played = if (mine) PhupColors.MangoSoft else PhupColors.Magenta
-        Bars(audio.waveform, Modifier.width(126.dp)) { index ->
+        val played = if (mine) PhupColors.MineAccent else PhupColors.Accent
+        Bars(audio.waveform, Modifier.width(112.dp)) { index ->
             val reached = playing || progress > 0f
             if (!reached || index < progress * audio.waveform.size) played else played.copy(alpha = 0.35f)
         }
@@ -315,7 +318,7 @@ fun AudioContent(audio: Content.Audio, mine: Boolean, playback: AudioPlayback) {
 @Composable
 private fun Bars(levels: List<Int>, modifier: Modifier = Modifier, color: (Int) -> Color) {
     Row(
-        modifier.height(30.dp),
+        modifier.height(24.dp),
         horizontalArrangement = Arrangement.spacedBy(1.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -323,7 +326,7 @@ private fun Bars(levels: List<Int>, modifier: Modifier = Modifier, color: (Int) 
             Box(
                 Modifier
                     .weight(1f)
-                    .height((4 + level * 0.26f).dp)
+                    .height((3 + level * 0.21f).dp)
                     .clip(CircleShape)
                     .background(color(index)),
             )
@@ -362,7 +365,7 @@ fun RowScope.RecordingBar(recorder: AudioRecorder) {
             delay(100)
         }
     }
-    RoundButton(PhupIcons.Trash, "Apagar gravação", recorder::cancel, tint = PhupColors.Wine)
+    RoundButton(PhupIcons.Trash, "Apagar gravação", recorder::cancel, tint = PhupColors.Accent)
     Box(
         Modifier.size(12.dp).clip(CircleShape).background(if (recorder.recording) PhupColors.HangUp else PhupColors.Muted),
     )
@@ -371,6 +374,7 @@ fun RowScope.RecordingBar(recorder: AudioRecorder) {
         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
         modifier = Modifier.padding(horizontal = 12.dp),
     )
+    val accent = PhupColors.Accent
     val recent = recorder.levels.takeLast(28)
-    Bars(List(28 - recent.size) { 0 } + recent, Modifier.weight(1f)) { PhupColors.Magenta }
+    Bars(List(28 - recent.size) { 0 } + recent, Modifier.weight(1f)) { accent }
 }

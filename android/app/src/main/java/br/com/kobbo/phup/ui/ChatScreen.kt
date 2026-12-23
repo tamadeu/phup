@@ -72,9 +72,9 @@ import kotlinx.coroutines.delay
 /** O mesmo limite do servidor. */
 private const val MAX_TEXT = 4_000
 
-private val HeaderShape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
-private val MineShape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
-private val TheirShape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)
+private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
+val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 @Composable
 fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit) {
@@ -130,11 +130,11 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.Bottom),
                     contentPadding = PaddingValues(
-                        start = 14.dp,
-                        end = 14.dp,
-                        top = 16.dp,
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = 12.dp,
                         bottom = with(LocalDensity.current) { composerHeight.toDp() } + 8.dp,
                     ),
                     modifier = Modifier.fillMaxSize(),
@@ -205,28 +205,28 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
         Modifier
             .fillMaxWidth()
             .clip(HeaderShape)
-            .background(PhupColors.Wine)
+            .background(PhupColors.Header)
             .statusBarsPadding()
-            .padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 14.dp),
+            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RoundButton(PhupIcons.Back, "Voltar", onBack)
-        Avatar(contact, 44.dp)
+        Avatar(contact, 36.dp)
         Column(
             Modifier
                 .weight(1f)
                 .clickable(enabled = onSecurity != null, onClickLabel = "Ver código de segurança") { onSecurity?.invoke() }
-                .padding(start = 12.dp),
+                .padding(start = 9.dp),
         ) {
             Text(
                 contact.name,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = PhupColors.OnHeader,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnWineMuted)
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnHeaderMuted)
         }
         if (!contact.isSelf) {
             RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
@@ -242,14 +242,14 @@ private fun SystemNote(text: String, onClick: (() -> Unit)?) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
-            color = PhupColors.Wine,
+            color = PhupColors.OnNote,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .widthIn(max = 300.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(PhupColors.DayChip)
+                .background(PhupColors.Note)
                 .clickable(enabled = onClick != null) { onClick?.invoke() }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
 }
@@ -284,12 +284,12 @@ private fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
 
 @Composable
 private fun DayChip(day: String) {
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 5.dp), contentAlignment = Alignment.Center) {
         Text(
             day,
             style = MaterialTheme.typography.labelMedium,
-            color = PhupColors.Wine,
-            modifier = Modifier.clip(CircleShape).background(PhupColors.DayChip).padding(horizontal = 14.dp, vertical = 5.dp),
+            color = PhupColors.OnNote,
+            modifier = Modifier.clip(CircleShape).background(PhupColors.Note).padding(horizontal = 11.dp, vertical = 3.dp),
         )
     }
 }
@@ -304,17 +304,17 @@ private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback
                 .widthIn(max = 280.dp)
                 .clip(if (mine) MineShape else TheirShape)
                 .background(if (mine) PhupColors.Mine else Color.White)
-                .padding(if (content is Content.Photo) PaddingValues(5.dp) else PaddingValues(14.dp, 10.dp, 14.dp, 8.dp)),
+                .padding(if (content is Content.Photo) PaddingValues(4.dp) else PaddingValues(11.dp, 7.dp, 11.dp, 6.dp)),
         ) {
             message.author?.let {
-                Text(it, style = MaterialTheme.typography.labelLarge, color = PhupColors.Magenta)
+                Text(it, style = MaterialTheme.typography.labelLarge, color = PhupColors.Accent)
             }
             message.replyTo?.let { Quote(it) }
             when (content) {
                 is Content.Text -> Text(
                     content.text,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (mine) Color.White else PhupColors.Ink,
+                    color = if (mine) PhupColors.OnMine else PhupColors.Ink,
                 )
                 is Content.Unreadable -> Text(
                     content.summary(),
@@ -327,7 +327,7 @@ private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback
                 is Content.Photo -> PhotoContent(content, mine) { onOpenPhoto(it, content.caption) }
             }
             Row(
-                Modifier.align(Alignment.End).padding(top = 2.dp, end = if (content is Content.Photo) 8.dp else 0.dp),
+                Modifier.align(Alignment.End).padding(top = 1.dp, end = if (content is Content.Photo) 7.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -335,9 +335,9 @@ private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback
                     message.time,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Normal,
-                    color = if (mine) PhupColors.OnWineMuted else PhupColors.Muted,
+                    color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
                 )
-                if (mine && showTicks) Ticks(message.delivery, read = PhupColors.MangoSoft, delivered = PhupColors.OnWineMuted)
+                if (mine && showTicks) Ticks(message.delivery, read = PhupColors.MineAccent, delivered = PhupColors.MineMuted)
             }
         }
     }
@@ -347,13 +347,13 @@ private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback
 private fun Quote(reply: Reply) {
     Column(
         Modifier
-            .padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(PhupColors.MineQuote)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(bottom = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(PhupColors.Quote)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
-        Text(reply.author, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.MangoSoft)
-        Text(reply.text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Blush)
+        Text(reply.author, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.MineAccent)
+        Text(reply.text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnMine)
     }
 }
 
@@ -373,13 +373,13 @@ private fun Composer(
     val canSend = recording || draft.isNotBlank()
     val context = LocalContext.current
     val glass = Modifier
-        .heightIn(min = 58.dp)
-        .liquidGlass(backdrop, cornerRadius = 29.dp, tint = Color.White.copy(alpha = 0.55f))
-        .padding(start = 5.dp, end = 18.dp, top = 5.dp, bottom = 5.dp)
+        .heightIn(min = 48.dp)
+        .liquidGlass(backdrop, cornerRadius = 24.dp, tint = Color.White.copy(alpha = 0.70f))
+        .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
 
     Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         if (recording) {
@@ -393,12 +393,12 @@ private fun Composer(
                 },
                 maxLines = 5,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
-                cursorBrush = SolidColor(PhupColors.Wine),
+                cursorBrush = SolidColor(PhupColors.Accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.weight(1f),
             ) { field ->
                 Row(glass, verticalAlignment = Alignment.CenterVertically) {
-                    RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Wine)
+                    RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
                     Box(Modifier.weight(1f)) {
                         if (draft.isEmpty()) {
                             Text("Mensagem", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
@@ -411,13 +411,13 @@ private fun Composer(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(58.dp)
+                .size(48.dp)
                 .liquidGlass(
                     backdrop,
-                    cornerRadius = 29.dp,
-                    tint = PhupColors.Mango.copy(alpha = 0.85f),
-                    glow = Color(0xFFD66E00).copy(alpha = 0.22f),
-                    shadow = Color(0xFF8A4B00),
+                    cornerRadius = 24.dp,
+                    tint = PhupColors.Action.copy(alpha = 0.90f),
+                    glow = PhupColors.Action.copy(alpha = 0.22f),
+                    shadow = PhupColors.Ink,
                 )
                 .clip(CircleShape)
                 .clickable(role = Role.Button) {
@@ -435,7 +435,8 @@ private fun Composer(
             Icon(
                 if (canSend) PhupIcons.Send else PhupIcons.Mic,
                 contentDescription = if (canSend) "Enviar" else "Gravar áudio",
-                tint = PhupColors.Ink,
+                tint = PhupColors.OnAction,
+                modifier = Modifier.size(21.dp),
             )
         }
     }

@@ -8,6 +8,7 @@ import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.push.Notifier
+import br.com.kobbo.phup.ui.ThemeSettings
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -22,6 +23,8 @@ class PhupApp : Application() {
     val inForeground get() = foreground.value
 
     val pushToken = MutableStateFlow<String?>(null)
+
+    val theme by lazy { ThemeSettings(this) }
 
     /** Usado quando o app é compilado sem endereço de servidor. */
     val demoRepository by lazy { FakeChatRepository(scope) }

@@ -67,13 +67,14 @@ fun Avatar(contact: Contact, size: Dp, modifier: Modifier = Modifier) {
     )
 }
 
+private val DarkText = Color(0xFF1F1420)
 private val InitialsColors = listOf(
-    PhupColors.Mango to PhupColors.Ink,
-    Color(0xFF8FC9D9) to PhupColors.Ink,
-    Color(0xFFF3A6B8) to PhupColors.Ink,
-    Color(0xFFD9CBEF) to PhupColors.Ink,
+    Color(0xFFFFB627) to DarkText,
+    Color(0xFF8FC9D9) to DarkText,
+    Color(0xFFF3A6B8) to DarkText,
+    Color(0xFFD9CBEF) to DarkText,
     Color(0xFF2F6F7E) to Color.White,
-    PhupColors.Magenta to Color.White,
+    Color(0xFFC2185B) to Color.White,
 )
 
 @Composable
@@ -94,9 +95,9 @@ fun RoundButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
+    size: Dp = 40.dp,
     background: Color = Color.Transparent,
-    tint: Color = Color.White,
+    tint: Color = PhupColors.HeaderIcon,
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -106,22 +107,34 @@ fun RoundButton(
             .background(background)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Icon(icon, contentDescription = label, tint = tint)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size((size * 0.52f).coerceAtMost(24.dp)))
     }
 }
 
-/** Cabeçalho vinho com a folha branca arredondada por cima. */
+val CardShape = RoundedCornerShape(20.dp)
+
+/** Título e conteúdo sobre o mesmo fundo; as listas ficam em cartões brancos. */
 @Composable
 fun TabPage(header: @Composable () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(PhupColors.Wine)) {
-        Box(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp)) { header() }
-        Box(Modifier.fillMaxSize().clip(SheetShape).background(Color.White)) { content() }
+    Column(Modifier.fillMaxSize().background(PhupColors.Header)) {
+        Box(Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp)) { header() }
+        content()
     }
 }
 
 @Composable
 fun PageTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineLarge, color = Color.White)
+    Text(text, style = MaterialTheme.typography.headlineLarge, color = PhupColors.OnHeader)
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = PhupColors.OnHeader,
+        modifier = modifier.padding(start = 8.dp, top = 2.dp, bottom = 5.dp),
+    )
 }
 
 enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val action: String) {
@@ -140,11 +153,11 @@ fun GlassTabBar(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         BoxWithConstraints(
-            Modifier.weight(1f).height(66.dp).liquidGlass(backdrop, cornerRadius = 33.dp).padding(5.dp),
+            Modifier.weight(1f).height(54.dp).liquidGlass(backdrop, cornerRadius = 27.dp, tint = Color.White.copy(alpha = 0.62f)).padding(4.dp),
         ) {
             val tabWidth = maxWidth / Tab.entries.size
             val bubble by animateDpAsState(
@@ -160,7 +173,7 @@ fun GlassTabBar(
                     .clip(CircleShape)
                     .background(
                         Brush.verticalGradient(
-                            listOf(PhupColors.Magenta.copy(alpha = 0.24f), PhupColors.Magenta.copy(alpha = 0.12f)),
+                            listOf(PhupColors.Accent.copy(alpha = 0.20f), PhupColors.Accent.copy(alpha = 0.11f)),
                         ),
                     ),
             )
@@ -173,25 +186,25 @@ fun GlassTabBar(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(66.dp)
+                .size(54.dp)
                 .liquidGlass(
                     backdrop,
-                    cornerRadius = 33.dp,
-                    tint = PhupColors.Mango.copy(alpha = 0.74f),
-                    glow = Color(0xFFD66E00).copy(alpha = 0.22f),
-                    shadow = Color(0xFF8A4B00),
+                    cornerRadius = 27.dp,
+                    tint = PhupColors.Action.copy(alpha = 0.86f),
+                    glow = PhupColors.Action.copy(alpha = 0.22f),
+                    shadow = PhupColors.Ink,
                 )
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onAction),
         ) {
-            Icon(PhupIcons.Plus, contentDescription = selected.action, tint = PhupColors.Ink, modifier = Modifier.size(28.dp))
+            Icon(PhupIcons.Plus, contentDescription = selected.action, tint = PhupColors.OnAction, modifier = Modifier.size(23.dp))
         }
     }
 }
 
 @Composable
 private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val color = if (selected) PhupColors.Wine else Color(0xFF4A2A39)
+    val color = if (selected) PhupColors.Accent else PhupColors.Ink
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -205,7 +218,12 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
                 onClick = onClick,
             ),
     ) {
-        Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null, tint = color)
+        Icon(
+            if (selected) tab.selectedIcon else tab.icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(20.dp),
+        )
         Text(
             tab.label,
             style = MaterialTheme.typography.labelSmall,

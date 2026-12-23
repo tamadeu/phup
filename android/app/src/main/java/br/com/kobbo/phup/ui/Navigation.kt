@@ -14,7 +14,7 @@ import br.com.kobbo.phup.data.ChatRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
-fun PhupNavigation(repository: ChatRepository, requestedChat: MutableStateFlow<String?>, onLogout: (() -> Unit)?) {
+fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requestedChat: MutableStateFlow<String?>, onLogout: (() -> Unit)?) {
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val context = LocalContext.current
@@ -23,6 +23,7 @@ fun PhupNavigation(repository: ChatRepository, requestedChat: MutableStateFlow<S
         if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.notReady()
     }
 
+    val scheme by settings.scheme.collectAsStateWithLifecycle()
     val requested by requestedChat.collectAsStateWithLifecycle()
 
     NavHost(nav, startDestination = "home") {
@@ -31,10 +32,13 @@ fun PhupNavigation(repository: ChatRepository, requestedChat: MutableStateFlow<S
                 repository = repository,
                 onOpenChat = openChat,
                 onCall = openCall,
+                scheme = scheme,
+                onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
                 onLogout = onLogout,
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
             )
         }
+        composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
             ChatScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack, openCall)
         }

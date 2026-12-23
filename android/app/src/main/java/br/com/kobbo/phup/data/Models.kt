@@ -65,11 +65,21 @@ data class Message(
     /** Nome de quem escreveu, só em grupos. */
     val author: String? = null,
     val replyTo: Reply? = null,
+    val reactions: List<Reaction> = emptyList(),
     val day: String = "Hoje",
     val sentAt: Long = 0,
 )
 
-data class Reply(val author: String, val text: String)
+data class Reply(
+    val author: String,
+    val text: String,
+    /** Mensagem citada, quando ela está nesta conversa. */
+    val id: String? = null,
+)
+
+data class Reaction(val emoji: String, val name: String, val mine: Boolean)
+
+data class ScheduledMessage(val id: String, val text: String, val sendAt: Long)
 
 data class GroupMember(val id: String, val name: String, val username: String?, val admin: Boolean, val isMe: Boolean, val photo: String?)
 

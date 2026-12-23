@@ -25,6 +25,7 @@ import br.com.kobbo.phup.data.StoredBackup
 import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.StoredMoments
 import br.com.kobbo.phup.data.StoredPhoto
+import br.com.kobbo.phup.data.StoredScheduled
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
 import br.com.kobbo.phup.data.summary
@@ -60,9 +61,14 @@ private class MemoryStore : ChatStore {
     private var photos = emptyMap<String, StoredPhoto>()
     private var backup = StoredBackup()
     private var moments = StoredMoments()
+    private var scheduled = emptyList<StoredScheduled>()
     var restoring = false
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments)
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled)
+
+    override fun saveScheduled(scheduled: List<StoredScheduled>) {
+        this.scheduled = scheduled
+    }
 
     override fun saveMoments(moments: StoredMoments) {
         this.moments = moments
@@ -1265,5 +1271,116 @@ class RemoteChatRepositoryTest {
         advanceTimeBy(60_000)
         assertFalse(reaberto.shown().single().moments.last().sending)
         assertEquals(2, beto.shown().single().moments.size)
+    }
+
+    // Responder, reagir e agendar
+
+    @Test
+    fun `resposta cita a mensagem e acompanha o que acontece com ela`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("vamos a praia?")
+        runCurrent()
+        val id = beto.messages.single().id
+        beto.repository.send(CHAT, "bora", replyTo = id)
+        runCurrent()
+        for ((phone, author) in listOf(ana to "Você", beto to "Ana")) {
+            val reply = phone.messages.last().replyTo!!
+            assertEquals(listOf(author.lowercase(), "vamos a praia?", id), listOf(reply.author.lowercase(), reply.text, reply.id))
+        }
+        ana.repository.eraseMessage(CHAT, id, everyone = true)
+        runCurrent()
+        assertEquals("Mensagem apagada", beto.messages.last().replyTo!!.text)
+
+        // Quem limpou a conversa ainda entende a resposta, pelo texto que veio nela.
+        beto.say("levo o gelo")
+        runCurrent()
+        val ice = ana.messages.last().id
+        beto.repository.clearChat(CHAT)
+        ana.repository.send(CHAT, "boa", replyTo = ice)
+        runCurrent()
+        val reply = beto.messages.last().replyTo!!
+        assertEquals("levo o gelo", reply.text)
+        assertEquals("Você", reply.author)
+        assertEquals(null, reply.id)
+    }
+
+    @Test
+    fun `cada pessoa tem uma reacao por mensagem e nada acorda o aparelho`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.say("passei!", id)
+        runCurrent()
+        val message = ana.chat(id).messages.last().id
+        val wakes = server.wakes
+        fun Phone.reactions() = chat(id).messages.first { it.id == message }.reactions.map { "${it.name}:${it.emoji}" }.toSet()
+        beto.repository.react(id, message, "🎉")
+        caio.repository.react(id, message, "❤️")
+        runCurrent()
+        assertEquals(setOf("Beto:🎉", "Caio:❤️"), ana.reactions())
+        beto.repository.react(id, message, "😂")
+        caio.repository.react(id, message, null)
+        runCurrent()
+        assertEquals(setOf("Beto:😂"), ana.reactions())
+        assertEquals(setOf("Você:😂"), beto.reactions())
+        assertEquals(setOf("Beto:😂"), caio.reactions())
+        assertEquals(wakes, server.wakes)
+        assertEquals(0, ana.chat(id).unread)
+        beto.repository.react(id, message, "texto que nao devia")
+        runCurrent()
+        assertEquals(setOf("Beto:😂"), ana.reactions())
+
+        ana.scope.cancel()
+        val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api)
+        runCurrent()
+        assertEquals(setOf("Beto:😂"), reaberto.reactions())
+    }
+
+    @Test
+    fun `resposta a um momento cai na conversa`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.repository.postMoment(photo("praia"), "Fim de tarde")
+        advanceTimeBy(10_000)
+        beto.repository.replyToMoment(beto.shown().single().moments.single().id, "que lindo")
+        runCurrent()
+        assertEquals("que lindo", ana.texts.last())
+        assertEquals("Momento: Fim de tarde", ana.messages.last().replyTo!!.text)
+        assertEquals("Você", ana.messages.last().replyTo!!.author)
+    }
+
+    @Test
+    fun `mensagem agendada sai na hora mesmo com o app fechado e uma vez so`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        val start = 1_000_000_000L + currentTime
+        ana.repository.schedule(CHAT, " parabens! ", start + 3_600_000)
+        ana.repository.schedule(CHAT, "cancelada", start + 1_800_000)
+        ana.repository.schedule(CHAT, "adiantada", start + 9_000_000)
+        runCurrent()
+        val waiting = ana.repository.scheduled.value.getValue(CHAT)
+        assertEquals(listOf("cancelada", "parabens!", "adiantada"), waiting.map { it.text })
+        ana.repository.cancelScheduled(waiting[0].id)
+        ana.repository.sendScheduledNow(waiting[2].id)
+        advanceTimeBy(3_500_000)
+        assertEquals(listOf("oi", "adiantada"), beto.texts)
+
+        // O app é encerrado; o alarme abre de novo, sem tela, e o primeiro envio perde a resposta.
+        ana.scope.cancel()
+        val acordado = Phone(this, server, "ana", "a1", ana.store, ana.api)
+        acordado.foreground.value = false
+        assertTrue(acordado.repository.deliverScheduled())
+        assertEquals(1, acordado.repository.scheduled.value.size)
+        advanceTimeBy(200_000)
+        assertEquals("ainda não abriu sozinho", 2, beto.texts.size)
+        ana.api.loseNextReply = true
+        val first = runCatching { acordado.repository.deliverScheduled() }.getOrDefault(false)
+        assertFalse(first)
+        assertTrue(acordado.repository.deliverScheduled())
+        runCurrent()
+        assertEquals(listOf("oi", "adiantada", "parabens!"), beto.texts)
+        assertEquals(listOf("oi", "adiantada", "parabens!"), acordado.texts)
+        assertEquals(0, acordado.repository.scheduled.value.size)
     }
 }

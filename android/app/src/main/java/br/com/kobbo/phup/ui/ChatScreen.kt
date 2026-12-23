@@ -7,9 +7,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,10 +30,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -41,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -72,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
+import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.GroupInfo
 import br.com.kobbo.phup.data.MediaFile
@@ -82,6 +92,7 @@ import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -179,6 +190,12 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var preview by remember { mutableStateOf<FileDraft?>(null) }
+    var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var reactionsOf by rememberSaveable { mutableStateOf<String?>(null) }
+    var scheduling by rememberSaveable { mutableStateOf<String?>(null) }
+    var scheduledCount by remember { mutableIntStateOf(0) }
+    var showingScheduled by rememberSaveable { mutableStateOf(false) }
+    val scheduled = repository.scheduled.collectAsStateWithLifecycle().value[chatId].orEmpty()
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var attaching by rememberSaveable { mutableStateOf(false) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { preview = it })
@@ -211,7 +228,15 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                 val previous = messages.getOrNull(index + 1)
                                 val sameAuthor = previous != null && previous.author == message.author &&
                                     previous.day == message.day && previous.content !is Content.Notice
-                                Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback, { optionsFor = message.id }.takeIf { !repository.demo }) { path, caption ->
+                                Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback,
+                                    onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
+                                    onReply = { replyingTo = message.id }.takeIf { !repository.demo && group?.left != true && message.canQuote },
+                                    onReactions = { reactionsOf = message.id },
+                                    onQuote = { id ->
+                                        val position = messages.indexOfFirst { it.id == id }
+                                        if (position >= 0) scope.launch { listState.animateScrollToItem(position, -300) }
+                                    },
+                                ) { path, caption ->
                                     viewing = path to caption
                                 }
                             }
@@ -246,11 +271,25 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 backdrop = backdrop,
                 recorder = recorder,
                 onType = { repository.onTyping(chatId) },
-                onSend = { repository.send(chatId, it) },
+                onSend = {
+                    repository.send(chatId, it, replyingTo)
+                    replyingTo = null
+                },
+                onSchedule = { text: String -> scheduling = text }.takeIf { !repository.demo },
+                clearWhen = scheduledCount,
+                above = {
+                    if (scheduled.isNotEmpty()) ScheduledPill(scheduled) { showingScheduled = true }
+                    chat.messages.find { it.id == replyingTo }?.let { quoted ->
+                        ReplyBar(if (quoted.mine) "Você" else quoted.author ?: chat.contact.name, quoted.content.summary()) { replyingTo = null }
+                    }
+                },
                 onAttach = { if (repository.demo) context.notReady() else attaching = true },
                 onRecord = rememberStartRecording(recorder, onStart = playback::pause)
                     .let { start -> { if (repository.demo) context.notReady() else start() } },
-                onSendAudio = { repository.sendFile(chatId, it, caption = "") },
+                onSendAudio = {
+                    repository.sendFile(chatId, it, caption = "", replyingTo)
+                    replyingTo = null
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { composerHeight = it.height },
@@ -276,7 +315,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     preview = null
                 },
                 onSend = {
-                    repository.sendFile(chatId, photo, it)
+                    repository.sendFile(chatId, photo, it, replyingTo)
+                    replyingTo = null
                     preview = null
                 },
             )
@@ -284,6 +324,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         chat.messages.find { it.id == optionsFor }?.let { message ->
             MessageOptions(
                 message,
+                canAnswer = message.canQuote && group?.left != true,
+                onReply = { replyingTo = message.id },
+                onReact = { repository.react(chatId, message.id, it) },
                 canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && group?.left != true,
                 onDismiss = { optionsFor = null },
             ) { everyone ->
@@ -291,14 +334,64 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 repository.eraseMessage(chatId, message.id, everyone)
             }
         }
+        chat.messages.find { it.id == reactionsOf && it.reactions.isNotEmpty() }?.let { message ->
+            ReactionsSheet(message.reactions, onDismiss = { reactionsOf = null }) {
+                repository.react(chatId, message.id, null)
+                reactionsOf = null
+            }
+        }
+        scheduling?.let { text ->
+            ScheduleSheet(onDismiss = { scheduling = null }) { at ->
+                repository.schedule(chatId, text, at, replyingTo)
+                replyingTo = null
+                scheduling = null
+                scheduledCount++ // limpa o campo de mensagem
+            }
+        }
+        if (showingScheduled && scheduled.isNotEmpty()) {
+            ScheduledSheet(scheduled, { showingScheduled = false }, repository::sendScheduledNow, repository::cancelScheduled)
+        }
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
+    }
+}
+
+/** Já chegou ao servidor e ainda tem conteúdo: dá para citar e reagir. */
+private val Message.canQuote
+    get() = delivery != Delivery.Pending && delivery != Delivery.Failed &&
+        (content is Content.Text || content is Content.Photo || content is Content.Audio)
+
+/** O que está sendo respondido, acima do campo de mensagem. */
+@Composable
+private fun ReplyBar(author: String, text: String, onCancel: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White)
+            .padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
+            Text("Respondendo a $author", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.Accent)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        RoundButton(PhupIcons.Close, "Cancelar resposta", onCancel, tint = PhupColors.Muted)
     }
 }
 
 /** Aparece ao segurar uma mensagem. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageOptions(message: Message, canEraseForAll: Boolean, onDismiss: () -> Unit, onErase: (everyone: Boolean) -> Unit) {
+private fun MessageOptions(
+    message: Message,
+    canAnswer: Boolean,
+    onReply: () -> Unit,
+    onReact: (String?) -> Unit,
+    canEraseForAll: Boolean,
+    onDismiss: () -> Unit,
+    onErase: (everyone: Boolean) -> Unit,
+) {
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val save = rememberSavePhoto()
     val content = message.content
@@ -308,7 +401,17 @@ private fun MessageOptions(message: Message, canEraseForAll: Boolean, onDismiss:
         else -> ""
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+            if (canAnswer) {
+                EmojiPicker(message.reactions.find { it.mine }?.emoji) {
+                    onReact(it)
+                    onDismiss()
+                }
+                ActionRow(PhupIcons.Reply, "Responder") {
+                    onReply()
+                    onDismiss()
+                }
+            }
             if (text.isNotBlank()) {
                 ActionRow(PhupIcons.Copy, "Copiar texto") {
                     clipboard.setPrimaryClip(ClipData.newPlainText("Mensagem", text))
@@ -480,13 +583,32 @@ private fun Bubble(
     showTicks: Boolean,
     playback: AudioPlayback,
     onOptions: (() -> Unit)?,
+    onReply: (() -> Unit)?,
+    onReactions: () -> Unit,
+    onQuote: (String) -> Unit,
     onOpenPhoto: (path: String, caption: String) -> Unit,
 ) {
     val mine = message.mine
     val content = message.content
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+    val reach = with(LocalDensity.current) { 56.dp.toPx() }
+    var pulled by remember { mutableFloatStateOf(0f) }
+    val dragging = rememberDraggableState { pulled = (pulled + it).coerceIn(0f, reach * 1.2f) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .draggable(
+                dragging, Orientation.Horizontal,
+                enabled = onReply != null,
+                onDragStopped = {
+                    if (pulled >= reach) onReply?.invoke()
+                    pulled = 0f
+                },
+            ),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
         Column(
             Modifier
+                .offset { IntOffset(pulled.roundToInt(), 0) }
                 .widthIn(max = 280.dp)
                 .clip(if (mine) MineShape else TheirShape)
                 .background(if (mine) PhupColors.Mine else Color.White)
@@ -510,7 +632,7 @@ private fun Bubble(
                     modifier = if (content is Content.Photo) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier,
                 )
             }
-            message.replyTo?.let { Quote(it) }
+            message.replyTo?.let { Quote(it, mine, onQuote) }
             when (content) {
                 is Content.Text -> Text(
                     content.text,
@@ -541,20 +663,35 @@ private fun Bubble(
                 if (mine && showTicks && content !is Content.Erased) Ticks(message.delivery, read = PhupColors.MineAccent, delivered = PhupColors.MineMuted)
             }
         }
+        if (message.reactions.isNotEmpty()) {
+            ReactionPill(message.reactions, onReactions, Modifier.padding(horizontal = 8.dp).offset(y = (-5).dp))
+        }
     }
 }
 
 @Composable
-private fun Quote(reply: Reply) {
+private fun Quote(reply: Reply, mine: Boolean, onOpen: (String) -> Unit) {
     Column(
         Modifier
             .padding(bottom = 4.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(PhupColors.Quote)
+            .background(if (mine) PhupColors.Quote else PhupColors.Note)
+            .clickable(enabled = reply.id != null, onClickLabel = "Ver mensagem") { reply.id?.let(onOpen) }
             .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
-        Text(reply.author, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.MineAccent)
-        Text(reply.text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnMine)
+        Text(
+            reply.author,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (mine) PhupColors.MineAccent else PhupColors.OnNote,
+        )
+        Text(
+            reply.text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (mine) PhupColors.OnMine else PhupColors.OnNote,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -564,12 +701,16 @@ private fun Composer(
     recorder: AudioRecorder,
     onType: () -> Unit,
     onSend: (String) -> Unit,
+    onSchedule: ((String) -> Unit)?,
+    clearWhen: Int,
+    above: @Composable ColumnScope.() -> Unit,
     onAttach: () -> Unit,
     onRecord: () -> Unit,
     onSendAudio: (FileDraft) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(clearWhen) { if (clearWhen > 0) draft = "" }
     val recording = recorder.active
     val canSend = recording || draft.isNotBlank()
     val context = LocalContext.current
@@ -578,67 +719,76 @@ private fun Composer(
         .liquidGlass(backdrop, cornerRadius = 24.dp, tint = Color.White.copy(alpha = 0.70f))
         .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
 
-    Row(
+    Column(
         modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalAlignment = Alignment.Bottom,
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        if (recording) {
-            Row(Modifier.weight(1f).then(glass), verticalAlignment = Alignment.CenterVertically) { RecordingBar(recorder) }
-        } else {
-            BasicTextField(
-                value = draft,
-                onValueChange = {
-                    if (it.isNotBlank() && it != draft) onType()
-                    draft = it.take(MAX_TEXT)
-                },
-                maxLines = 5,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
-                cursorBrush = SolidColor(PhupColors.Accent),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.weight(1f),
-            ) { field ->
-                Row(glass, verticalAlignment = Alignment.CenterVertically) {
-                    RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
-                    Box(Modifier.weight(1f)) {
-                        if (draft.isEmpty()) {
-                            Text("Mensagem", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
+        above()
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (recording) {
+                Row(Modifier.weight(1f).then(glass), verticalAlignment = Alignment.CenterVertically) { RecordingBar(recorder) }
+            } else {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = {
+                        if (it.isNotBlank() && it != draft) onType()
+                        draft = it.take(MAX_TEXT)
+                    },
+                    maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
+                    cursorBrush = SolidColor(PhupColors.Accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.weight(1f),
+                ) { field ->
+                    Row(glass, verticalAlignment = Alignment.CenterVertically) {
+                        RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
+                        Box(Modifier.weight(1f)) {
+                            if (draft.isEmpty()) {
+                                Text("Mensagem", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
+                            }
+                            field()
                         }
-                        field()
+                        if (onSchedule != null && draft.isNotBlank()) {
+                            RoundButton(PhupIcons.Clock, "Agendar", { onSchedule(draft) }, tint = PhupColors.Accent)
+                        }
                     }
                 }
             }
-        }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .liquidGlass(
-                    backdrop,
-                    cornerRadius = 24.dp,
-                    tint = PhupColors.Action.copy(alpha = 0.90f),
-                    glow = PhupColors.Action.copy(alpha = 0.22f),
-                    shadow = PhupColors.Ink,
-                )
-                .clip(CircleShape)
-                .clickable(role = Role.Button) {
-                    when {
-                        recording -> recorder.finish()?.let(onSendAudio)
-                            ?: Toast.makeText(context, "Gravação muito curta", Toast.LENGTH_SHORT).show()
-                        canSend -> {
-                            onSend(draft)
-                            draft = ""
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .liquidGlass(
+                        backdrop,
+                        cornerRadius = 24.dp,
+                        tint = PhupColors.Action.copy(alpha = 0.90f),
+                        glow = PhupColors.Action.copy(alpha = 0.22f),
+                        shadow = PhupColors.Ink,
+                    )
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        when {
+                            recording -> recorder.finish()?.let(onSendAudio)
+                                ?: Toast.makeText(context, "Gravação muito curta", Toast.LENGTH_SHORT).show()
+                            canSend -> {
+                                onSend(draft)
+                                draft = ""
+                            }
+                            else -> onRecord()
                         }
-                        else -> onRecord()
-                    }
-                },
-        ) {
-            Icon(
-                if (canSend) PhupIcons.Send else PhupIcons.Mic,
-                contentDescription = if (canSend) "Enviar" else "Gravar áudio",
-                tint = PhupColors.OnAction,
-                modifier = Modifier.size(21.dp),
-            )
+                    },
+            ) {
+                Icon(
+                    if (canSend) PhupIcons.Send else PhupIcons.Mic,
+                    contentDescription = if (canSend) "Enviar" else "Gravar áudio",
+                    tint = PhupColors.OnAction,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }

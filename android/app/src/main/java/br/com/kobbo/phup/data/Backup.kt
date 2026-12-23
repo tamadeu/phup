@@ -59,6 +59,8 @@ class BackupMessage(
     val height: Int = 0,
     val durationMs: Long = 0,
     val waveform: List<Int> = emptyList(),
+    val reply: StoredReply? = null,
+    val reactions: Map<String, String> = emptyMap(),
 ) {
     fun toStored(): StoredMessage? {
         val kind = Kind.entries.find { it.name == kind } ?: return null
@@ -68,7 +70,10 @@ class BackupMessage(
             null
         }
         // Não dá para saber se o que estava na fila saiu depois do backup; a pessoa decide se manda de novo.
-        return StoredMessage(key, kind, mine, text, sentAt, serverId, failed || (mine && serverId == null), file = file, author = author)
+        return StoredMessage(
+            key, kind, mine, text, sentAt, serverId, failed || (mine && serverId == null),
+            file = file, author = author, reply = reply, reactions = reactions,
+        )
     }
 }
 
@@ -81,6 +86,7 @@ fun StoredChat.toBackup() = BackupChat(
         BackupMessage(
             it.key, it.kind.name, it.mine, it.text, it.sentAt, it.serverId, it.failed, it.author,
             it.file?.width ?: 0, it.file?.height ?: 0, it.file?.durationMs ?: 0, it.file?.waveform.orEmpty(),
+            it.reply, it.reactions,
         )
     },
 )

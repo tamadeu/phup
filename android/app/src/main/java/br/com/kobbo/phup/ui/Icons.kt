@@ -40,6 +40,7 @@ object PhupIcons {
     val Pencil = icon("M4 20l1-4L16 5l3 3L8 19zM14 7l3 3")
     val People = icon("M6 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 19c0-7 12-7 12 0zM16 5.500a3 3 0 0 1 0 5M18 19h3c0-3-1.500-5-4-5.500")
     val Download = icon("M12 4v11M7 11l5 5 5-5M5 20h14")
+    val Reply = icon("M10 6l-6 6 6 6M4 12h9a7 7 0 0 1 7 7")
     val Copy = icon("M9 9h11v11H9zM5 15H4V4h11v1")
     val Trash = icon("M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5")
     val Gallery = icon("M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M14.500 9v.1")

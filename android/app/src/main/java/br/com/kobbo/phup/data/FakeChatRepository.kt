@@ -121,7 +121,21 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         all.map { group -> group.copy(moments = group.moments.map { if (it.id == id) it.copy(seen = true) else it }) }
     }
 
-    override fun send(chatId: String, text: String) {
+    override fun react(chatId: String, messageId: String, emoji: String?) = Unit
+
+    override fun replyToMoment(id: String, text: String) = Unit
+
+    override val scheduled = MutableStateFlow(emptyMap<String, List<ScheduledMessage>>())
+
+    override fun schedule(chatId: String, text: String, sendAt: Long, replyTo: String?) = error("indisponível na demonstração")
+
+    override fun cancelScheduled(id: String) = Unit
+
+    override fun sendScheduledNow(id: String) = Unit
+
+    override suspend fun deliverScheduled() = true
+
+    override fun send(chatId: String, text: String, replyTo: String?) {
         val body = text.trim()
         val chat = chats.value.find { it.contact.id == chatId } ?: return
         if (body.isEmpty()) return
@@ -139,7 +153,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         }
     }
 
-    override fun sendFile(chatId: String, draft: FileDraft, caption: String) = error("indisponível na demonstração")
+    override fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String?) = error("indisponível na demonstração")
 
     override fun onTyping(chatId: String) = Unit
 

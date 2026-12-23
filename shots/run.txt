@@ -1,6 +1,0 @@
-b'Performing Streamed Install\nSuccess\n'
-BIA [(None, 'historico importante', None)]
-NO SERVIDOR 819 TEXTO VISIVEL 0
-BANCO APAGADO []
-VOLTOU True True
-BIA [(None, 'de volta', None)]

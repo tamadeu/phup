@@ -193,10 +193,16 @@ private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions:
             for ((title, list) in sections) {
                 // Sem nada por ler, um título só repetiria o óbvio.
                 if (unread.isNotEmpty()) {
-                    item(key = title) { SectionTitle(title, Modifier.padding(horizontal = 12.dp).animateItem()) }
+                    item(key = title) { SectionTitle(title, Modifier.animateItem().padding(start = 12.dp, end = 12.dp, top = 4.dp)) }
                 }
-                itemsIndexed(list, key = { _, chat -> chat.contact.id }) { index, chat ->
-                    CardRow(index, list.size, Modifier.animateItem()) {
+                items(list, key = { it.contact.id }) { chat ->
+                    Box(
+                        Modifier
+                            .animateItem()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(PhupColors.Card),
+                    ) {
                         ChatRow(chat, onOptions?.let { { it(chat.contact.id) } }) { onOpenChat(chat.contact.id) }
                     }
                 }
@@ -289,7 +295,7 @@ private fun ChatRow(chat: Chat, onOptions: (() -> Unit)?, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .combinedClickable(onLongClickLabel = "Opções", onLongClick = onOptions, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

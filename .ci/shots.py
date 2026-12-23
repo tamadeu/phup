@@ -95,15 +95,8 @@ login(); tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começ
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
 tap('Mensagem'); typ('historico importante'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); bia.say('Anotado!',False); time.sleep(2); back(2)
 tap('Nova conversa'); tap('Novo grupo'); tap('Nome do grupo'); typ('Praia'); tap('Usuário da pessoa'); typ('caio'); back(); tap('Criar grupo'); time.sleep(4); caio.read(); caio.say('Chego às dez'); time.sleep(2); back(); time.sleep(1); back() if has('Mensagem') else None
-start(); tap('Você'); shot('1-voce'); tap('Backup'); shot('2-desligado')
-tap('Senha do backup'); typ('curta'); shot('3-fraca'); 
-for _ in range(5): adb('shell','input','keyevent','67')
-typ('cavalo bateria grampo'); tap('Repita a senha'); typ('cavalo bateria grampo'); back(); shot('4-senha'); tap('Ligar backup',True); time.sleep(6); shot('5-ligado')
-print('NO SERVIDOR',db("select size from backups"),'TEXTO VISIVEL',db("select position('historico' in encode(data,'escape')) from backups"))
-bia.say('Chegou depois do backup',False); time.sleep(2); back(); tap('Sair'); shot('6-sair'); tap('Sair e apagar'); time.sleep(8); print('BANCO APAGADO',adb('shell','run-as','br.com.kobbo.phup','ls','databases').decode().split())
-login(); time.sleep(4); shot('7-oferta')
-tap('Senha do backup'); typ('senha errada mesmo'); back() if False else None; tap('Restaurar',True); time.sleep(6); shot('8-errada')
-tap('Senha do backup'); adb('shell','input','keyevent','123'); [adb('shell','input','keyevent','67') for _ in range(24)]; typ('cavalo bateria grampo'); tap('Mostrar'); shot('8b-certa'); tap('Restaurar',True); time.sleep(8); shot('9-lista')
-tap('Bia Nogueira'); print('VOLTOU',has('historico importante'),has('Chegou depois do backup')); shot('10-conversa')
-tap('Mensagem'); typ('de volta'); tap('Enviar'); time.sleep(3); back(); bia_new=bia.read(False); print('BIA',bia_new); shot('11-segue'); back(); tap('Praia'); shot('12-grupo'); back()
+bia.say('Bora marcar',False); start(); shot('1-ceu')
+tap('Você'); tap('Aparência')
+for n,l in enumerate(['Algodão','Manga','Vinho']):
+    tap(l); tap('Voltar'); tap('Conversas'); shot(f'{n+2}-lista'); tap('Você'); tap('Aparência')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

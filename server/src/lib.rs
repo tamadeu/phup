@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod backup;
+pub mod calls;
 pub mod chats;
 pub mod config;
 pub mod error;
@@ -29,6 +30,8 @@ pub struct App {
     /// Quanto esperar o recibo de quem parece conectado antes de avisar pelo Firebase.
     pub push_grace: Duration,
     pub secret: Arc<str>,
+    /// Sem ele, não há chamadas.
+    pub turn: Option<calls::Turn>,
     pub trust_proxy: bool,
 }
 
@@ -71,6 +74,7 @@ pub fn router(app: App) -> Router {
                 .layer(DefaultBodyLimit::max(files::MAX_FILE)),
         )
         .route("/v1/backup/info", get(backup::info))
+        .route("/v1/calls/relay", get(calls::relay))
         .route("/v1/groups/{id}", put(chats::create_group))
         .route("/v1/groups/{id}/members", post(chats::add_members))
         .route(

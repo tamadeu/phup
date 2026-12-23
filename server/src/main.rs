@@ -26,6 +26,9 @@ async fn main() -> anyhow::Result<()> {
             push::Pusher::Off
         }
     };
+    if config.turn.is_none() {
+        tracing::warn!("sem TURN_SECRET e TURN_HOST: as chamadas estão desligadas");
+    }
     let cleaner = db.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
@@ -46,6 +49,7 @@ async fn main() -> anyhow::Result<()> {
         pusher,
         push_grace: Duration::from_secs(5),
         secret: config.secret.into(),
+        turn: config.turn,
         trust_proxy: config.trust_proxy,
     };
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;

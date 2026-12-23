@@ -1,5 +1,7 @@
 use anyhow::{Context, bail};
 
+use crate::calls::Turn;
+
 pub struct Config {
     pub database_url: String,
     pub port: u16,
@@ -10,6 +12,8 @@ pub struct Config {
     pub mail: MailConfig,
     /// JSON da conta de serviço do Firebase. Sem ele, não há notificações.
     pub fcm: Option<String>,
+    /// Serviço que liga os aparelhos nas chamadas.
+    pub turn: Option<Turn>,
 }
 
 pub enum MailConfig {
@@ -44,6 +48,9 @@ impl Config {
             trust_proxy: flag("TRUST_PROXY"),
             mail,
             fcm: optional("FCM_SERVICE_ACCOUNT"),
+            turn: optional("TURN_HOST")
+                .zip(optional("TURN_SECRET"))
+                .map(|(host, secret)| Turn { host, secret }),
         })
     }
 }

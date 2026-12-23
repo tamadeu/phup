@@ -13,6 +13,8 @@ services:
       SMTP_URL: ${SMTP_URL}
       MAIL_FROM: ${MAIL_FROM}
       FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
+      TURN_HOST: ${TURN_HOST:-phup.kobbo.com.br}
+      TURN_SECRET: ${TURN_SECRET:-}
       TRUST_PROXY: "true"
     expose:
       - "8080"

@@ -7,7 +7,9 @@ use std::{
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{
-    App, backup, files,
+    App, backup,
+    calls::Turn,
+    files,
     hub::Hub,
     mail::Mailer,
     moments,
@@ -46,6 +48,10 @@ impl Server {
             pusher: Pusher::Memory(Arc::clone(&pushes)),
             push_grace: Duration::from_millis(300),
             secret: "segredo-de-teste".into(),
+            turn: Some(Turn {
+                host: "turn.exemplo.com".into(),
+                secret: "segredo".into(),
+            }),
             trust_proxy: false,
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1052,4 +1058,24 @@ async fn envia_pela_conexao_aberta(db: PgPool) {
     let big = send(4, message(1, &"x".repeat(24 * 1024 + 1))).await;
     assert_eq!(big["status"], 422);
     assert_eq!(server.queue(&beto, &chat).await.len(), 2);
+}
+
+#[sqlx::test]
+async fn credencial_de_chamada_exige_sessao_e_nao_mostra_a_conta(db: PgPool) {
+    let server = Server::start(db).await;
+    let (status, _) = server
+        .call(Method::GET, "/calls/relay", "", Value::Null)
+        .await;
+    assert_eq!(status, 401);
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let alias = async |person: &Person| {
+        let relay = server.get("/calls/relay", &person.token).await;
+        assert_eq!(relay["urls"][1], "turn:turn.exemplo.com:3478?transport=udp");
+        assert_eq!(relay["expires_in"], 12 * 60 * 60);
+        let name = relay["username"].as_str().unwrap().to_owned();
+        assert!(!name.contains(&person.id));
+        name.split_once(':').unwrap().1.to_owned()
+    };
+    assert_eq!(alias(&ana).await, alias(&ana).await);
+    assert_ne!(alias(&ana).await, alias(&beto).await);
 }

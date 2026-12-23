@@ -1324,12 +1324,12 @@ class RemoteChatRepository(
                 Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
                 Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
                 Kind.Erased -> Content.Erased
-                else -> Content.Unreadable
                 Kind.Photo -> message.file!!.let {
                     val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
                     Content.Photo(message.text, aspect, message.toMediaFile())
                 }
                 Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
+                else -> Content.Unreadable
             },
             time = time(message.sentAt),
             mine = message.mine && !event,

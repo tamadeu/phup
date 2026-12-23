@@ -1,0 +1,5 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CORTE False
+UMA True
+TEXTOS True

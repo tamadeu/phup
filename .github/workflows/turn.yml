@@ -14,7 +14,7 @@ jobs:
       TURN_SECRET: segredo-so-deste-teste
       TURN_HOST: 203.0.113.5
       DATABASE_URL: postgres://postgres:teste@localhost:5432/postgres
-      PHUP_SECRET: 0123456789012345678901234567890123456789
+      PHUP_SECRET: "teste-teste-teste-teste-teste-teste-1234"
       PHUP_DEV_LOG_CODES: "true"
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
           docker compose -f server/turn/docker-compose.yml up -d
           cd server && cargo build 2>&1 | tail -1
           ./target/debug/phup-server > /tmp/log 2>&1 &
-          sleep 100 & W=$!; for i in $(seq 90); do curl -sf localhost:8080/health && break; sleep 3; done; kill $W || true
+          for i in $(seq 12); do curl -sf localhost:8080/health && break; sleep 3; done
           curl -sf localhost:8080/v1/auth/code -H 'content-type: application/json' -d '{"email":"a@exemplo.com"}'
           sleep 1; CODE=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/log | grep a@exemplo | grep -oE '\b[0-9]{6}\b' | tail -1)
           T=$(curl -sf localhost:8080/v1/auth/verify -H 'content-type: application/json' -d "{\"email\":\"a@exemplo.com\",\"code\":\"$CODE\"}" | jq -r .token)

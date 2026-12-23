@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -217,6 +218,7 @@ fun GroupInfoScreen(
     var leaving by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     GroupPage("Grupo", onBack) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp),
@@ -257,6 +259,7 @@ fun GroupInfoScreen(
                     group.members.forEach { member -> MemberRow(member) { selectedId = member.id } }
                 }
             }
+            SharedPhotos(chat) { path, caption -> viewing = path to caption }
             if (!group.left) {
                 Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                     ActionRow(PhupIcons.Exit, "Sair do grupo", danger = true) { leaving = true }
@@ -272,6 +275,7 @@ fun GroupInfoScreen(
         }
     }
 
+    viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
     if (renaming) {
         RenameDialog(chat.contact.name, onDismiss = { renaming = false }) {
             renaming = false

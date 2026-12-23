@@ -93,7 +93,7 @@ val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
 val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit, onGroupInfo: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val chat = chats.find { it.contact.id == chatId } ?: return
@@ -135,9 +135,10 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 
     var showingCode by rememberSaveable { mutableStateOf(false) }
     val group = chat.group
-    val onDetails = when {
+    val onHeader = onDetails.takeIf { !repository.demo }
+    val onNote = when {
         repository.demo || chat.contact.isSelf -> null
-        group != null -> onGroupInfo
+        group != null -> onDetails
         else -> ({ showingCode = true })
     }
     if (showingCode) {
@@ -171,7 +172,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
-                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onDetails)
+                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader)
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -191,7 +192,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             if (message.id == divider) NewMessages(dividerCount)
                             val content = message.content
                             if (content is Content.Notice) {
-                                SystemNote(content.text, onDetails)
+                                SystemNote(content.text, onNote)
                             } else {
                                 val previous = messages.getOrNull(index + 1)
                                 val sameAuthor = previous != null && previous.author == message.author &&
@@ -211,7 +212,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                     group != null -> "As mensagens são criptografadas de ponta a ponta. Só quem está no grupo consegue ler."
                                     else -> "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler."
                                 },
-                                onDetails,
+                                onNote,
                             )
                         }
                     }
@@ -351,7 +352,7 @@ private fun ChatHeader(
                 .weight(1f)
                 .clickable(
                     enabled = onDetails != null,
-                    onClickLabel = if (group != null) "Ver o grupo" else "Ver código de segurança",
+                    onClickLabel = if (group != null) "Ver o grupo" else "Ver perfil",
                 ) { onDetails?.invoke() }
                 .padding(start = 9.dp),
         ) {

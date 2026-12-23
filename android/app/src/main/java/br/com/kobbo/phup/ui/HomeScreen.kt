@@ -248,30 +248,36 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     }
 }
 
+private fun clearLabel(chat: Chat) = when {
+    chat.group?.left == false -> "Limpar mensagens"
+    chat.group != null -> "Apagar grupo"
+    else -> "Apagar conversa"
+}
+
+@Composable
+fun ClearChatDialog(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) {
+    val inGroup = chat.group?.left == false
+    ConfirmDialog(
+        title = "${clearLabel(chat)}?",
+        text = "As mensagens, fotos e áudios somem deste aparelho, e não dá para recuperar." +
+            when {
+                chat.contact.isSelf -> ""
+                inGroup -> " Você continua no grupo, e as outras pessoas ficam com as cópias delas."
+                chat.group != null -> " As outras pessoas ficam com as cópias delas."
+                else -> " A outra pessoa fica com a cópia dela."
+            },
+        action = if (inGroup) "Limpar" else "Apagar",
+        onDismiss = onDismiss,
+    ) { onClear() }
+}
+
 /** Aparece ao segurar uma conversa da lista. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatOptions(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) {
     var confirming by rememberSaveable { mutableStateOf(false) }
-    val inGroup = chat.group?.left == false
-    val label = when {
-        inGroup -> "Limpar mensagens"
-        chat.group != null -> "Apagar grupo"
-        else -> "Apagar conversa"
-    }
     if (confirming) {
-        ConfirmDialog(
-            title = "$label?",
-            text = "As mensagens, fotos e áudios somem deste aparelho, e não dá para recuperar." +
-                when {
-                    chat.contact.isSelf -> ""
-                    inGroup -> " Você continua no grupo, e as outras pessoas ficam com as cópias delas."
-                    chat.group != null -> " As outras pessoas ficam com as cópias delas."
-                    else -> " A outra pessoa fica com a cópia dela."
-                },
-            action = if (inGroup) "Limpar" else "Apagar",
-            onDismiss = onDismiss,
-        ) { onClear() }
+        ClearChatDialog(chat, onDismiss, onClear)
         return
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
@@ -281,7 +287,7 @@ private fun ChatOptions(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) 
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-            ActionRow(PhupIcons.Trash, label, danger = true) { confirming = true }
+            ActionRow(PhupIcons.Trash, clearLabel(chat), danger = true) { confirming = true }
         }
     }
 }

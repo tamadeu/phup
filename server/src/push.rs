@@ -219,9 +219,11 @@ pub fn notify(app: &App, user: Uuid, envelope: i64) {
 
 async fn wake_user(app: &App, user: Uuid, envelope: i64) -> anyhow::Result<()> {
     let token: Option<String> = sqlx::query_scalar(
-        "SELECT push_token FROM sessions
-         WHERE user_id = $1 AND push_token IS NOT NULL
-           AND EXISTS (SELECT 1 FROM envelopes WHERE id = $2)",
+        "SELECT s.push_token FROM envelopes e
+         JOIN chat_members m ON m.chat_id = e.chat_id AND m.user_id = $1
+         JOIN sessions s ON s.user_id = m.user_id
+         WHERE e.id = $2 AND s.push_token IS NOT NULL
+           AND greatest(m.delivered_id, m.skipped_id) < e.id",
     )
     .bind(user)
     .bind(envelope)

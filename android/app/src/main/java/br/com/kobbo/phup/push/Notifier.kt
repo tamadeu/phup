@@ -36,10 +36,14 @@ object Notifier {
     fun show(context: Context, chat: Chat) {
         val person = Person.Builder().setName(chat.contact.name).setKey(chat.contact.id).build()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("Você").build())
+        if (chat.contact.isGroup) style.setConversationTitle(chat.contact.name).setGroupConversation(true)
         chat.messages
             .filter { !it.mine && it.content !is Content.Notice }
             .takeLast(chat.unread.coerceAtMost(6))
-            .forEach { style.addMessage(it.content.summary(), it.sentAt, person) }
+            .forEach {
+                val author = it.author?.let { name -> Person.Builder().setName(name).setKey(name).build() }
+                style.addMessage(it.content.summary(), it.sentAt, author ?: person)
+            }
         val hidden = builder(context, chat.contact.id)
             .setContentTitle("Phup")
             .setContentText(if (chat.unread == 1) "1 mensagem nova" else "${chat.unread} mensagens novas")

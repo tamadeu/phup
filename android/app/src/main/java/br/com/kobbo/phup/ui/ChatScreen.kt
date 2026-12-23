@@ -61,6 +61,7 @@ import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.GroupInfo
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.summary
@@ -77,7 +78,7 @@ val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
 val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit, onGroupInfo: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val chat = chats.find { it.contact.id == chatId } ?: return
@@ -95,7 +96,12 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
 
     var showingCode by rememberSaveable { mutableStateOf(false) }
-    val onSecurity = { showingCode = true }.takeIf { !repository.demo && !chat.contact.isSelf }
+    val group = chat.group
+    val onDetails = when {
+        repository.demo || chat.contact.isSelf -> null
+        group != null -> onGroupInfo
+        else -> ({ showingCode = true })
+    }
     if (showingCode) {
         SecurityDialog(chat.contact.name, remember(chat.messages.size) { repository.securityCode(chatId) }) { showingCode = false }
     }
@@ -126,7 +132,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
-                ChatHeader(chat.contact, chatId in typing, onBack, onCall, onSecurity)
+                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onDetails)
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -144,37 +150,57 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             // A lista está invertida: o próximo item é a mensagem anterior.
                             if (messages.getOrNull(index + 1)?.day != message.day) DayChip(message.day)
                             val content = message.content
-                            if (content is Content.Notice) SystemNote(content.text, onSecurity) else Bubble(message, showTicks = !chat.contact.isSelf, playback) { path, caption -> viewing = path to caption }
+                            if (content is Content.Notice) {
+                                SystemNote(content.text, onDetails)
+                            } else {
+                                val previous = messages.getOrNull(index + 1)
+                                val sameAuthor = previous != null && previous.author == message.author &&
+                                    previous.day == message.day && previous.content !is Content.Notice
+                                Bubble(message, showAuthor = !sameAuthor, showTicks = !chat.contact.isSelf, playback) { path, caption ->
+                                    viewing = path to caption
+                                }
+                            }
                         }
                     }
                     if (!repository.demo) {
                         item(key = "criptografia") {
                             SystemNote(
-                                if (chat.contact.isSelf) {
-                                    "Guarde aqui recados, fotos e áudios. Eles ficam só neste aparelho e não passam pelo servidor."
-                                } else {
-                                    "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler."
+                                when {
+                                    chat.contact.isSelf ->
+                                        "Guarde aqui recados, fotos e áudios. Eles ficam só neste aparelho e não passam pelo servidor."
+                                    group != null -> "As mensagens são criptografadas de ponta a ponta. Só quem está no grupo consegue ler."
+                                    else -> "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler."
                                 },
-                                onSecurity,
+                                onDetails,
                             )
                         }
                     }
                 }
             }
         }
-        Composer(
-            backdrop = backdrop,
-            recorder = recorder,
-            onType = { repository.onTyping(chatId) },
-            onSend = { repository.send(chatId, it) },
-            onAttach = { if (repository.demo) context.notReady() else attaching = true },
-            onRecord = rememberStartRecording(recorder, onStart = playback::pause)
-                .let { start -> { if (repository.demo) context.notReady() else start() } },
-            onSendAudio = { repository.sendFile(chatId, it, caption = "") },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { composerHeight = it.height },
-        )
+        if (group?.left == true) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { composerHeight = it.height }
+                    .navigationBarsPadding()
+                    .padding(10.dp),
+            ) { SystemNote("Você não está mais neste grupo e não pode escrever aqui.", onClick = null) }
+        } else {
+            Composer(
+                backdrop = backdrop,
+                recorder = recorder,
+                onType = { repository.onTyping(chatId) },
+                onSend = { repository.send(chatId, it) },
+                onAttach = { if (repository.demo) context.notReady() else attaching = true },
+                onRecord = rememberStartRecording(recorder, onStart = playback::pause)
+                    .let { start -> { if (repository.demo) context.notReady() else start() } },
+                onSendAudio = { repository.sendFile(chatId, it, caption = "") },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { composerHeight = it.height },
+            )
+        }
         preview?.let { photo ->
             PhotoPreview(
                 photo,
@@ -193,9 +219,17 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 }
 
 @Composable
-private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, onCall: (String) -> Unit, onSecurity: (() -> Unit)?) {
+private fun ChatHeader(
+    contact: Contact,
+    group: GroupInfo?,
+    typing: String?,
+    onBack: () -> Unit,
+    onCall: (String) -> Unit,
+    onDetails: (() -> Unit)?,
+) {
     val status = when {
-        typing -> "digitando…"
+        typing != null -> typing
+        group != null -> group.members.sortedBy { it.isMe }.joinToString { if (it.isMe) "você" else it.name.substringBefore(' ') }
         contact.isSelf -> "recados para você"
         contact.isGroup -> "grupo"
         contact.username != null -> "@${contact.username}"
@@ -215,7 +249,10 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
         Column(
             Modifier
                 .weight(1f)
-                .clickable(enabled = onSecurity != null, onClickLabel = "Ver código de segurança") { onSecurity?.invoke() }
+                .clickable(
+                    enabled = onDetails != null,
+                    onClickLabel = if (group != null) "Ver o grupo" else "Ver código de segurança",
+                ) { onDetails?.invoke() }
                 .padding(start = 9.dp),
         ) {
             Text(
@@ -226,7 +263,13 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnHeaderMuted)
+            Text(
+                status,
+                style = MaterialTheme.typography.bodyMedium,
+                color = PhupColors.OnHeaderMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (!contact.isSelf) {
             RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
@@ -255,7 +298,7 @@ private fun SystemNote(text: String, onClick: (() -> Unit)?) {
 }
 
 @Composable
-private fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
+fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Código de segurança", style = MaterialTheme.typography.titleLarge) },
@@ -295,7 +338,13 @@ private fun DayChip(day: String) {
 }
 
 @Composable
-private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback, onOpenPhoto: (path: String, caption: String) -> Unit) {
+private fun Bubble(
+    message: Message,
+    showAuthor: Boolean,
+    showTicks: Boolean,
+    playback: AudioPlayback,
+    onOpenPhoto: (path: String, caption: String) -> Unit,
+) {
     val mine = message.mine
     val content = message.content
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -306,8 +355,15 @@ private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback
                 .background(if (mine) PhupColors.Mine else Color.White)
                 .padding(if (content is Content.Photo) PaddingValues(4.dp) else PaddingValues(11.dp, 7.dp, 11.dp, 6.dp)),
         ) {
-            message.author?.let {
-                Text(it, style = MaterialTheme.typography.labelLarge, color = PhupColors.Accent)
+            message.author?.takeIf { showAuthor }?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PhupColors.Accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (content is Content.Photo) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier,
+                )
             }
             message.replyTo?.let { Quote(it) }
             when (content) {

@@ -9,18 +9,21 @@ App de conversas da Kobbo.
 ## Criptografia
 
 - Cada aparelho cria as próprias chaves, e as secretas nunca saem dele. O servidor guarda só as públicas.
-- Cada conversa é um grupo MLS (RFC 9420) com exatamente dois aparelhos. As chaves são trocadas a cada 7 dias ou 500 mensagens.
+- Cada conversa usa um grupo MLS (RFC 9420) com um aparelho de cada pessoa. As chaves são trocadas a cada 7 dias ou 500 mensagens.
+- Esse grupo de chaves nunca muda por dentro. Quando alguém entra, sai ou troca de aparelho, o servidor aposenta o atual, e a próxima mensagem já sai em um novo. Quem entra não abre o que veio antes, e quem sai não abre o que vem depois.
+- O nome do grupo viaja dentro das mensagens cifradas. O servidor conhece só os participantes, no máximo 50.
 - O servidor é uma fila: guarda o envelope cifrado e o apaga quando ele chega. **O histórico existe só no aparelho**, em SQLite.
-- Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até a outra pessoa baixar, por no máximo 30 dias.
+- Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até todas as pessoas da conversa baixarem, por no máximo 30 dias.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
 - Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido.
-- O código de segurança, no topo da conversa, mostra se alguém trocou as chaves no caminho.
+- O código de segurança, no topo da conversa ou em cada pessoa do grupo, mostra se alguém trocou as chaves no caminho.
 
 O que ela não cobre:
 
 - O Google sabe quando o aparelho recebe um aviso.
-- O servidor sabe quem conversa com quem, quando e o tamanho aproximado das mensagens.
+- O servidor sabe quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens.
+- Quem está no grupo é o servidor que diz. Um servidor mal-intencionado poderia incluir alguém, mas não em segredo: a pessoa aparece na lista e em um aviso na conversa.
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
 - Não há cópia de segurança. Perder o aparelho é perder as conversas.
 - O projeto não passou por auditoria externa.
@@ -86,7 +89,7 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 1. App navegável com dados fictícios (pronto)
 2. Login e conversa de texto entre duas pessoas, em tempo real (pronto), com criptografia de ponta a ponta
 3. Notificações, fotos e áudios (pronto)
-4. Grupos e Momentos
+4. Grupos (pronto) e Momentos
 5. Chamadas
 
 As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).

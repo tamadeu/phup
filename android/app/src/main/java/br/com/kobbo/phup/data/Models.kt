@@ -66,17 +66,28 @@ data class Message(
 
 data class Reply(val author: String, val text: String)
 
+data class GroupMember(val id: String, val name: String, val username: String?, val admin: Boolean, val isMe: Boolean)
+
+data class GroupInfo(
+    /** Quem participa agora, com quem administra primeiro. */
+    val members: List<GroupMember>,
+    val iAmAdmin: Boolean,
+    val left: Boolean,
+)
+
 data class Chat(
     val contact: Contact,
     val messages: List<Message>,
     val listTime: String,
     val unread: Int = 0,
+    /** Só em grupos de verdade; os da demonstração não têm participantes. */
+    val group: GroupInfo? = null,
 ) {
     val preview: String
         get() {
             val last = messages.lastOrNull() ?: return ""
             val body = last.content.summary()
-            return if (last.author != null) "${last.author}: $body" else body
+            return if (last.author != null) "${last.author.substringBefore(' ')}: $body" else body
         }
 }
 

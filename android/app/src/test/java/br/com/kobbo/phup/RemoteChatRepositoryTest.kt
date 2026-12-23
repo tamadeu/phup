@@ -693,6 +693,7 @@ class RemoteChatRepositoryTest {
     fun `grupo de tres conversa e o servidor nao ve o nome`() = runTest {
         val (ana, others, id) = group("beto", "caio")
         val (beto, caio) = others.values.toList()
+        assertTrue(ana.chat(id).group!!.iAmAdmin)
         ana.say("quem leva o gelo?", id)
         runCurrent()
         caio.say("eu levo", id)

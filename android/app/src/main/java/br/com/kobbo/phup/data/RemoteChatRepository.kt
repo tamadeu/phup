@@ -762,6 +762,7 @@ class RemoteChatRepository(
                 openedAt = clock(),
                 group = true,
                 members = others.map { StoredMember(it.id, it.username, it.name, it.admin) },
+                admin = remote.members.any { it.id == user.id && it.admin },
                 messages = if (invited) listOf(notice("Você entrou no grupo.")) else emptyList(),
             )
         } else {

@@ -80,7 +80,7 @@ private val InitialsColors = listOf(
 
 @Composable
 fun Initials(name: String, size: Dp, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
-    val plain = name.substringBefore(" (")
+    val plain = name.substringBefore(" (").removePrefix("@")
     val words = plain.split(' ').filter { it.isNotBlank() }
     val letters = listOfNotNull(words.firstOrNull(), words.drop(1).lastOrNull())
         .joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }

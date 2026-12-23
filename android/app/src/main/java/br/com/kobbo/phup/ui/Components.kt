@@ -78,7 +78,7 @@ private val InitialsColors = listOf(
 
 @Composable
 fun Initials(name: String, size: Dp, modifier: Modifier = Modifier) {
-    val words = name.split(' ').filter { it.isNotBlank() }
+    val words = name.substringBefore(" (").split(' ').filter { it.isNotBlank() }
     val letters = listOfNotNull(words.firstOrNull(), words.drop(1).lastOrNull())
         .joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }
     val (background, color) = InitialsColors[name.hashCode().mod(InitialsColors.size)]

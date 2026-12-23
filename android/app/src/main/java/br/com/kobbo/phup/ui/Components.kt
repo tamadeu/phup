@@ -79,10 +79,11 @@ private val InitialsColors = listOf(
 
 @Composable
 fun Initials(name: String, size: Dp, modifier: Modifier = Modifier) {
-    val words = name.substringBefore(" (").split(' ').filter { it.isNotBlank() }
+    val plain = name.substringBefore(" (")
+    val words = plain.split(' ').filter { it.isNotBlank() }
     val letters = listOfNotNull(words.firstOrNull(), words.drop(1).lastOrNull())
         .joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }
-    val (background, color) = InitialsColors[name.hashCode().mod(InitialsColors.size)]
+    val (background, color) = InitialsColors[plain.hashCode().mod(InitialsColors.size)]
     Box(modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
         val fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }
         Text(letters.uppercase(), fontFamily = Gabarito, fontWeight = FontWeight.Bold, fontSize = fontSize, color = color)
@@ -157,7 +158,7 @@ fun GlassTabBar(
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         BoxWithConstraints(
-            Modifier.weight(1f).height(54.dp).liquidGlass(backdrop, cornerRadius = 27.dp, tint = Color.White.copy(alpha = 0.62f)).padding(4.dp),
+            Modifier.weight(1f).height(54.dp).liquidGlass(backdrop, cornerRadius = 27.dp, tint = Color.White.copy(alpha = if (PhupColors.DarkHeader) 0.88f else 0.62f)).padding(4.dp),
         ) {
             val tabWidth = maxWidth / Tab.entries.size
             val bubble by animateDpAsState(

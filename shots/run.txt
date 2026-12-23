@@ -1,0 +1,81 @@
+Task exception was never retrieved
+future: <Task finished name='Task-6' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-2696' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-3524' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-4056' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-4465' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CONVITE em 0.0s 1799 candidatos ['host', 'host', 'srflx', 'relay', 'relay']
+CONECTOU em 0.2s ['connecting', 'connected']
+AUDIO do app 296 SOM no app [('AudioOut_D,', '12-23 20:13:00', -26.6), ('AudioOut_D,', '12-23 20:13:01', -26.6), ('AudioOut_D,', '12-23 20:13:01', -26.6)] ['mode = MODE_IN_COMMUNICATION', 'mode = MODE_IN_COMMUNICATION'] ['types=0x00000084']
+viva-voz 100 [('AudioOut_D,', '12-23 20:13:08', -26.6), ('AudioOut_D,', '12-23 20:13:08', -26.6), ('AudioOut_D,', '12-23 20:13:09', -26.6)]
+mudo 0
+sem mudo 100
+rede sem wifi cs ---
+2 packets transmitted, 2 received, 0% packet loss, time 1003ms
+rtt min/avg/max/mdev = 1.331/1.611/1.892/0.283 ms
+
+REFAZ em 33.7s True ['host', 'host', 'host', 'host', 'srflx', 'srflx', 'relay', 'relay', 'relay']
+VOLTOU ['connecting', 'connected'] 100 [('AudioOut_D,', '12-23 20:14:12', -26.6), ('AudioOut_D,', '12-23 20:14:12', -26.6), ('AudioOut_D,', '12-23 20:14:13', -26.6)]
+fora da tela 100 ['types=0x00000084']
+servico parou []
+toque ['types=0x00000004']
+ATENDIDA ['connecting', 'connected'] 294
+FIM {'id': 'bb236693-5380-46d4-9be5-92c9efff2c4f', 'reason': 'hangup'}
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+fora ['types=0x00000004'] vibrando 7
+RECUSA {'id': 'e6efd82a-19ac-4bea-8b62-92add44b514b', 'reason': 'declined'}
+pid b''
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+MORTO ATENDIDA ['connecting', 'connected'] 289 ['types=0x00000084']
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+tela ['mWakefulness=Awake']
+BLOQUEADA ATENDIDA ['connecting', 'connected'] 244 ['types=0x00000084']
+24
+

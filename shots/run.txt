@@ -1,0 +1,10 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+NO SERVIDOR 818 TEXTO VISIVEL 0
+BANCO APAGADO []
+NAO ACHEI Bia Nogueira
+VOLTOU False False
+NAO ACHEI Mensagem
+NAO ACHEI Enviar
+BIA []
+NAO ACHEI Praia

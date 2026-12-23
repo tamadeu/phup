@@ -28,6 +28,9 @@ interface ChatRepository {
      */
     suspend fun fetch(): List<Chat>
 
+    /** Abre a conversa consigo, que só existe neste aparelho, e devolve o id dela. */
+    fun openSelfChat(): String
+
     /** Devolve o id da conversa. */
     suspend fun startChat(username: String): String
 }

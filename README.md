@@ -13,6 +13,7 @@ App de conversas da Kobbo.
 - O servidor é uma fila: guarda o envelope cifrado e o apaga quando ele chega. **O histórico existe só no aparelho**, em SQLite.
 - Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até a outra pessoa baixar, por no máximo 30 dias.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
+- A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
 - Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido.
 - O código de segurança, no topo da conversa, mostra se alguém trocou as chaves no caminho.
 

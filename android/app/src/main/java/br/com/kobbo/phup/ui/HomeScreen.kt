@@ -102,7 +102,12 @@ fun HomeScreen(
     if (picking) {
         ContactPicker(
             title = tab.action,
-            contacts = chats.map { it.contact }.sortedBy { it.name },
+            contacts = chats.map { it.contact }.filterNot { it.isSelf }.sortedBy { it.name },
+            self = if (tab == Tab.Chats && !repository.demo) repository.me else null,
+            onSelf = {
+                picking = false
+                onOpenChat(repository.openSelfChat())
+            },
             startChat = if (tab == Tab.Chats && !repository.demo) repository::startChat else null,
             onStarted = {
                 picking = false
@@ -256,7 +261,7 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit, modifier: Modifier = Modifi
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (last?.mine == true) {
+                if (last?.mine == true && !chat.contact.isSelf) {
                     Ticks(last.delivery, read = PhupColors.Magenta, delivered = Color(0xFF8A707B))
                 }
                 Text(
@@ -310,6 +315,8 @@ private fun UnreadBadge(count: Int) {
 private fun ContactPicker(
     title: String,
     contacts: List<Contact>,
+    self: Profile?,
+    onSelf: () -> Unit,
     startChat: (suspend (String) -> String)?,
     onStarted: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -319,6 +326,21 @@ private fun ContactPicker(
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         if (startChat != null) UsernameField(startChat, onStarted)
         LazyColumn {
+            if (self != null) {
+                item(key = "você") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = onSelf).padding(horizontal = 20.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MyAvatar(self, 48)
+                        Column {
+                            Text("${self.name} (você)", style = MaterialTheme.typography.titleMedium)
+                            Text("Recados para você", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+                        }
+                    }
+                }
+            }
             items(contacts, key = { it.id }) { contact ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onPick(contact) }.padding(horizontal = 20.dp, vertical = 8.dp),

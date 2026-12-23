@@ -105,5 +105,5 @@ g=caio.chat(True)['id']
 tap('Praia'); tap('Praia'); tap('Adicionar pessoas'); tap('Bia Nogueira'); tap('Adicionar'); time.sleep(3); back(2); time.sleep(1)
 tap('Bia Nogueira'); time.sleep(3); shot('1-conversa'); print('CORTE',has('mensagens novas'))
 tap('Bia Nogueira'); time.sleep(1); back(2); bia.say('Só esta',False); time.sleep(2); tap('Bia Nogueira'); time.sleep(2); shot('2-uma'); print('UMA',has('1 mensagem nova'))
-tap('Voltar'); tap('Praia'); tap('Praia'); shot('3-grupo')
+tap('Voltar'); [bia.say(f'Texto {i}',False) for i in range(16)]; time.sleep(2); tap('Bia Nogueira'); time.sleep(2); shot('3-textos'); print('TEXTOS',has('16 mensagens novas'))
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

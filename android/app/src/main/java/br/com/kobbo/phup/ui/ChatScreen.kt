@@ -122,12 +122,16 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             divider = first
             dividerCount = chat.unread
             // Deixa o corte perto do topo. Se tudo couber na tela, a lista fica no fim como sempre.
-            val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+            val height = snapshotFlow {
+                // Só depois de medir o campo de mensagem, que cobre o fim da lista.
+                val layout = listState.layoutInfo
+                if (composerHeight == 0) 0 else layout.viewportSize.height - layout.beforeContentPadding - layout.afterContentPadding
+            }.first { it > 0 }
             val index = messages.indexOfFirst { it.id == first }.coerceAtLeast(0)
             listState.scrollToItem(index, -(height * 7 / 10))
             // Uma foto é alta e empurraria o corte para fora da tela.
             val size = listState.layoutInfo.visibleItemsInfo.find { it.index == index }?.size ?: 0
-            if (size > height / 5) listState.scrollToItem(index, size - height * 9 / 10)
+            if (size > height / 5) listState.scrollToItem(index, size - height * 19 / 20)
         } else if (last?.mine == true || listState.firstVisibleItemIndex <= 2) {
             listState.animateScrollToItem(0) // quem está lendo o que veio antes não é puxado para o fim
         }

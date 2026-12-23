@@ -140,7 +140,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 val layout = listState.layoutInfo
                 if (composerHeight == 0) 0 else layout.viewportSize.height - layout.beforeContentPadding - layout.afterContentPadding
             }.first { it > 0 }
-            val index = messages.indexOfFirst { it.id == first }.coerceAtLeast(0)
+            val index = messages.indexOfFirst { it.id == first }.coerceAtLeast(0) + 1 // a posição 0 é a de quem está digitando
             listState.scrollToItem(index, -(height * 7 / 10))
             // Com o corte já desenhado, confere se ele aparece: uma foto é alta e o empurraria para fora.
             repeat(2) { withFrameNanos {} }
@@ -220,6 +220,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     ),
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    // Sempre presente, com ou sem ninguém digitando, para as posições da lista não mudarem.
+                    item(key = "digitando") { TypingBubble(typing[chatId] != null) }
                     itemsIndexed(messages, key = { _, it -> it.id }) { index, message ->
                         Column(Modifier.animateItem()) {
                             // A lista está invertida: o próximo item é a mensagem anterior.
@@ -484,7 +486,6 @@ private fun ChatHeader(
     demo: Boolean,
 ) {
     val status = when {
-        typing != null -> typing
         group != null -> group.members.sortedBy { it.isMe }.joinToString { if (it.isMe) "você" else it.name.substringBefore(' ') }
         contact.isSelf -> "recados para você"
         contact.isGroup -> "grupo"
@@ -521,13 +522,17 @@ private fun ChatHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                status,
-                style = MaterialTheme.typography.bodyMedium,
-                color = PhupColors.OnHeaderMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (typing != null) {
+                TypingLabel(typing, PhupColors.OnHeader)
+            } else {
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PhupColors.OnHeaderMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (!contact.isSelf) {
             // Por enquanto, só entre duas pessoas.

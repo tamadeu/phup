@@ -160,7 +160,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         scope.launch {
             delay(600)
             setDelivery(chatId, sent.id, Delivery.Read)
-            _typing.update { it + (chatId to "digitando…") }
+            _typing.update { it + (chatId to "digitando") }
             delay(1_600)
             _typing.update { it - chatId }
             val reply = replies[(replyCount.getAndIncrement() % replies.size).toInt()]

@@ -125,6 +125,8 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.core.ktx)
     implementation(libs.webrtc)
+    // O Firebase pede uma versão antiga, que não convive com as perguntas de permissão.
+    constraints { implementation("androidx.fragment:fragment:1.8.9") }
 
     implementation(variantOf(libs.jna) { artifactType("aar") })
 

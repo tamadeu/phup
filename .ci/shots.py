@@ -105,6 +105,14 @@ def raw(p):
     return out
 
 
+# Digitando
+import socket
+def ws(p):
+    k=socket.create_connection(('localhost',8080)); k.sendall(f"GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {b64(os.urandom(16))}\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {p.t}\r\n\r\n".encode()); k.recv(2000); return k
+def digita(k,cid):
+    d=json.dumps({'type':'typing','chat_id':cid}).encode(); m=os.urandom(4); k.sendall(bytes([0x81,0x80|len(d)])+m+bytes(x^m[i%4] for i,x in enumerate(d)))
+k=ws(bia); cid=bia.chat(False)['id']; digita(k,cid); time.sleep(.6); [open(f'shots/00-lista-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(3)]
+tap('Bia Nogueira'); time.sleep(5); digita(k,cid); time.sleep(.6); [open(f'shots/00-conversa-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(3)]; time.sleep(5); shot('00-parou'); digita(k,cid); time.sleep(1); bia.say('Pronto, escrevi',False); time.sleep(1); shot('00-chegou'); back(); k.close()
 # Denunciar e bloquear
 bia.say('Quer ganhar dinheiro facil?',False); bia.say('Clica no meu link',False); time.sleep(2)
 tap('Bia Nogueira'); time.sleep(1); hold('Clica no meu link'); shot('02-opcoes'); tap('Denunciar'); time.sleep(1); tap('Spam ou golpe'); shot('03-denunciar-mensagem'); tap('Bloquear também'); adb('shell','input','swipe','540','1900','540','700','300'); time.sleep(1); shot('04-denuncia-fim'); tap('Enviar denúncia'); time.sleep(2)

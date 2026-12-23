@@ -621,7 +621,7 @@ class RemoteChatRepository(
             is EventDto.Typing -> {
                 typingTimeouts.remove(event.chatId)?.cancel()
                 val chat = find(event.chatId) ?: return
-                val label = if (chat.group) "${chat.nameOf(event.userId).substringBefore(' ')} está digitando…" else "digitando…"
+                val label = if (chat.group) "${chat.nameOf(event.userId).substringBefore(' ')} está digitando" else "digitando"
                 _typing.update { it + (event.chatId to label) }
                 typingTimeouts[event.chatId] = scope.launch {
                     delay(5_000)

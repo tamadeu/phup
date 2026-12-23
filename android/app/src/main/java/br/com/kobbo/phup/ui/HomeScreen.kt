@@ -86,6 +86,7 @@ fun HomeScreen(
     val me by repository.me.collectAsStateWithLifecycle()
     val moments by repository.moments.collectAsStateWithLifecycle()
     val calls by repository.calls.collectAsStateWithLifecycle()
+    val typing by repository.typing.collectAsStateWithLifecycle()
     var attaching by rememberSaveable { mutableStateOf(false) }
     var newMoment by remember { mutableStateOf<FileDraft?>(null) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { newMoment = it })
@@ -101,7 +102,7 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
             when (tab) {
                 Tab.Chats -> ChatsTab(
-                    chats, onOpenChat,
+                    chats, typing, onOpenChat,
                     onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
                     onCamera = { if (repository.demo) context.notReady() else attaching = true },
                 )
@@ -187,7 +188,7 @@ private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, conte
 // Conversas
 
 @Composable
-private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions: ((String) -> Unit)?, onCamera: () -> Unit) {
+private fun ChatsTab(chats: List<Chat>, typing: Map<String, String>, onOpenChat: (String) -> Unit, onOptions: ((String) -> Unit)?, onCamera: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val visible = chats.filter { it.contact.name.contains(query.trim(), ignoreCase = true) }
     val (unread, others) = visible.partition { it.unread > 0 }
@@ -222,7 +223,7 @@ private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions:
                             .clip(RoundedCornerShape(18.dp))
                             .background(PhupColors.Card),
                     ) {
-                        ChatRow(chat, onOptions?.let { { it(chat.contact.id) } }) { onOpenChat(chat.contact.id) }
+                        ChatRow(chat, typing[chat.contact.id], onOptions?.let { { it(chat.contact.id) } }) { onOpenChat(chat.contact.id) }
                     }
                 }
             }
@@ -313,7 +314,7 @@ private fun ChatOptions(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(chat: Chat, onOptions: (() -> Unit)?, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onClick: () -> Unit) {
     val last = chat.messages.lastOrNull()
     val unread = chat.unread > 0
     Row(
@@ -345,17 +346,21 @@ private fun ChatRow(chat: Chat, onOptions: (() -> Unit)?, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (last?.mine == true && last.content !is Content.Erased && !chat.contact.isSelf) {
+                if (typing == null && last?.mine == true && last.content !is Content.Erased && !chat.contact.isSelf) {
                     Ticks(last.delivery, read = PhupColors.Accent, delivered = PhupColors.Muted)
                 }
-                Text(
-                    chat.preview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (unread) PhupColors.Ink else PhupColors.Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                if (typing != null) {
+                    TypingLabel(typing, PhupColors.Accent, Modifier.weight(1f))
+                } else {
+                    Text(
+                        chat.preview,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (unread) PhupColors.Ink else PhupColors.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 if (unread) UnreadBadge(chat.unread)
             }
         }
@@ -479,7 +484,7 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
             if (calls.isEmpty()) item { EmptyText("Suas chamadas de voz aparecem aqui. Toque no botão ao lado das abas para ligar para alguém.") }
             itemsIndexed(calls) { index, call ->
                 val missed = call.direction == CallDirection.Missed
-                val kind = if (call.video) "Vídeo" else call.direction.label
+                val kind = call.direction.label
                 CardRow(index, calls.size) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),

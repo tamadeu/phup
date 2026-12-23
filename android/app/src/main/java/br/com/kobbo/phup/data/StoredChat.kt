@@ -81,6 +81,9 @@ data class StoredChat(
     /** Algo não abriu: é preciso um grupo novo mesmo sem nada para enviar. */
     val broken: Boolean = false,
 ) {
+    /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
+    val isSelf get() = id == SELF
+
     val generation get() = groups.keys.maxOrNull() ?: 0
     val unread get() = messages.count { !it.mine && it.kind != Kind.Notice && (it.serverId ?: 0) > readId }
     val lastActivity get() = messages.lastOrNull()?.sentAt ?: openedAt
@@ -95,4 +98,9 @@ data class StoredChat(
             if (lost) it.with(serverId = null, payload = null) else it
         },
     )
+
+    companion object {
+        /** Os ids do servidor são UUIDs, então este não se confunde com nenhum. */
+        const val SELF = "eu"
+    }
 }

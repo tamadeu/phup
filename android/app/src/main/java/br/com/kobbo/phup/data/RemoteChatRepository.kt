@@ -143,7 +143,7 @@ class RemoteChatRepository(
     }
 
     private fun enqueue(chatId: String, message: StoredMessage) = scope.launch {
-        commit(chatId) { it.copy(messages = it.messages + message) }
+        commit(chatId) { it.copy(messages = it.messages + if (it.isSelf) message.with(serverId = 0) else message) }
         outbox.trySend(Unit)
     }
 
@@ -189,20 +189,29 @@ class RemoteChatRepository(
     }
 
     override fun onTyping(chatId: String) {
+        if (chatId == StoredChat.SELF) return
         val now = clock()
         if (now - lastTypingSent < 3_000) return
         lastTypingSent = now
         api.sendTyping(chatId)
     }
 
+    override fun openSelfChat(): String {
+        commitAll { all ->
+            if (all.any { it.isSelf }) all else all + StoredChat(StoredChat.SELF, user, openedAt = clock())
+        }
+        return StoredChat.SELF
+    }
+
     override suspend fun startChat(username: String): String {
+        if (username.trim().removePrefix("@").equals(user.username, ignoreCase = true)) return openSelfChat()
         val chat = api.createChat(username)
         addChat(chat)
         return chat.id
     }
 
     override fun securityCode(chatId: String): String? {
-        val chat = find(chatId) ?: return null
+        val chat = find(chatId)?.takeIf { !it.isSelf } ?: return null
         return chat.peerKey?.let { device.safetyNumber(chat.peer.id, it) }
     }
 
@@ -653,7 +662,11 @@ class RemoteChatRepository(
         .map { chat ->
             val name = chat.peer.name ?: chat.peer.username.orEmpty()
             Chat(
-                contact = Contact(chat.id, name, avatar = null, username = chat.peer.username),
+                contact = if (chat.isSelf) {
+                    Contact(chat.id, "${me.name} (você)", avatar = null, isSelf = true)
+                } else {
+                    Contact(chat.id, name, avatar = null, username = chat.peer.username)
+                },
                 messages = chat.messages.map { message ->
                     Message(
                         id = message.key,

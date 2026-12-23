@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 fun CallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit) {
     val contact = repository.chats.value.find { it.contact.id == chatId }?.contact ?: return
     val backdrop = rememberBackdrop()
+    val ring = if (PhupColors.DarkHeader) Color(0xFF83234F) else PhupColors.Mine.copy(alpha = 0.7f)
     var seconds by rememberSaveable { mutableIntStateOf(0) }
     var muted by rememberSaveable { mutableStateOf(false) }
     var video by rememberSaveable { mutableStateOf(false) }
@@ -61,11 +62,11 @@ fun CallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .backdropSource(backdrop)
-                .background(PhupColors.Wine)
+                .background(PhupColors.Header)
                 .drawBehind {
                     val center = Offset(size.width / 2, size.height * 0.40f)
-                    drawCircle(Color(0xFF6B1840), size.width * 0.72f, center)
-                    drawCircle(Color(0xFF83234F), size.width * 0.50f, center)
+                    drawCircle(ring.copy(alpha = ring.alpha * 0.5f), size.width * 0.72f, center)
+                    drawCircle(ring, size.width * 0.50f, center)
                 }
                 .statusBarsPadding(),
         ) {
@@ -74,14 +75,14 @@ fun CallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit) {
             Text(
                 "%02d:%02d".format(seconds / 60, seconds % 60),
                 style = MaterialTheme.typography.titleMedium,
-                color = PhupColors.OnWineMuted,
+                color = PhupColors.OnHeaderMuted,
                 modifier = Modifier.padding(top = 8.dp, bottom = 40.dp),
             )
-            Avatar(contact, 200.dp)
+            Avatar(contact, 160.dp)
             Spacer(Modifier.weight(2f))
         }
         Column(
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -89,11 +90,11 @@ fun CallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit) {
                 .fillMaxWidth()
                 .liquidGlass(
                     backdrop,
-                    cornerRadius = 40.dp,
-                    tint = Color(0xFF8A2C58).copy(alpha = 0.55f),
+                    cornerRadius = 30.dp,
+                    tint = if (PhupColors.DarkHeader) Color(0xFF8A2C58).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f),
                     shadow = Color.Black,
                 )
-                .padding(horizontal = 18.dp, vertical = 22.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                 CallToggle(PhupIcons.MicOff, "Mudo", muted) { muted = it }
@@ -104,7 +105,7 @@ fun CallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit) {
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 60.dp)
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(PhupColors.HangUp)
                     .clickable(role = Role.Button, onClick = onEnd),
@@ -123,11 +124,11 @@ private fun CallToggle(icon: ImageVector, label: String, on: Boolean, onChange: 
         modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange),
     ) {
         Box(
-            Modifier.size(66.dp).clip(CircleShape).background(if (on) PhupColors.Mango else Color.White.copy(alpha = 0.18f)),
+            Modifier.size(56.dp).clip(CircleShape).background(if (on) PhupColors.Action else PhupColors.OnHeader.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = if (on) PhupColors.Ink else Color.White)
+            Icon(icon, contentDescription = null, tint = if (on) PhupColors.OnAction else PhupColors.OnHeader)
         }
-        Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = PhupColors.OnHeader)
     }
 }

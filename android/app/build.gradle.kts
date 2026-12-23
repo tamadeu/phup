@@ -68,8 +68,8 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
         for (name in listOf("FIREBASE_PROJECT", "FIREBASE_SENDER", "FIREBASE_APP", "FIREBASE_KEY")) {
             buildConfigField("String", name, "\"${firebase[name].orEmpty()}\"")

@@ -1,12 +1,9 @@
 package br.com.kobbo.phup
 
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -18,6 +15,7 @@ import br.com.kobbo.phup.ui.NotificationPermission
 import br.com.kobbo.phup.ui.PhupNavigation
 import br.com.kobbo.phup.ui.PhupTheme
 import br.com.kobbo.phup.ui.ProfileScreen
+import br.com.kobbo.phup.ui.showBehindSystemBars
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
@@ -31,15 +29,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
         // Ao recriar a tela, a navegação já volta sozinha para onde estava.
         if (savedInstanceState == null) requestedChat.value = intent.getStringExtra(Notifier.CHAT_ID)
         val app = application as PhupApp
+        showBehindSystemBars(app.theme.scheme.value.palette)
         setContent {
-            PhupTheme { PhupRoot(app, requestedChat) }
+            PhupTheme(app.theme) { PhupRoot(app, requestedChat) }
         }
     }
 }
@@ -48,7 +43,7 @@ class MainActivity : ComponentActivity() {
 private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
     val accounts = app.accounts
     if (accounts == null) {
-        PhupNavigation(app.demoRepository, requestedChat, onLogout = null)
+        PhupNavigation(app.demoRepository, app.theme, requestedChat, onLogout = null)
         return
     }
     val state by accounts.state.collectAsStateWithLifecycle()
@@ -58,7 +53,7 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
         // Outra conta, outra navegação: nada da sessão anterior sobra na tela.
         is AccountState.Ready -> key(current) {
             NotificationPermission()
-            PhupNavigation(current.repository, requestedChat) {
+            PhupNavigation(current.repository, app.theme, requestedChat) {
                 Notifier.cancelAll(app)
                 accounts.logout()
             }

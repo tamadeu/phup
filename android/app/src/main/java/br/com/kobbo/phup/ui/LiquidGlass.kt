@@ -64,9 +64,9 @@ fun Modifier.liquidGlass(
     backdrop: Backdrop,
     cornerRadius: Dp,
     tint: Color = Color.White.copy(alpha = 0.42f),
-    glow: Color = PhupColors.Magenta.copy(alpha = 0.10f),
+    glow: Color = PhupColors.Accent.copy(alpha = 0.07f),
     blur: Dp = 5.dp,
-    shadow: Color = PhupColors.Wine,
+    shadow: Color = PhupColors.Ink,
 ): Modifier {
     val lens = rememberGraphicsLayer()
     val effects = remember { GlassEffects() }

@@ -1,7 +1,6 @@
 package br.com.kobbo.phup.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -158,24 +158,24 @@ private fun EntryPage(title: String, detail: String, content: @Composable Column
     Column(
         Modifier
             .fillMaxSize()
-            .background(PhupColors.Wine)
+            .background(PhupColors.Header)
             .statusBarsPadding()
             .imePadding(),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), "Phup", Modifier.size(240.dp))
+            Icon(painterResource(R.drawable.ic_notification), "Phup", Modifier.size(110.dp), tint = PhupColors.HeaderIcon)
         }
         Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(SheetShape)
                 .background(Color.White)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 16.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize * 1.3f))
+            Text(title, style = MaterialTheme.typography.headlineLarge)
             Text(detail, style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
             content()
             Spacer(Modifier.size(4.dp))
@@ -218,15 +218,15 @@ fun PhupButton(label: String, enabled: Boolean, busy: Boolean, onClick: () -> Un
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .background(if (enabled) PhupColors.Mango else PhupColors.Blush)
+            .background(if (enabled) PhupColors.Action else PhupColors.Soft)
             .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(26.dp), color = PhupColors.Ink, strokeWidth = 3.dp)
+            CircularProgressIndicator(Modifier.size(26.dp), color = PhupColors.OnAction, strokeWidth = 3.dp)
         } else {
-            Text(label, style = MaterialTheme.typography.titleMedium, color = if (enabled) PhupColors.Ink else PhupColors.Muted)
+            Text(label, style = MaterialTheme.typography.titleMedium, color = if (enabled) PhupColors.OnAction else PhupColors.Muted)
         }
     }
 }

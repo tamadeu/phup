@@ -11,6 +11,7 @@ import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import uniffi.phup_crypto.CryptoException
@@ -95,10 +97,12 @@ class RemoteChatRepository(
 
     /** Por id da pessoa ou do grupo. */
     private val photos: MutableStateFlow<Map<String, StoredPhoto>>
+    private var storedBackup: StoredBackup
 
     init {
         val saved = store.load()
         photos = MutableStateFlow(saved.photos)
+        storedBackup = saved.backup
         if (saved.deviceId == deviceId) {
             device = Device.load(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -132,6 +136,9 @@ class RemoteChatRepository(
     private val typingTimeouts = HashMap<String, Job>()
     private var lastTypingSent = 0L
     private var registeredPush: String? = null
+    private val _backup = MutableStateFlow(BackupStatus(storedBackup.key != null, storedBackup.savedAt))
+    override val backup = _backup.asStateFlow()
+    private val backingUp = Mutex()
     private val syncing = Mutex()
 
     /** Repetir a criação depois de uma falha de rede não pode criar dois grupos. */
@@ -142,6 +149,7 @@ class RemoteChatRepository(
     init {
         scope.launch { pushToken.collect { attempt { registerPush() } } }
         scope.launch { foreground.collectLatest { if (it) stayConnected() } }
+        scope.launch { foreground.collectLatest { if (it) repeatBackup() } }
         scope.launch { work(outbox, ::flush) }
         scope.launch { work(downloads, ::downloadAll) }
     }
@@ -386,6 +394,7 @@ class RemoteChatRepository(
                         registerPush()
                         publishKeys()
                         sync()
+                        attempt { lookForBackup() }
                         wait = 1_000L
                         outbox.trySend(Unit)
                     },
@@ -883,6 +892,133 @@ class RemoteChatRepository(
         )
     }
 
+    // Backup
+
+    private suspend fun repeatBackup() {
+        while (true) {
+            if (storedBackup.key != null && clock() - storedBackup.savedAt >= DAY) attempt { saveBackup(storedBackup) }
+            delay(BACKUP_CHECK)
+        }
+    }
+
+    /** Em um aparelho sem backup próprio, vê uma vez se a conta tem uma cópia para restaurar. */
+    private suspend fun lookForBackup() {
+        if (storedBackup.key != null || _backup.value.remoteAt != null) return
+        val remote = api.backupInfo()
+        if (remote != null) {
+            _backup.update { it.copy(remoteAt = remote.savedAt, offer = !storedBackup.decided) }
+        } else if (!storedBackup.decided) {
+            keepBackup(StoredBackup(decided = true))
+        }
+    }
+
+    private fun keepBackup(backup: StoredBackup) {
+        store.saveBackup(backup)
+        storedBackup = backup
+        val on = backup.key != null
+        _backup.update { BackupStatus(on, backup.savedAt, it.remoteAt.takeIf { !on }, it.offer && !backup.decided) }
+    }
+
+    /** Só passa a valer neste aparelho depois que o servidor confirma. */
+    private suspend fun saveBackup(backup: StoredBackup) = backingUp.withLock {
+        val key = backup.key ?: return@withLock
+        val content = BackupContent(clock(), stored.value.map { it.toBackup() }, portraitsForBackup())
+        val file = BackupFile.seal(backup.header!!, key, user.id, content)
+        if (file.size > BackupFile.MAX_SIZE) throw ApiException(413, "backup_too_big", "O histórico passou do tamanho que o servidor aceita.")
+        api.saveBackup(file)
+        keepBackup(StoredBackup(key, backup.header, content.createdAt, decided = true))
+    }
+
+    /** A própria foto e as dos grupos. As das outras pessoas chegam de novo com as mensagens delas. */
+    private fun portraitsForBackup(): Map<String, BackupPhoto> {
+        val ids = stored.value.filter { it.group }.map { it.id } + user.id
+        return ids.mapNotNull { id ->
+            val file = photoPath(id)?.let(::File)?.takeIf { it.exists() } ?: return@mapNotNull null
+            id to BackupPhoto(photos.value.getValue(id).at, file.readBytes())
+        }.toMap()
+    }
+
+    override suspend fun enableBackup(password: String) = lockAndSave(FileCipher.newKey(), password)
+
+    override suspend fun changeBackupPassword(password: String) = lockAndSave(storedBackup.key ?: FileCipher.newKey(), password)
+
+    private suspend fun lockAndSave(key: ByteArray, password: String) {
+        val header = withContext(Dispatchers.Default) { BackupFile.lock(key, password, user.id) }
+        inScope { saveBackup(StoredBackup(key, header)) }
+    }
+
+    override suspend fun backupNow() = inScope { saveBackup(storedBackup) }
+
+    override suspend fun disableBackup() = inScope {
+        api.deleteBackup()
+        keepBackup(StoredBackup(decided = true))
+    }
+
+    override fun skipRestore() {
+        _backup.update { it.copy(offer = false) }
+        scope.launch { if (!storedBackup.decided) keepBackup(StoredBackup(decided = true)) }
+    }
+
+    override suspend fun restoreBackup(password: String): Boolean {
+        val file = inScope { api.loadBackup() } ?: throw ApiException(404, "backup_not_found", "Não há mais backup nesta conta.")
+        val (key, content) = withContext(Dispatchers.Default) {
+            val key = BackupFile.unlock(file, password, user.id) ?: return@withContext null
+            key to (BackupFile.open(file, key, user.id) ?: throw ApiException(422, "backup_damaged", "A cópia está danificada e não abre."))
+        } ?: return false
+        inScope {
+            commitAll { all ->
+                val local = all.associateBy { it.id }
+                val old = content.chats.map { it.restore(local[it.chat.id]) }
+                all.filter { chat -> old.none { it.id == chat.id } } + old
+            }
+            content.photos.forEach { (id, photo) -> keepPhoto(id, photo.jpeg, photo.at) }
+            keepBackup(StoredBackup(key, BackupFile.header(file), content.createdAt, decided = true))
+            // Confere com o servidor em que grupos esta conta ainda está.
+            attempt { sync() }
+            outbox.trySend(Unit)
+        }
+        return true
+    }
+
+    /** O histórico antigo vem antes do que já chegou neste aparelho. */
+    private fun BackupChat.restore(local: StoredChat?): StoredChat {
+        val history = messages.mapNotNull { it.toStored() }
+        if (local == null) return chat.copy(messages = history)
+        val here = local.messages.filter { it.kind != Kind.Notice }
+        val known = here.map { it.mine to it.key }.toSet()
+        val moved = local.peerKeys.filter { (id, key) -> chat.keyOf(id).let { it != null && it != key } }.keys
+        val renamed = chat.titleAt > local.titleAt
+        return local.copy(
+            openedAt = chat.openedAt,
+            messages = history.filter { (it.mine to it.key) !in known } +
+                moved.map { notice("${local.nameOf(it)} entrou em outro aparelho. O código de segurança mudou.") } + here,
+            syncedId = maxOf(local.syncedId, chat.syncedId),
+            readId = maxOf(local.readId, chat.readId),
+            ackedId = maxOf(local.ackedId, chat.ackedId),
+            ackedReadId = maxOf(local.ackedReadId, chat.ackedReadId),
+            peerDeliveredId = maxOf(local.peerDeliveredId, chat.peerDeliveredId),
+            peerReadId = maxOf(local.peerReadId, chat.peerReadId),
+            peerKey = chat.peerKey,
+            peerKeys = chat.peerKeys + local.peerKeys,
+            members = local.members + chat.members.filter { old -> local.members.none { it.id == old.id } }
+                .map { it.copy(active = false, admin = false) },
+            title = if (renamed) chat.title else local.title,
+            titleAt = maxOf(chat.titleAt, local.titleAt),
+            hidden = chat.hidden && here.isEmpty(),
+            groupPhotoMine = chat.groupPhotoMine,
+        )
+    }
+
+    /** Roda no lugar certo para mexer no estado. A falha volta como valor, como em [fetch]. */
+    private suspend fun <T> inScope(block: suspend () -> T): T = scope.async {
+        try {
+            Result.success(block())
+        } catch (e: IOException) {
+            if (e is ApiException && e.status == 401) onUnauthorized()
+            Result.failure(e)
+        }
+    }.await().getOrThrow()
+
     // Estado
 
     private fun find(chatId: String) = stored.value.find { it.id == chatId }
@@ -1052,6 +1188,8 @@ class RemoteChatRepository(
         const val GROUP_MAX_AGE = 7 * DAY
         const val GROUP_MAX_MESSAGES = 500
         const val REPAIR_INTERVAL = 60_000L
+
+        const val BACKUP_CHECK = 15 * 60 * 1_000L
 
         const val KEYS_BATCH = 30
         const val KEYS_MINIMUM = 10

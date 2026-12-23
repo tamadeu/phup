@@ -14,6 +14,7 @@ class Snapshot(
     val keysUploadedAt: Long,
     /** Por id da pessoa ou do grupo. */
     val photos: Map<String, StoredPhoto>,
+    val backup: StoredBackup,
 )
 
 /**
@@ -30,6 +31,7 @@ interface ChatStore {
     fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>)
     fun setKeysUploadedAt(time: Long)
     fun savePhotos(photos: Map<String, StoredPhoto>)
+    fun saveBackup(backup: StoredBackup)
 }
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
@@ -68,6 +70,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
                 .map { it.copy(messages = messages[it.id].orEmpty()) },
             keysUploadedAt = meta["keys_uploaded_at"]?.toLong() ?: 0,
             photos = meta["photos"]?.let { ApiJson.decodeFromString<Map<String, StoredPhoto>>(it) }.orEmpty(),
+            backup = meta["backup"]?.let { ApiJson.decodeFromString<StoredBackup>(it) } ?: StoredBackup(),
         )
     }
 
@@ -77,12 +80,14 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) = transaction { db ->
         db.delete("crypto", null, null)
         db.delete("messages", null, null)
-        db.delete("meta", "key <> 'photos'", null)
+        db.delete("meta", "key NOT IN ('photos', 'backup')", null)
         write(db, emptyList(), chats, crypto)
         setMeta(db, "device_id", deviceId)
     }
 
     override fun setKeysUploadedAt(time: Long) = transaction { setMeta(it, "keys_uploaded_at", time.toString()) }
+
+    override fun saveBackup(backup: StoredBackup) = transaction { setMeta(it, "backup", ApiJson.encodeToString(backup)) }
 
     override fun savePhotos(photos: Map<String, StoredPhoto>) =
         transaction { setMeta(it, "photos", ApiJson.encodeToString(photos)) }

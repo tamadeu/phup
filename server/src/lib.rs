@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod backup;
 pub mod chats;
 pub mod config;
 pub mod error;
@@ -54,6 +55,14 @@ pub fn router(app: App) -> Router {
                 .delete(files::delete)
                 .layer(DefaultBodyLimit::max(files::MAX_FILE)),
         )
+        .route(
+            "/v1/backup",
+            put(backup::save)
+                .get(backup::load)
+                .delete(backup::delete)
+                .layer(DefaultBodyLimit::max(backup::MAX_BACKUP)),
+        )
+        .route("/v1/backup/info", get(backup::info))
         .route("/v1/groups/{id}", put(chats::create_group))
         .route("/v1/groups/{id}/members", post(chats::add_members))
         .route(

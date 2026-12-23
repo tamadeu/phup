@@ -422,6 +422,20 @@ impl Inner {
     }
 }
 
+/// Transforma a senha do backup em uma chave de 32 bytes, com Argon2id. O custo é alto de
+/// propósito: quem tiver uma cópia do servidor paga esse preço a cada senha que tentar.
+/// Mudar estes valores impede abrir os backups antigos.
+#[uniffi::export]
+pub fn derive_backup_key(password: String, salt: Vec<u8>) -> Result<Vec<u8>> {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let params = Params::new(64 * 1024, 3, 1, Some(32)).map_err(internal)?;
+    let mut key = vec![0; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), &salt, &mut key)
+        .map_err(invalid)?;
+    Ok(key)
+}
+
 /// A pessoa dona de uma credencial, que tem a forma `pessoa/aparelho`.
 fn person(credential: &Credential) -> Result<String> {
     let basic = BasicCredential::try_from(credential.clone()).map_err(invalid)?;

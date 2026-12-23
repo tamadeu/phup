@@ -17,6 +17,7 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+argon2 = "0.5"
 hex = "0.4"
 openmls = "0.10"
 openmls_basic_credential = "0.7"

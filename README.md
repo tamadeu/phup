@@ -27,8 +27,15 @@ O que ela não cobre:
 - O servidor sabe quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens.
 - Quem está no grupo é o servidor que diz. Um servidor mal-intencionado poderia incluir alguém, mas não em segredo: a pessoa aparece na lista e em um aviso na conversa.
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
-- Não há cópia de segurança. Perder o aparelho é perder as conversas.
+- Sem o backup ligado, perder o aparelho é perder as conversas. As fotos e os áudios delas nunca entram no backup.
+- O servidor pode apagar o backup ou devolver um mais antigo, mas não abri-lo nem alterá-lo. A proteção depende da força da senha.
 - O projeto não passou por auditoria externa.
+
+## Backup
+
+É opcional e fica em Você > Backup. O histórico de texto é compactado e cifrado no aparelho com uma chave aleatória (AES-256-GCM). Essa chave vai junto, trancada por outra que sai da senha com Argon2id (64 MB, 3 passadas). O servidor guarda uma cópia por conta, de até 20 MB, e nunca recebe a senha: se ela for esquecida, a cópia não abre.
+
+O app repete a cópia uma vez por dia, quando está aberto, e oferece a restauração ao entrar em um aparelho novo.
 
 ## Servidor
 

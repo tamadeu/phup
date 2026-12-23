@@ -49,7 +49,7 @@ import br.com.kobbo.phup.data.GroupMember
 import br.com.kobbo.phup.data.MAX_TITLE
 
 @Composable
-private fun GroupPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun GroupPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(PhupColors.Header).statusBarsPadding().imePadding()) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(PhupIcons.Back, "Voltar", onBack)

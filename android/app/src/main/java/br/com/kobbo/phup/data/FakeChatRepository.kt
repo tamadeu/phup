@@ -150,6 +150,20 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun clearChat(chatId: String) = error("indisponível na demonstração")
 
+    override val backup = MutableStateFlow(BackupStatus())
+
+    override suspend fun enableBackup(password: String) = error("indisponível na demonstração")
+
+    override suspend fun backupNow() = error("indisponível na demonstração")
+
+    override suspend fun changeBackupPassword(password: String) = error("indisponível na demonstração")
+
+    override suspend fun disableBackup() = error("indisponível na demonstração")
+
+    override suspend fun restoreBackup(password: String): Boolean = error("indisponível na demonstração")
+
+    override fun skipRestore() = Unit
+
     override fun renameGroup(chatId: String, title: String) = error("indisponível na demonstração")
 
     override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0) }

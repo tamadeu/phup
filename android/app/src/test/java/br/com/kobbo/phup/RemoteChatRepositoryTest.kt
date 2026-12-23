@@ -556,6 +556,7 @@ class RemoteChatRepositoryTest {
         ana.api.online = true
         advanceTimeBy(120_000)
 
+        ana.scope.cancel()
         val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api)
         runCurrent()
         for (phone in listOf(ana, reaberto)) {
@@ -568,7 +569,7 @@ class RemoteChatRepositoryTest {
         assertEquals(null, ana.repository.securityCode(id))
         beto.say("e aí?")
         runCurrent()
-        assertEquals("e aí?", ana.repository.chats.value.first { !it.contact.isSelf }.messages.last().content.summary())
+        assertEquals("e aí?", reaberto.repository.chats.value.first { !it.contact.isSelf }.messages.last().content.summary())
     }
 
     @Test

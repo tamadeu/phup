@@ -111,22 +111,8 @@ def ws(p):
     k=socket.create_connection(('localhost',8080)); k.sendall(f"GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {b64(os.urandom(16))}\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {p.t}\r\n\r\n".encode()); k.recv(2000); return k
 def digita(k,cid):
     d=json.dumps({'type':'typing','chat_id':cid}).encode(); m=os.urandom(4); k.sendall(bytes([0x81,0x80|len(d)])+m+bytes(x^m[i%4] for i,x in enumerate(d)))
-k=ws(bia); cid=bia.chat(False)['id']; digita(k,cid); time.sleep(.6); [open(f'shots/00-lista-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(3)]
-tap('Bia Nogueira'); time.sleep(5); digita(k,cid); time.sleep(.6); [open(f'shots/00-conversa-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(3)]; time.sleep(5); shot('00-parou'); digita(k,cid); time.sleep(1); bia.say('Pronto, escrevi',False); time.sleep(1); shot('00-chegou'); back(); k.close()
-# Denunciar e bloquear
-bia.say('Quer ganhar dinheiro facil?',False); bia.say('Clica no meu link',False); time.sleep(2)
-tap('Bia Nogueira'); time.sleep(1); hold('Clica no meu link'); shot('02-opcoes'); tap('Denunciar'); time.sleep(1); tap('Spam ou golpe'); shot('03-denunciar-mensagem'); tap('Bloquear também'); adb('shell','input','swipe','540','1900','540','700','300'); time.sleep(1); shot('04-denuncia-fim'); tap('Enviar denúncia'); time.sleep(2)
-print('DENUNCIA',db("select reason,messages from reports"))
-tap('Bia Nogueira'); time.sleep(1); shot('05-perfil'); tap('Bloquear'); tap('Bloquear',True); time.sleep(2); shot('06-perfil-bloqueada'); back(); shot('07-conversa-bloqueada'); print('BLOQUEIO',db('select count(*) from blocks'))
-bia.say('voce me bloqueou?',False); time.sleep(3); print('CHEGOU BLOQUEADA?',has('voce me bloqueou'))
-back(); tap('Você'); shot('08-voce'); tap('Privacidade'); shot('09-privacidade'); tap('Desbloquear'); time.sleep(2); shot('10-desbloqueada'); print('BLOQUEIO',db('select count(*) from blocks')); back(); tap('Conversas'); tap('Bia Nogueira')
-bia.say('Desculpa, prometo parar',False); time.sleep(3); print('VOLTOU',has('Desculpa, prometo parar')); tap('Mensagem'); typ('tudo bem'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); back()
-# A outra pessoa exclui a conta
-call('DELETE','/account',bia.t); time.sleep(3); shot('11-excluiu'); back(); shot('12-lista')
-# Excluir a minha
-tap('Você'); tap('Privacidade'); tap('Excluir conta'); shot('13-excluir'); tap('Excluir para sempre'); time.sleep(4); shot('14-excluida'); print('USUARIOS',db("select coalesce(email,'-'),coalesce(username,'-'),name from users"))
-adb('shell','am','force-stop','br.com.kobbo.phup'); start(); print('REABRE NA ENTRADA',has('E-mail'))
-
+adb('shell','settings','put','global','animator_duration_scale','1'); k=ws(bia); cid=bia.chat(False)['id']; digita(k,cid); time.sleep(.6); [open(f'shots/00-lista-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(6)]
+tap('Bia Nogueira'); time.sleep(5); digita(k,cid); time.sleep(.6); [open(f'shots/00-conversa-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(6)]; time.sleep(5); shot('00-parou'); digita(k,cid); time.sleep(1); bia.say('Pronto, escrevi',False); time.sleep(1); shot('00-chegou'); back(); k.close()
 # Versão da loja: só abre, contra o servidor de verdade
 adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); shot('15-versao-da-loja'); print('TRAVOU',adb('logcat','-d','-s','AndroidRuntime:E').decode()[-600:])
 

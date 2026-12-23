@@ -88,8 +88,8 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     override val calls = MutableStateFlow(listOf(
         Call(mae, CallDirection.Incoming, "hoje, 16:12"),
         Call(caio, CallDirection.Missed, "hoje, 14:55"),
-        Call(bia, CallDirection.Outgoing, "hoje, 11:30", video = true),
-        Call(trilha, CallDirection.Incoming, "ontem, 20:04", video = true),
+        Call(bia, CallDirection.Outgoing, "hoje, 11:30"),
+        Call(bia, CallDirection.Incoming, "ontem, 20:04"),
         Call(rafa, CallDirection.Outgoing, "ontem, 18:47"),
         Call(ines, CallDirection.Incoming, "ontem, 10:21"),
         Call(mae, CallDirection.Missed, "ontem, 09:03"),

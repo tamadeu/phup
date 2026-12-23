@@ -182,7 +182,6 @@ data class Call(
     val contact: Contact,
     val direction: CallDirection,
     val time: String,
-    val video: Boolean = false,
 )
 
 data class Moment(

@@ -207,7 +207,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
-                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader, repository.demo)
+                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader)
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -483,13 +483,12 @@ private fun ChatHeader(
     onBack: () -> Unit,
     onCall: (String) -> Unit,
     onDetails: (() -> Unit)?,
-    demo: Boolean,
 ) {
     val status = when {
         group != null -> group.members.sortedBy { it.isMe }.joinToString { if (it.isMe) "você" else it.name.substringBefore(' ') }
         contact.isSelf -> "recados para você"
         contact.isGroup -> "grupo"
-        contact.blocked -> "bloqueado"
+        contact.blocked -> "contato bloqueado"
         contact.gone -> "não está mais no Phup"
         contact.username != null -> "@${contact.username}"
         else -> ""
@@ -536,7 +535,7 @@ private fun ChatHeader(
         }
         if (!contact.isSelf) {
             // Por enquanto, só entre duas pessoas.
-            if (demo || (!contact.isGroup && contact.reachable)) RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+            if (!contact.isGroup && contact.reachable) RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
         }
     }
 }

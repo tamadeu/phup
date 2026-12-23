@@ -484,7 +484,7 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
             if (calls.isEmpty()) item { EmptyText("Suas chamadas de voz aparecem aqui. Toque no botão ao lado das abas para ligar para alguém.") }
             itemsIndexed(calls) { index, call ->
                 val missed = call.direction == CallDirection.Missed
-                val kind = if (call.video) "Vídeo" else call.direction.label
+                val kind = call.direction.label
                 CardRow(index, calls.size) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),

@@ -40,6 +40,13 @@ interface ChatStore {
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
     private val helper = object : SQLiteOpenHelper(context, fileName(userId), null, 4) {
+        // Cada mensagem grava algumas vezes. Assim cada gravação espera o disco uma vez só, e mesmo
+        // uma queda de energia não faz as chaves voltarem atrás.
+        override fun onConfigure(db: SQLiteDatabase) {
+            db.enableWriteAheadLogging()
+            db.execSQL("PRAGMA synchronous = FULL")
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL("CREATE TABLE crypto (key BLOB PRIMARY KEY, value BLOB NOT NULL)")

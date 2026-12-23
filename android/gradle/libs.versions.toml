@@ -26,6 +26,7 @@ serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-jso
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 junit = { module = "junit:junit", version.ref = "junit" }

@@ -125,5 +125,6 @@ dependencies {
 
     testImplementation(libs.jna)
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.coroutines.test)
 }

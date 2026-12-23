@@ -99,6 +99,7 @@ import kotlinx.coroutines.launch
 
 /** O mesmo limite do servidor. */
 private const val MAX_TEXT = 4_000
+private const val CLOCK_AFTER = 1_500L
 
 private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
 val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
@@ -660,7 +661,21 @@ private fun Bubble(
                     fontWeight = FontWeight.Normal,
                     color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
                 )
-                if (mine && showTicks && content !is Content.Erased) Ticks(message.delivery, read = PhupColors.MineAccent, delivered = PhupColors.MineMuted)
+                if (mine && showTicks && content !is Content.Erased) {
+                    // O relógio só aparece se demorar. O lugar fica guardado para o balão não mudar de tamanho.
+                    var late by remember { mutableStateOf(System.currentTimeMillis() - message.sentAt > CLOCK_AFTER) }
+                    if (!late) {
+                        LaunchedEffect(Unit) {
+                            delay(CLOCK_AFTER)
+                            late = true
+                        }
+                    }
+                    if (message.delivery == Delivery.Pending && !late) {
+                        Box(Modifier.size(16.dp))
+                    } else {
+                        Ticks(message.delivery, read = PhupColors.MineAccent, delivered = PhupColors.MineMuted)
+                    }
+                }
             }
         }
         if (message.reactions.isNotEmpty()) {

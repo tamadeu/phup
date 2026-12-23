@@ -105,14 +105,40 @@ impl Hub {
 }
 
 pub async fn connect(State(app): State<App>, session: Session, ws: WebSocketUpgrade) -> Response {
-    ws.max_message_size(4 * 1024)
+    ws.max_message_size(64 * 1024)
         .on_upgrade(move |socket| run(app, session, socket))
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Command {
-    Typing { chat_id: Uuid },
+    Typing {
+        chat_id: Uuid,
+    },
+    /// Uma mensagem pela conexão que já está aberta, sem o custo de um pedido HTTP novo.
+    Send {
+        request_id: i64,
+        chat_id: Uuid,
+        #[serde(flatten)]
+        message: chats::NewMessage,
+    },
+}
+
+/// Resposta a um [`Command::Send`], só para quem pediu.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Reply {
+    Sent {
+        request_id: i64,
+        id: i64,
+        sent_at: i64,
+    },
+    Refused {
+        request_id: i64,
+        status: u16,
+        code: &'static str,
+        message: &'static str,
+    },
 }
 
 async fn run(app: App, session: Session, mut socket: WebSocket) {
@@ -132,7 +158,11 @@ async fn run(app: App, session: Session, mut socket: WebSocket) {
                 let Some(Ok(frame)) = frame else { break };
                 last_seen = time::Instant::now();
                 if let Frame::Text(text) = frame {
-                    handle(&app, &session, &text).await;
+                    let Some(reply) = handle(&app, &session, &text).await else { continue };
+                    let reply = serde_json::to_string(&reply).expect("resposta serializável");
+                    if socket.send(Frame::Text(reply.into())).await.is_err() {
+                        break;
+                    }
                 }
             }
             _ = ping.tick() => {
@@ -147,13 +177,35 @@ async fn run(app: App, session: Session, mut socket: WebSocket) {
     app.hub.leave(session.user_id, connection);
 }
 
-async fn handle(app: &App, session: &Session, text: &str) {
-    let Ok(Command::Typing { chat_id }) = serde_json::from_str(text) else {
-        return;
-    };
-    let user_id = session.user_id;
-    if let Ok(others) = chats::others(&app.db, chat_id, user_id).await {
-        app.hub
-            .send_all(&others, &Event::Typing { chat_id, user_id });
+async fn handle(app: &App, session: &Session, text: &str) -> Option<Reply> {
+    match serde_json::from_str(text).ok()? {
+        Command::Typing { chat_id } => {
+            let user_id = session.user_id;
+            if let Ok(others) = chats::others(&app.db, chat_id, user_id).await {
+                app.hub
+                    .send_all(&others, &Event::Typing { chat_id, user_id });
+            }
+            None
+        }
+        Command::Send {
+            request_id,
+            chat_id,
+            message,
+        } => Some(match chats::post(app, session, chat_id, message).await {
+            Ok(sent) => Reply::Sent {
+                request_id,
+                id: sent.id,
+                sent_at: sent.sent_at,
+            },
+            Err(error) => {
+                let (status, code, message) = error.describe();
+                Reply::Refused {
+                    request_id,
+                    status: status.as_u16(),
+                    code,
+                    message,
+                }
+            }
+        }),
     }
 }

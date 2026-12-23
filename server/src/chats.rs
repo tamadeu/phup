@@ -492,8 +492,8 @@ pub struct NewMessage {
 
 #[derive(Debug, Serialize)]
 pub struct Sent {
-    id: i64,
-    sent_at: i64,
+    pub id: i64,
+    pub sent_at: i64,
 }
 
 pub async fn send(
@@ -502,9 +502,14 @@ pub async fn send(
     Path(chat): Path<Uuid>,
     Json(body): Json<NewMessage>,
 ) -> Result<Json<Sent>> {
+    post(&app, &session, chat, body).await.map(Json)
+}
+
+/// O mesmo envio, venha ele por HTTP ou pelo WebSocket.
+pub async fn post(app: &App, session: &Session, chat: Uuid, body: NewMessage) -> Result<Sent> {
     check_size(&body.payload, MAX_PAYLOAD)?;
     let mut tx = app.db.begin().await?;
-    let locked = lock(&mut tx, chat, &session).await?;
+    let locked = lock(&mut tx, chat, session).await?;
     if !locked.ready || locked.generation != body.generation {
         return Err(Error::conflict(
             "group_stale",
@@ -547,11 +552,9 @@ pub async fn send(
         .bind(session.user_id)
         .fetch_optional(&mut *tx)
         .await?
-        .map(|e| {
-            Json(Sent {
-                id: e.id,
-                sent_at: e.sent_at,
-            })
+        .map(|e| Sent {
+            id: e.id,
+            sent_at: e.sent_at,
         })
         .ok_or_else(|| Error::conflict("client_id_taken", "Tente enviar de novo."));
     };
@@ -564,10 +567,10 @@ pub async fn send(
         .send_all(&locked.others, &Event::Envelope { envelope });
     if !body.silent {
         for user in locked.others {
-            push::notify(&app, user, sent.id);
+            push::notify(app, user, sent.id);
         }
     }
-    Ok(Json(sent))
+    Ok(sent)
 }
 
 #[derive(Deserialize)]

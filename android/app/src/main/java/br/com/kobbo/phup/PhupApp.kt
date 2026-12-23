@@ -44,12 +44,16 @@ class PhupApp : Application() {
 
     val pushToken = MutableStateFlow<String?>(null)
 
+    private val http by lazy { HttpApi.client() }
+
     /** Rede em uso, por onde a conexão com o servidor passa. */
     private val network by lazy {
         val manager = getSystemService(ConnectivityManager::class.java)
         val current = MutableStateFlow(manager.activeNetwork?.networkHandle ?: 0)
         manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (current.value == network.networkHandle) return
+                http.connectionPool.evictAll() // as conexões guardadas são da rede antiga
                 current.value = network.networkHandle
             }
         })
@@ -63,7 +67,7 @@ class PhupApp : Application() {
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(this, HttpApi(url, HttpApi.client()), connected, pushToken, network, scope)
+            Accounts(this, HttpApi(url, http), connected, pushToken, network, scope)
         }
     }
 

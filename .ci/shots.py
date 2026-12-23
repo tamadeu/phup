@@ -180,7 +180,7 @@ print('CONECTOU em %.1fs'%(time.time()-t0),c.states); time.sleep(6); print('AUDI
 tap('Viva-voz'); print('viva-voz',grow(c),sound()); tap('Mudo'); time.sleep(1); print('mudo',grow(c)); tap('Mudo'); time.sleep(1); print('sem mudo',grow(c))
 adb('shell','svc','wifi','disable'); time.sleep(5); print('rede sem wifi',adb('shell','ping','-c','2','-W','2','10.0.2.2').decode()[-120:]); shot('5-sem-wifi'); adb('shell','svc','wifi','enable'); t0=time.time(); o2=wait(bia,'call_offer',35)
 if o2:
-    print('REFAZ em %.1fs'%(time.time()-t0),o2['call']['id']==o['call']['id'],re.findall(r'typ (\w+)',o2['call']['sdp'])); c=Rtc(bia); sig(bia,'call_answer',o['call']['id'],sdp=c.answer(o2['call']['sdp'])); time.sleep(8); print('VOLTOU',c.states,grow(c),sound()); shot('6-voltou')
+    print('REFAZ (depois de voltar o wifi) em %.1fs'%(time.time()-t0),o2['call']['id']==o['call']['id'],re.findall(r'typ (\w+)',o2['call']['sdp'])); c=Rtc(bia); sig(bia,'call_answer',o['call']['id'],sdp=c.answer(o2['call']['sdp'])); time.sleep(8); print('VOLTOU',c.states,grow(c),sound()); shot('6-voltou')
 adb('shell','input','keyevent','3'); time.sleep(2); print('fora da tela',grow(c),svc())
 sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); print('servico parou',svc()); start(); tap('Bia Nogueira')
 

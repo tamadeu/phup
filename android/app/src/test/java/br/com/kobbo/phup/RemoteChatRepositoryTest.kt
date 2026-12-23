@@ -878,7 +878,7 @@ class RemoteChatRepositoryTest {
         assertEquals(code, caio.repository.securityCode(id, "beto"))
         beto.repository.onTyping(id)
         runCurrent()
-        assertEquals("Beto está digitando…", ana.repository.typing.value[id])
+        assertEquals("Beto está digitando", ana.repository.typing.value[id])
     }
 
     @Test

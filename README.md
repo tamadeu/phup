@@ -11,6 +11,8 @@ App de conversas da Kobbo.
 - Cada aparelho cria as próprias chaves, e as secretas nunca saem dele. O servidor guarda só as públicas.
 - Cada conversa é um grupo MLS (RFC 9420) com exatamente dois aparelhos. As chaves são trocadas a cada 7 dias ou 500 mensagens.
 - O servidor é uma fila: guarda o envelope cifrado e o apaga quando ele chega. **O histórico existe só no aparelho**, em SQLite.
+- Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até a outra pessoa baixar, por no máximo 30 dias.
+- As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido.
 - O código de segurança, no topo da conversa, mostra se alguém trocou as chaves no caminho.
 
@@ -82,7 +84,7 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 
 1. App navegável com dados fictícios (pronto)
 2. Login e conversa de texto entre duas pessoas, em tempo real (pronto), com criptografia de ponta a ponta
-3. Notificações (pronto), fotos e áudios
+3. Notificações, fotos e áudios (pronto)
 4. Grupos e Momentos
 5. Chamadas
 

@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 use axum::{
     Router,
     extract::{DefaultBodyLimit, State},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use sqlx::PgPool;
 
@@ -53,6 +53,16 @@ pub fn router(app: App) -> Router {
                 .get(files::download)
                 .delete(files::delete)
                 .layer(DefaultBodyLimit::max(files::MAX_FILE)),
+        )
+        .route("/v1/groups/{id}", put(chats::create_group))
+        .route("/v1/groups/{id}/members", post(chats::add_members))
+        .route(
+            "/v1/groups/{id}/members/{user}",
+            delete(chats::remove_member),
+        )
+        .route(
+            "/v1/groups/{id}/members/{user}/admin",
+            put(chats::make_admin),
         )
         .route("/v1/ws", get(hub::connect))
         .layer(DefaultBodyLimit::max(320 * 1024))

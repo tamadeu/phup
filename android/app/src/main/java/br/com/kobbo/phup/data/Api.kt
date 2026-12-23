@@ -55,18 +55,37 @@ class EnvelopeDto(
 )
 
 @Serializable
+data class MemberDto(
+    val id: String,
+    val username: String? = null,
+    val name: String? = null,
+    val admin: Boolean = false,
+    val deliveredId: Long = 0,
+    /** O aparelho atual da pessoa não consegue abrir nada até aqui. */
+    val skippedId: Long = 0,
+    /** Último envelope da conversa quando ela entrou. */
+    val joinedId: Long = 0,
+)
+
+@Serializable
 data class ChatDto(
     val id: String,
-    val peer: UserDto,
+    val group: Boolean,
+    /** Todas as pessoas, inclusive a dona desta conta. */
+    val members: List<MemberDto>,
     val lastId: Long,
     val generation: Int,
     val ready: Boolean,
+    /** Até onde todas as outras pessoas já receberam e leram. */
     val peerDeliveredId: Long,
     val peerReadId: Long,
 )
 
 @Serializable
-class ClaimDto(val generation: Int, val keyPackage: Base64Bytes)
+class PackageDto(val userId: String, val keyPackage: Base64Bytes)
+
+@Serializable
+class ClaimDto(val generation: Int, val members: List<PackageDto>)
 
 @Serializable
 class SentDto(val id: Long, val sentAt: Long)
@@ -83,7 +102,12 @@ sealed interface EventDto {
 
     @Serializable
     @SerialName("typing")
-    data class Typing(val chatId: String) : EventDto
+    data class Typing(val chatId: String, val userId: String) : EventDto
+
+    /** Alguém entrou, saiu ou passou a administrar o grupo. */
+    @Serializable
+    @SerialName("members")
+    data class Members(val chatId: String) : EventDto
 }
 
 /** Resposta de erro do servidor, com texto pronto para mostrar. */
@@ -97,6 +121,12 @@ interface ChatApi {
     suspend fun chats(): List<ChatDto>
     suspend fun createChat(username: String): ChatDto
     suspend fun claim(chatId: String): ClaimDto
+
+    /** Repetir com o mesmo [id] não cria outro grupo. */
+    suspend fun createGroup(id: String, usernames: List<String>): ChatDto
+    suspend fun addMembers(chatId: String, usernames: List<String>): ChatDto
+    suspend fun removeMember(chatId: String, userId: String)
+    suspend fun makeAdmin(chatId: String, userId: String)
     suspend fun openGroup(chatId: String, group: Candidate)
     suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto>
     suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto
@@ -132,6 +162,9 @@ private class ProfileBody(val name: String, val username: String)
 
 @Serializable
 private class ChatBody(val username: String)
+
+@Serializable
+private class MembersBody(val usernames: List<String>)
 
 @Serializable
 private class MessageBody(val clientId: String, val generation: Int, val payload: Base64Bytes)
@@ -178,7 +211,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
         call("POST", "/auth/logout", "{}")
     }
 
-    override suspend fun chats(): List<ChatDto> = decode(call("GET", "/chats"))
+    override suspend fun chats(): List<ChatDto> = decode(call("GET", "/chats?groups=true"))
 
     override suspend fun createChat(username: String): ChatDto = decode(call("POST", "/chats", encode(ChatBody(username))))
 
@@ -193,6 +226,20 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     override suspend fun claim(chatId: String): ClaimDto = decode(call("POST", "/chats/$chatId/claim", "{}"))
+
+    override suspend fun createGroup(id: String, usernames: List<String>): ChatDto =
+        decode(call("PUT", "/groups/$id", encode(MembersBody(usernames))))
+
+    override suspend fun addMembers(chatId: String, usernames: List<String>): ChatDto =
+        decode(call("POST", "/groups/$chatId/members", encode(MembersBody(usernames))))
+
+    override suspend fun removeMember(chatId: String, userId: String) {
+        call("DELETE", "/groups/$chatId/members/$userId")
+    }
+
+    override suspend fun makeAdmin(chatId: String, userId: String) {
+        call("PUT", "/groups/$chatId/members/$userId/admin", "{}")
+    }
 
     override suspend fun openGroup(chatId: String, group: Candidate) {
         call("POST", "/chats/$chatId/group", encode(GroupBody(group.clientId, group.generation, group.welcome)))

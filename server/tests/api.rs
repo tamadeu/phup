@@ -274,7 +274,11 @@ async fn conversa_em_tempo_real_e_apaga_o_que_chegou(db: PgPool) {
 
     let typing = json!({ "type": "typing", "chat_id": chat }).to_string();
     ana_ws.0.send(Frame::text(typing)).await.unwrap();
-    assert_eq!(beto_ws.next().await.unwrap()["type"], "typing");
+    let typing = beto_ws.next().await.unwrap();
+    assert_eq!(
+        (&typing["type"], &typing["user_id"]),
+        (&json!("typing"), &json!(ana.id))
+    );
 
     assert_eq!(server.open(&ana, &chat, 1).await.0, 204);
     let sent = server.say(&ana, &chat, 1, "cifrado").await;
@@ -672,4 +676,268 @@ async fn arquivos_ficam_ate_serem_baixados(db: PgPool) {
     );
     assert_eq!(files::delete_expired(&db).await.unwrap(), 1);
     assert_eq!(request(put, &ana, &chat, Uuid::new_v4(), data).await.0, 204);
+}
+
+impl Server {
+    /// Grupo criado pela primeira pessoa, com as demais dentro.
+    async fn group(&self, admin: &Person, usernames: &[&str]) -> String {
+        let id = Uuid::new_v4().to_string();
+        let body = json!({ "usernames": usernames });
+        let (status, body) = self
+            .call(Method::PUT, &format!("/groups/{id}"), &admin.token, body)
+            .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["id"], id);
+        id
+    }
+
+    async fn queue(&self, person: &Person, chat: &str) -> Vec<String> {
+        let path = format!("/chats/{chat}/messages");
+        let queue = self.get(&path, &person.token).await;
+        let decode = |e: &Value| {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(e["payload"].as_str().unwrap())
+                .unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        queue.as_array().unwrap().iter().map(decode).collect()
+    }
+
+    async fn ack(&self, person: &Person, chat: &str, id: &Value, read: bool) {
+        let body = json!({ "message_id": id, "read": read });
+        let path = format!("/chats/{chat}/receipt");
+        assert_eq!(self.post(&path, &person.token, body).await.0, 204);
+    }
+
+    async fn relogin(&self, db: &PgPool, username: &str) -> String {
+        sqlx::query("DELETE FROM login_requests")
+            .execute(db)
+            .await
+            .unwrap();
+        let email = format!("{username}@exemplo.com");
+        let code = self.code_for(&email).await;
+        let body = json!({ "email": email, "code": code });
+        let (_, login) = self.post("/auth/verify", "", body).await;
+        login["token"].as_str().unwrap().to_owned()
+    }
+}
+
+#[sqlx::test]
+async fn grupo_entrega_a_todos_e_so_entao_apaga(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto, caio) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("caio").await,
+    );
+    let mut caio_ws = server.socket(&caio).await;
+    let mut ana_ws = server.socket(&ana).await;
+    let chat = server.group(&ana, &["beto", "@Caio", "ana"]).await;
+    assert_eq!(caio_ws.next().await.unwrap()["type"], "members");
+    for person in [&ana, &beto, &caio] {
+        // Quem usa uma versão antiga do app não recebe grupos na lista.
+        assert_eq!(server.get("/chats", &person.token).await, json!([]));
+        let listed = server.get("/chats?groups=true", &person.token).await;
+        assert_eq!(listed[0]["group"], true);
+        assert_eq!(listed[0]["members"].as_array().unwrap().len(), 3);
+        assert_eq!(listed[0]["members"][0]["admin"], true);
+        assert_eq!(listed[0].get("peer"), None);
+    }
+
+    let claim = format!("/chats/{chat}/claim");
+    server.publish(&beto, &["do beto"]).await;
+    // O Caio está sem chaves e fica de fora, sem travar o grupo.
+    let (_, claimed) = server.post(&claim, &ana.token, json!({})).await;
+    assert_eq!(
+        claimed["members"],
+        json!([{ "user_id": beto.id, "key_package": b64("do beto") }])
+    );
+    server.publish(&caio, &["do caio"]).await;
+    let (_, claimed) = server.post(&claim, &ana.token, json!({})).await;
+    assert_eq!(claimed["members"].as_array().unwrap().len(), 2);
+
+    server.open(&ana, &chat, 1).await;
+    let sent = server.say(&ana, &chat, 1, "oi, gente").await;
+    for kind in ["welcome", "message"] {
+        assert_eq!(caio_ws.next().await.unwrap()["envelope"]["kind"], kind);
+    }
+    for person in [&beto, &caio] {
+        assert_eq!(server.queue(person, &chat).await, ["convite", "oi, gente"]);
+    }
+
+    // A confirmação só chega a quem enviou quando todos confirmam.
+    server.ack(&beto, &chat, &sent["id"], true).await;
+    assert_eq!(stored(&db).await, 2);
+    server.ack(&caio, &chat, &sent["id"], false).await;
+    let event = ana_ws.next().await.unwrap();
+    assert_eq!(event["delivered_id"], sent["id"]);
+    assert_ne!(event["read_id"], sent["id"]);
+    assert_eq!(stored(&db).await, 0);
+    server.ack(&caio, &chat, &sent["id"], true).await;
+    assert_eq!(ana_ws.next().await.unwrap()["read_id"], sent["id"]);
+}
+
+#[sqlx::test]
+async fn so_quem_administra_mexe_no_grupo(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto, caio, eva) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("caio").await,
+        server.person("eva").await,
+    );
+    let chat = server.group(&ana, &["beto"]).await;
+    let members = format!("/groups/{chat}/members");
+    let add = async |by: &Person, who: &str| {
+        let body = json!({ "usernames": [who] });
+        server.post(&members, &by.token, body).await
+    };
+    let remove = async |by: &Person, who: &Person| {
+        let path = format!("{members}/{}", who.id);
+        server
+            .call(Method::DELETE, &path, &by.token, Value::Null)
+            .await
+            .0
+    };
+    assert_eq!(add(&beto, "caio").await.1["code"], "not_admin");
+    assert_eq!(remove(&beto, &ana).await, 403);
+    assert_eq!(add(&eva, "eva").await.0, 404);
+    assert_eq!(remove(&eva, &beto).await, 404);
+    assert_eq!(add(&ana, "ninguem").await.1["code"], "user_not_found");
+    let repeat = json!({ "usernames": ["eva"] });
+    let path = format!("/groups/{chat}");
+    let taken = server.call(Method::PUT, &path, &eva.token, repeat).await;
+    assert_eq!(taken.0, 404);
+
+    server.open(&ana, &chat, 1).await;
+    server.say(&ana, &chat, 1, "antes do caio").await;
+    let (_, changed) = add(&ana, "caio").await;
+    assert_eq!(
+        (&changed["generation"], &changed["ready"]),
+        (&json!(2), &json!(false))
+    );
+    // Quem chega não vê a fila anterior, e as chaves antigas deixam de valer.
+    assert_eq!(server.queue(&caio, &chat).await, [""; 0]);
+    let messages = format!("/chats/{chat}/messages");
+    let stale = server.post(&messages, &ana.token, message(1, "x")).await;
+    assert_eq!(stale.1["code"], "group_stale");
+    server.open(&beto, &chat, 3).await;
+    server.say(&beto, &chat, 3, "bem-vindo").await;
+    assert_eq!(server.queue(&caio, &chat).await, ["convite", "bem-vindo"]);
+
+    // Quem sai perde o acesso na hora, e o grupo que alguém montava com ele é recusado.
+    assert_eq!(remove(&ana, &caio).await, 204);
+    assert_eq!(remove(&ana, &caio).await, 404);
+    let late = server.open(&beto, &chat, 4).await;
+    assert_eq!(late.1["code"], "group_taken");
+    let denied = server.call(Method::GET, &messages, &caio.token, Value::Null);
+    assert_eq!(denied.await.0, 404);
+    let denied = server.post(&messages, &caio.token, message(4, "x")).await;
+    assert_eq!(denied.0, 404);
+    assert_eq!(
+        server.get("/chats?groups=true", &caio.token).await,
+        json!([])
+    );
+
+    // A única administradora sai: o Beto assume. Ele sai: o grupo acaba.
+    assert_eq!(remove(&ana, &ana).await, 204);
+    assert_eq!(add(&beto, "caio").await.0, 200);
+    let promote = format!("{members}/{}/admin", caio.id);
+    let promoted = server.call(Method::PUT, &promote, &beto.token, Value::Null);
+    assert_eq!(promoted.await.0, 204);
+    assert_eq!(remove(&caio, &beto).await, 204);
+    assert_eq!(remove(&caio, &caio).await, 204);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM chats")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn conversa_a_dois_nao_vira_grupo(db: PgPool) {
+    let server = Server::start(db).await;
+    let (ana, _, eva) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("eva").await,
+    );
+    let chat = server.chat(&ana, "beto").await;
+    let body = json!({ "usernames": ["eva"] });
+    let path = format!("/groups/{chat}/members");
+    assert_eq!(server.post(&path, &ana.token, body).await.0, 404);
+    let leave = format!("{path}/{}", ana.id);
+    let left = server.call(Method::DELETE, &leave, &ana.token, Value::Null);
+    assert_eq!(left.await.0, 404);
+    assert_eq!(
+        server.get("/chats?groups=true", &eva.token).await,
+        json!([])
+    );
+}
+
+#[sqlx::test]
+async fn aparelho_novo_no_grupo_recebe_o_reenvio(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto, caio) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("caio").await,
+    );
+    let chat = server.group(&ana, &["beto", "caio"]).await;
+    server.open(&ana, &chat, 1).await;
+    let path = format!("/chats/{chat}/messages");
+    let mut body = message(1, "original");
+    let (_, first) = server.post(&path, &ana.token, body.clone()).await;
+    server.ack(&beto, &chat, &first["id"], false).await;
+
+    let caio = Person {
+        token: server.relogin(&db, "caio").await,
+        ..caio
+    };
+    assert_eq!(server.queue(&caio, &chat).await, [""; 0]);
+    let listed = server.get("/chats?groups=true", &ana.token).await;
+    let members = listed[0]["members"].as_array().unwrap();
+    let member = members.iter().find(|m| m["id"] == caio.id).unwrap();
+    assert_eq!(member["skipped_id"], first["id"]);
+    assert_eq!(member["delivered_id"], 0);
+
+    // Mesma mensagem, cifrada para o grupo novo: vale como outra na fila.
+    server.open(&ana, &chat, 3).await;
+    body["generation"] = json!(3);
+    body["payload"] = json!(b64("reenvio"));
+    let (_, second) = server.post(&path, &ana.token, body.clone()).await;
+    assert!(second["id"].as_i64() > first["id"].as_i64());
+    assert_eq!(server.post(&path, &ana.token, body).await.1, second);
+    assert_eq!(server.queue(&caio, &chat).await, ["convite", "reenvio"]);
+}
+
+#[sqlx::test]
+async fn arquivo_do_grupo_espera_todos(db: PgPool) {
+    let server = Server::start(db).await;
+    let (ana, beto, caio) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("caio").await,
+    );
+    let chat = server.group(&ana, &["beto", "caio"]).await;
+    let url = |id: Uuid| format!("http://{}/v1/chats/{chat}/files/{id}", server.host);
+    let ask = async |method: Method, person: &Person, id: Uuid| {
+        let request = server.http.request(method, url(id));
+        let request = request.bearer_auth(&person.token).body(vec![1]);
+        request.send().await.unwrap().status().as_u16()
+    };
+    let (one, two) = (Uuid::new_v4(), Uuid::new_v4());
+    for id in [one, two] {
+        assert_eq!(ask(Method::PUT, &ana, id).await, 204);
+        assert_eq!(ask(Method::DELETE, &beto, id).await, 204);
+        assert_eq!(ask(Method::GET, &caio, id).await, 200);
+    }
+    assert_eq!(ask(Method::DELETE, &caio, one).await, 204);
+    assert_eq!(ask(Method::GET, &caio, one).await, 404);
+    // Quem falta sai do grupo: o arquivo não tem mais por que esperar.
+    let path = format!("/groups/{chat}/members/{}", caio.id);
+    server
+        .call(Method::DELETE, &path, &ana.token, Value::Null)
+        .await;
+    assert_eq!(ask(Method::GET, &beto, two).await, 404);
 }

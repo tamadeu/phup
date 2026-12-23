@@ -1,14 +1,17 @@
 //! Criptografia de ponta a ponta do Phup, sobre MLS (RFC 9420) com a OpenMLS.
 //!
-//! Cada conversa usa um grupo MLS com exatamente dois aparelhos. O grupo nunca muda de
-//! participantes: quando alguém troca de aparelho, ou depois de um tempo de uso, a conversa
-//! passa para um grupo novo. Por isso, propostas e commits recebidos são sempre recusados,
-//! e ninguém consegue incluir um terceiro aparelho em uma conversa existente.
+//! Cada conversa usa um grupo MLS com um aparelho de cada participante. O grupo nunca muda de
+//! participantes: quando alguém entra, sai ou troca de aparelho, ou depois de um tempo de uso,
+//! a conversa passa para um grupo novo. Por isso, propostas e commits recebidos são sempre
+//! recusados, e ninguém consegue incluir mais um aparelho em um grupo existente.
 //!
 //! O estado vive em memória. Quem chama deve gravar [`Device::take_changes`] na mesma
 //! transação que o resultado da operação, antes de falar com o servidor.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+};
 
 use openmls::prelude::{tls_codec::Serialize as _, *};
 use openmls_basic_credential::SignatureKeyPair;
@@ -55,18 +58,39 @@ pub struct Change {
     pub value: Option<Vec<u8>>,
 }
 
-/// O grupo de uma conversa e o aparelho que está do outro lado.
+/// Pacote de chaves que o servidor entregou em nome de `user_id`.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Invitee {
+    pub user_id: String,
+    pub key_package: Vec<u8>,
+}
+
+/// Outra pessoa do grupo.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Member {
+    pub user_id: String,
+    /// Chave pública de identidade do aparelho dela. Se mudar, o aparelho mudou.
+    pub key: String,
+}
+
+/// O grupo de uma conversa e quem mais está nele.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Group {
     pub id: String,
-    /// Chave pública de identidade do outro aparelho. Se mudar, o aparelho mudou.
-    pub peer_key: String,
+    pub members: Vec<Member>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Opened {
+    /// Quem escreveu, conferido pela assinatura.
+    pub sender: String,
+    pub plaintext: Vec<u8>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct NewGroup {
     pub group: Group,
-    /// Convite cifrado, que só o outro aparelho consegue abrir.
+    /// Convite cifrado, que só os aparelhos convidados conseguem abrir.
     pub welcome: Vec<u8>,
 }
 
@@ -157,14 +181,21 @@ impl Device {
         self.lock().key_package(true)
     }
 
-    /// Abre um grupo com o dono do pacote de chaves, que precisa ser `peer_user_id`.
-    pub fn create_group(&self, key_package: Vec<u8>, peer_user_id: String) -> Result<NewGroup> {
-        self.lock().create_group(&key_package, &peer_user_id)
+    /// Diz se o pacote é válido e é mesmo da pessoa indicada. Em um grupo, quem publicar chaves
+    /// estragadas fica de fora, em vez de impedir todo mundo de conversar.
+    pub fn accepts(&self, invitee: Invitee) -> bool {
+        self.lock().check_package(&invitee).is_ok()
     }
 
-    /// Entra no grupo de um convite, que precisa ter só este aparelho e um de `peer_user_id`.
-    pub fn join_group(&self, welcome: Vec<u8>, peer_user_id: String) -> Result<Group> {
-        self.lock().join_group(&welcome, &peer_user_id)
+    /// Abre um grupo com os convidados. Cada pacote precisa ser mesmo da pessoa indicada.
+    pub fn create_group(&self, invitees: Vec<Invitee>) -> Result<NewGroup> {
+        self.lock().create_group(&invitees)
+    }
+
+    /// Entra no grupo de um convite feito por `sender`. Em uma conversa a dois, com `pair`,
+    /// o grupo precisa ter só este aparelho e o de `sender`.
+    pub fn join_group(&self, welcome: Vec<u8>, sender: String, pair: bool) -> Result<Group> {
+        self.lock().join_group(&welcome, &sender, pair)
     }
 
     pub fn encrypt(&self, group_id: String, plaintext: Vec<u8>) -> Result<Vec<u8>> {
@@ -178,7 +209,7 @@ impl Device {
     }
 
     /// Cada mensagem abre uma vez só: a chave dela é destruída em seguida.
-    pub fn decrypt(&self, group_id: String, ciphertext: Vec<u8>) -> Result<Vec<u8>> {
+    pub fn decrypt(&self, group_id: String, ciphertext: Vec<u8>) -> Result<Opened> {
         self.lock().decrypt(&group_id, &ciphertext)
     }
 
@@ -260,16 +291,25 @@ impl Inner {
             .map_err(internal)
     }
 
-    fn create_group(&self, key_package: &[u8], peer: &str) -> Result<NewGroup> {
-        let key_package = KeyPackageIn::tls_deserialize_exact_bytes(key_package)
+    fn check_package(&self, invitee: &Invitee) -> Result<KeyPackage> {
+        let package = KeyPackageIn::tls_deserialize_exact_bytes(&invitee.key_package)
             .map_err(invalid)?
             .validate(self.provider.crypto(), ProtocolVersion::Mls10)
             .map_err(invalid)?;
-        if key_package.ciphersuite() != SUITE {
+        if package.ciphersuite() != SUITE {
             return Err(invalid("algoritmos não aceitos"));
         }
-        check_person(key_package.leaf_node().credential(), peer)?;
+        if person(package.leaf_node().credential())? != invitee.user_id {
+            return Err(CryptoError::WrongPerson);
+        }
+        Ok(package)
+    }
 
+    fn create_group(&self, invitees: &[Invitee]) -> Result<NewGroup> {
+        let packages = invitees
+            .iter()
+            .map(|invitee| self.check_package(invitee))
+            .collect::<Result<Vec<_>>>()?;
         let config = MlsGroupCreateConfig::builder()
             .ciphersuite(SUITE)
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
@@ -278,19 +318,27 @@ impl Inner {
             .build();
         let mut group = MlsGroup::new(&self.provider, &self.signer, &config, self.credential())
             .map_err(internal)?;
+        let created = self.invite(&mut group, &packages);
+        if created.is_err() {
+            group.delete(self.provider.storage()).map_err(internal)?;
+        }
+        created
+    }
+
+    fn invite(&self, group: &mut MlsGroup, packages: &[KeyPackage]) -> Result<NewGroup> {
         let (_, welcome, _) = group
-            .add_members(&self.provider, &self.signer, &[key_package])
+            .add_members(&self.provider, &self.signer, packages)
             .map_err(invalid)?;
         group
             .merge_pending_commit(&self.provider)
             .map_err(internal)?;
         Ok(NewGroup {
-            group: self.describe(&group, peer)?,
+            group: self.describe(group)?,
             welcome: welcome.tls_serialize_detached().map_err(internal)?,
         })
     }
 
-    fn join_group(&self, welcome: &[u8], peer: &str) -> Result<Group> {
+    fn join_group(&self, welcome: &[u8], sender: &str, pair: bool) -> Result<Group> {
         let message = MlsMessageIn::tls_deserialize_exact_bytes(welcome).map_err(invalid)?;
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
             return Err(invalid("não é um convite"));
@@ -300,36 +348,50 @@ impl Inner {
             .padding_size(PADDING)
             .use_ratchet_tree_extension(true)
             .build();
-        let mut group = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
-            .map_err(invalid)?
-            .into_group(&self.provider)
+        let staged = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
             .map_err(invalid)?;
-        let described = if group.ciphersuite() == SUITE {
-            self.describe(&group, peer)
-        } else {
-            Err(invalid("algoritmos não aceitos"))
-        };
-        if described.is_err() {
+        let author = person(staged.welcome_sender().map_err(invalid)?.credential());
+        let mut group = staged.into_group(&self.provider).map_err(invalid)?;
+        let checked = self.describe(&group).and_then(|described| {
+            if group.ciphersuite() != SUITE {
+                Err(invalid("algoritmos não aceitos"))
+            } else if author? != sender {
+                Err(CryptoError::WrongPerson)
+            } else if pair && described.members.len() != 1 {
+                Err(invalid("a conversa não tem exatamente dois aparelhos"))
+            } else {
+                Ok(described)
+            }
+        });
+        if checked.is_err() {
             group.delete(self.provider.storage()).map_err(internal)?;
         }
-        described
+        checked
     }
 
-    /// Confirma que o grupo tem só dois aparelhos: este e um da pessoa esperada.
-    fn describe(&self, group: &MlsGroup, peer: &str) -> Result<Group> {
-        let (own, others): (Vec<_>, Vec<_>) = group
-            .members()
-            .partition(|m| m.index == group.own_leaf_index());
-        let ([own], [other]) = (own.as_slice(), others.as_slice()) else {
-            return Err(invalid("o grupo não tem exatamente dois aparelhos"));
-        };
-        if own.signature_key != self.identity.public_key {
-            return Err(CryptoError::WrongPerson);
+    /// Lista as outras pessoas e confirma que cada uma, inclusive esta, tem um aparelho só.
+    fn describe(&self, group: &MlsGroup) -> Result<Group> {
+        let mut seen = HashSet::from([self.identity.user_id.clone()]);
+        let mut members = Vec::new();
+        for member in group.members() {
+            if member.index == group.own_leaf_index() {
+                if member.signature_key != self.identity.public_key {
+                    return Err(CryptoError::WrongPerson);
+                }
+                continue;
+            }
+            let user_id = person(&member.credential)?;
+            if !seen.insert(user_id.clone()) {
+                return Err(invalid("a mesma pessoa aparece duas vezes no grupo"));
+            }
+            members.push(Member {
+                user_id,
+                key: hex::encode(&member.signature_key),
+            });
         }
-        check_person(&other.credential, peer)?;
         Ok(Group {
             id: hex::encode(group.group_id().as_slice()),
-            peer_key: hex::encode(&other.signature_key),
+            members,
         })
     }
 
@@ -340,7 +402,7 @@ impl Inner {
             .ok_or(CryptoError::UnknownGroup)
     }
 
-    fn decrypt(&self, group_id: &str, ciphertext: &[u8]) -> Result<Vec<u8>> {
+    fn decrypt(&self, group_id: &str, ciphertext: &[u8]) -> Result<Opened> {
         let mut group = self.group(group_id)?;
         let message = MlsMessageIn::tls_deserialize_exact_bytes(ciphertext)
             .map_err(invalid)?
@@ -349,19 +411,24 @@ impl Inner {
         let processed = group
             .process_message(&self.provider, message)
             .map_err(invalid)?;
+        let sender = person(processed.credential())?;
         match processed.into_content() {
-            ProcessedMessageContent::ApplicationMessage(message) => Ok(message.into_bytes()),
+            ProcessedMessageContent::ApplicationMessage(message) => Ok(Opened {
+                sender,
+                plaintext: message.into_bytes(),
+            }),
             _ => Err(invalid("só mensagens são aceitas em um grupo pronto")),
         }
     }
 }
 
-fn check_person(credential: &Credential, expected: &str) -> Result<()> {
+/// A pessoa dona de uma credencial, que tem a forma `pessoa/aparelho`.
+fn person(credential: &Credential) -> Result<String> {
     let basic = BasicCredential::try_from(credential.clone()).map_err(invalid)?;
     let identity = std::str::from_utf8(basic.identity()).map_err(invalid)?;
     match identity.split_once('/') {
-        Some((user, _)) if user == expected => Ok(()),
-        _ => Err(CryptoError::WrongPerson),
+        Some((user, _)) => Ok(user.into()),
+        None => Err(CryptoError::WrongPerson),
     }
 }
 

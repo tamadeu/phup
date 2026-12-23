@@ -4,13 +4,13 @@ use axum::{
     http::{StatusCode, header},
     response::IntoResponse,
 };
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
     App,
     auth::Session,
-    chats::peer_of,
+    chats::others,
     error::{Error, Result},
 };
 
@@ -28,7 +28,7 @@ pub async fn upload(
     if data.is_empty() {
         return Err(Error::invalid("file_empty", "Arquivo vazio."));
     }
-    peer_of(&app, chat, session.user_id).await?;
+    let waiting_for = others(&app.db, chat, session.user_id).await?;
     let mut tx = app.db.begin().await?;
     // Um envio por vez por pessoa, para o limite valer com pedidos simultâneos.
     sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")
@@ -59,13 +59,15 @@ pub async fn upload(
         ));
     }
     sqlx::query(
-        "INSERT INTO files (id, chat_id, sender_id, size, data) VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO files (id, chat_id, sender_id, size, data, waiting)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(file)
     .bind(chat)
     .bind(session.user_id)
     .bind(data.len() as i32)
     .bind(&data[..])
+    .bind(waiting_for)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -81,7 +83,7 @@ pub async fn download(
     session: Session,
     Path((chat, file)): Path<(Uuid, Uuid)>,
 ) -> Result<impl IntoResponse> {
-    peer_of(&app, chat, session.user_id).await?;
+    others(&app.db, chat, session.user_id).await?;
     let data: Vec<u8> = sqlx::query_scalar("SELECT data FROM files WHERE id = $1 AND chat_id = $2")
         .bind(file)
         .bind(chat)
@@ -91,19 +93,43 @@ pub async fn download(
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data))
 }
 
-/// Quem recebeu avisa que já guardou, e o servidor apaga a cópia.
+/// Quem recebeu avisa que já guardou. O servidor apaga a cópia quando não falta ninguém.
 pub async fn delete(
     State(app): State<App>,
     session: Session,
     Path((chat, file)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
-    peer_of(&app, chat, session.user_id).await?;
-    sqlx::query("DELETE FROM files WHERE id = $1 AND chat_id = $2")
-        .bind(file)
-        .bind(chat)
-        .execute(&app.db)
-        .await?;
+    others(&app.db, chat, session.user_id).await?;
+    let mut tx = app.db.begin().await?;
+    forget(&mut tx, chat, session.user_id, Some(file)).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Quem saiu do grupo não vai mais baixar nada.
+pub async fn forget_member(db: &mut PgConnection, chat: Uuid, user: Uuid) -> Result<()> {
+    forget(db, chat, user, None).await
+}
+
+async fn forget(db: &mut PgConnection, chat: Uuid, user: Uuid, only: Option<Uuid>) -> Result<()> {
+    let done = sqlx::query_scalar::<_, Option<Uuid>>(
+        "UPDATE files SET waiting = array_remove(waiting, $2)
+         WHERE chat_id = $1 AND $2 = ANY(waiting) AND ($3::uuid IS NULL OR id = $3)
+         RETURNING CASE WHEN waiting = '{}' THEN id END",
+    )
+    .bind(chat)
+    .bind(user)
+    .bind(only)
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .flatten()
+    .collect::<Vec<Uuid>>();
+    sqlx::query("DELETE FROM files WHERE id = ANY($1)")
+        .bind(done)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Arquivos que ninguém baixou em 30 dias.

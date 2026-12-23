@@ -3,7 +3,15 @@ package br.com.kobbo.phup.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-enum class Kind { Text, Notice, Unreadable, Photo, Audio }
+enum class Kind {
+    Text, Notice, Unreadable, Photo, Audio,
+
+    // Viajam cifradas como as outras. O texto é o nome do grupo.
+    GroupCreated, GroupRenamed,
+
+    /** Só conta o nome do grupo a quem acabou de entrar; não aparece na tela. */
+    GroupTitle,
+}
 
 class StoredMessage(
     /** O mesmo id nos dois aparelhos; é ele que evita mensagem repetida. */
@@ -19,8 +27,14 @@ class StoredMessage(
     val payload: ByteArray? = null,
     val generation: Int = 0,
     val file: StoredFile? = null,
+    /** Id de quem escreveu, só em grupos e só nas mensagens dos outros. */
+    val author: String? = null,
 ) {
-    val fromPerson get() = kind == Kind.Text || file != null
+    val fromPerson get() = kind == Kind.Text || file != null || isGroupEvent
+    val isGroupEvent get() = kind == Kind.GroupCreated || kind == Kind.GroupRenamed || kind == Kind.GroupTitle
+
+    /** Merece contador de não lidas e notificação. */
+    val isNews get() = !mine && kind != Kind.Notice && !isGroupEvent
     val pending get() = mine && fromPerson && serverId == null && !failed
     val missingFile get() = !mine && file != null && !file.ready && !file.gone
 
@@ -30,7 +44,7 @@ class StoredMessage(
         payload: ByteArray? = this.payload,
         generation: Int = this.generation,
         file: StoredFile? = this.file,
-    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file)
+    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author)
 }
 
 @Serializable
@@ -53,14 +67,28 @@ data class Candidate(
     val generation: Int,
     val clientId: String,
     val groupId: String,
-    val peerKey: String,
+    /** Chave de identidade do aparelho de cada pessoa. */
+    val keys: Map<String, String> = emptyMap(),
     val welcome: Base64Bytes,
 )
+
+/** Outra pessoa de um grupo. Quem saiu continua na lista, para as mensagens dela terem nome. */
+@Serializable
+data class StoredMember(
+    val id: String,
+    val username: String? = null,
+    val name: String? = null,
+    val admin: Boolean = false,
+    val active: Boolean = true,
+) {
+    val label get() = name ?: username ?: "Alguém"
+}
 
 @Serializable
 data class StoredChat(
     val id: String,
-    val peer: UserDto,
+    /** A outra pessoa de uma conversa a dois. */
+    val peer: UserDto? = null,
     val openedAt: Long,
     @Transient val messages: List<StoredMessage> = emptyList(),
     /** Tudo o que a outra pessoa mandou até aqui já está guardado. */
@@ -74,19 +102,37 @@ data class StoredChat(
     /** Os dois últimos grupos, por geração: mensagens do anterior ainda podem estar na fila. */
     val groups: Map<Int, String> = emptyMap(),
     val candidate: Candidate? = null,
+    /** Usado até a versão 0.7, quando toda conversa era a dois. */
     val peerKey: String? = null,
+    val peerKeys: Map<String, String> = emptyMap(),
     val groupSince: Long = 0,
     val sentInGroup: Int = 0,
     val needsGroup: Boolean = true,
     /** Algo não abriu: é preciso um grupo novo mesmo sem nada para enviar. */
     val broken: Boolean = false,
+    /** Nunca muda: o servidor não consegue transformar uma conversa a dois em grupo. */
+    val group: Boolean = false,
+    val members: List<StoredMember> = emptyList(),
+    /** Esta conta administra o grupo. */
+    val admin: Boolean = false,
+    /** Esta conta não faz mais parte do grupo. */
+    val left: Boolean = false,
+    val title: String = "",
+    val titleAt: Long = 0,
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF
 
     val generation get() = groups.keys.maxOrNull() ?: 0
-    val unread get() = messages.count { !it.mine && it.kind != Kind.Notice && (it.serverId ?: 0) > readId }
-    val lastActivity get() = messages.lastOrNull()?.sentAt ?: openedAt
+    val unread get() = messages.count { it.isNews && (it.serverId ?: 0) > readId }
+    val lastActivity get() = messages.lastOrNull { it.kind != Kind.GroupTitle }?.sentAt ?: openedAt
+
+    /** Ids das outras pessoas que participam agora. */
+    val people get() = if (group) members.filter { it.active }.map { it.id } else listOfNotNull(peer?.id)
+
+    fun keyOf(userId: String) = peerKeys[userId] ?: peerKey.takeIf { userId == peer?.id }
+
+    fun nameOf(userId: String) = members.find { it.id == userId }?.label ?: peer?.name ?: "Alguém"
 
     fun change(key: String, mine: Boolean = true, transform: (StoredMessage) -> StoredMessage) =
         copy(messages = messages.map { if (it.mine == mine && it.key == key) transform(it) else it })
@@ -98,6 +144,14 @@ data class StoredChat(
             if (lost) it.with(serverId = null, payload = null) else it
         },
     )
+
+    /** O mesmo em um grupo, mas só para o que se perdeu, e nunca para quem entrou depois. */
+    fun requeueLost(remote: List<MemberDto>): StoredChat {
+        val newest = remote.maxOfOrNull { it.joinedId } ?: return this
+        fun lost(id: Long) = id > newest && remote.any { id > it.deliveredId && id <= it.skippedId }
+        if (messages.none { it.mine && lost(it.serverId ?: 0) }) return this
+        return copy(messages = messages.map { if (it.mine && lost(it.serverId ?: 0)) it.with(serverId = null, payload = null) else it })
+    }
 
     companion object {
         /** Os ids do servidor são UUIDs, então este não se confunde com nenhum. */

@@ -31,6 +31,11 @@ pub enum Event {
     },
     Typing {
         chat_id: Uuid,
+        user_id: Uuid,
+    },
+    /// As pessoas da conversa mudaram: o app deve buscá-la de novo.
+    Members {
+        chat_id: Uuid,
     },
 }
 
@@ -52,6 +57,12 @@ impl Hub {
             let text = Utf8Bytes::from(serde_json::to_string(event).expect("evento serializável"));
             // Quem não dá conta de receber é desconectado e se atualiza ao voltar.
             connections.retain(|c| c.sender.try_send(text.clone()).is_ok());
+        }
+    }
+
+    pub fn send_all(&self, users: &[Uuid], event: &Event) {
+        for user in users {
+            self.send(*user, event);
         }
     }
 
@@ -140,7 +151,9 @@ async fn handle(app: &App, session: &Session, text: &str) {
     let Ok(Command::Typing { chat_id }) = serde_json::from_str(text) else {
         return;
     };
-    if let Ok(peer) = chats::peer_of(app, chat_id, session.user_id).await {
-        app.hub.send(peer, &Event::Typing { chat_id });
+    let user_id = session.user_id;
+    if let Ok(others) = chats::others(&app.db, chat_id, user_id).await {
+        app.hub
+            .send_all(&others, &Event::Typing { chat_id, user_id });
     }
 }

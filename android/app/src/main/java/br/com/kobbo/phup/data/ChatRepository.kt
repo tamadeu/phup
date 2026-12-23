@@ -20,8 +20,12 @@ interface ChatRepository {
     /** Os meus primeiro, quando houver; depois, quem publicou por último. */
     val moments: StateFlow<List<MomentGroup>>
 
-    fun send(chatId: String, text: String)
-    fun sendFile(chatId: String, draft: FileDraft, caption: String)
+    /** [replyTo] é o id da mensagem citada. */
+    fun send(chatId: String, text: String, replyTo: String? = null)
+    fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String? = null)
+
+    /** Uma reação por pessoa em cada mensagem. `null` tira a minha. */
+    fun react(chatId: String, messageId: String, emoji: String?)
     fun markRead(chatId: String)
     fun onTyping(chatId: String)
 
@@ -88,4 +92,18 @@ interface ChatRepository {
     /** Apaga também do servidor e dos aparelhos de quem recebeu. */
     fun deleteMoment(id: String)
     fun markMomentSeen(id: String)
+
+    /** Vai para a conversa com quem publicou. */
+    fun replyToMoment(id: String, text: String)
+
+    // Agendar
+
+    /** Mensagens esperando a hora, por conversa, da mais próxima para a mais distante. */
+    val scheduled: StateFlow<Map<String, List<ScheduledMessage>>>
+    fun schedule(chatId: String, text: String, sendAt: Long, replyTo: String? = null)
+    fun cancelScheduled(id: String)
+    fun sendScheduledNow(id: String)
+
+    /** Envia o que já venceu, mesmo com o app fechado. `false` se algo ainda não saiu. */
+    suspend fun deliverScheduled(): Boolean
 }

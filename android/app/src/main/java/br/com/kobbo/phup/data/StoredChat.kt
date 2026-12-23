@@ -18,6 +18,9 @@ enum class Kind {
     // O texto destas três é o id do momento.
     Moment, MomentSeen, MomentErased,
 
+    /** O emoji está no texto e a mensagem, em `reply`. Sem emoji, a reação foi tirada. */
+    Reaction,
+
     /** Pede para apagar a mensagem cujo id está no texto. */
     EraseRequest,
 
@@ -33,7 +36,8 @@ enum class Kind {
     val isMoment get() = this in Moment..MomentErased
 
     /** Não aparece na conversa. */
-    val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest || this == Hidden || isMoment
+    val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest ||
+        this == Hidden || this == Reaction || isMoment
 }
 
 class StoredMessage(
@@ -52,12 +56,16 @@ class StoredMessage(
     val file: StoredFile? = null,
     /** Id de quem escreveu, só em grupos e só nas mensagens dos outros. */
     val author: String? = null,
+    val reply: StoredReply? = null,
+    /** Emoji de cada pessoa, pelo id dela. */
+    val reactions: Map<String, String> = emptyMap(),
 ) {
     val fromPerson get() = kind == Kind.Text || file != null || kind.isEvent
 
     /** Merece contador de não lidas e notificação. */
     val isNews get() = !mine && (kind == Kind.Text || kind == Kind.Unreadable || file != null)
     val pending get() = mine && fromPerson && serverId == null && !failed
+
     /** O mesmo lugar na conversa, sem o conteúdo. */
     fun erased(kind: Kind) = StoredMessage(key, kind, mine, "", sentAt, serverId, generation = generation, author = author)
 
@@ -69,8 +77,27 @@ class StoredMessage(
         payload: ByteArray? = this.payload,
         generation: Int = this.generation,
         file: StoredFile? = this.file,
-    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author)
+        reactions: Map<String, String> = this.reactions,
+    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions)
 }
+
+/** O que foi citado. O texto vai junto porque quem recebe pode não ter mais a mensagem. */
+@Serializable
+data class StoredReply(
+    val id: String,
+    /** Id de quem escreveu o que foi citado. */
+    val author: String = "",
+    val text: String = "",
+    /** A citação é de um Momento. */
+    val moment: Boolean = false,
+)
+
+/** O que o banco guarda junto em uma coluna só. */
+@Serializable
+class MessageExtras(val reply: StoredReply? = null, val reactions: Map<String, String> = emptyMap())
+
+@Serializable
+data class StoredScheduled(val id: String, val chatId: String, val text: String, val sendAt: Long, val reply: StoredReply? = null)
 
 @Serializable
 data class StoredFile(

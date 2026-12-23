@@ -56,6 +56,7 @@ private class Body(
     val target: String? = null,
     /** Fica fora de [file], que as versões até a 0.10 tentariam mostrar na conversa. */
     val moment: BodyFile? = null,
+    val reply: StoredReply? = null,
 )
 
 @Serializable
@@ -100,12 +101,14 @@ class RemoteChatRepository(
     private val photos: MutableStateFlow<Map<String, StoredPhoto>>
     private var storedBackup: StoredBackup
     private val storedMoments: MutableStateFlow<StoredMoments>
+    private val storedScheduled: MutableStateFlow<List<StoredScheduled>>
 
     init {
         val saved = store.load()
         photos = MutableStateFlow(saved.photos)
         storedBackup = saved.backup
         storedMoments = MutableStateFlow(saved.moments)
+        storedScheduled = MutableStateFlow(saved.scheduled)
         if (saved.deviceId == deviceId) {
             device = Device.load(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -140,6 +143,10 @@ class RemoteChatRepository(
     override val momentAudience: StateFlow<List<AudienceMember>> = combine(stored, photos, storedMoments) { _, _, _ -> toAudience() }
         .stateIn(scope, SharingStarted.Eagerly, toAudience())
 
+    override val scheduled: StateFlow<Map<String, List<ScheduledMessage>>> = storedScheduled
+        .map(::toScheduled)
+        .stateIn(scope, SharingStarted.Eagerly, toScheduled(storedScheduled.value))
+
     private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
     private val typingTimeouts = HashMap<String, Job>()
@@ -149,6 +156,7 @@ class RemoteChatRepository(
     override val backup = _backup.asStateFlow()
     private val backingUp = Mutex()
     private val syncing = Mutex()
+    private val flushing = Mutex()
 
     /** Repetir a criação depois de uma falha de rede não pode criar dois grupos. */
     private var newGroupId = UUID.randomUUID().toString()
@@ -164,6 +172,7 @@ class RemoteChatRepository(
         scope.launch { work(downloads, ::downloadAll) }
         scope.launch { work(posts, ::publishMoments) }
         scope.launch { foreground.collectLatest { if (it) expireMoments() } }
+        scope.launch { foreground.collectLatest { if (it) watchSchedule() } }
     }
 
     /** Repete [task] a cada [signal]. Se ela devolve `false`, tenta de novo com espera crescente. */
@@ -182,19 +191,44 @@ class RemoteChatRepository(
         }
     }
 
-    override fun send(chatId: String, text: String) {
+    override fun send(chatId: String, text: String, replyTo: String?) {
         val body = text.trim()
         if (body.isEmpty()) return
-        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock()))
+        val reply = replyTo?.let { quote(chatId, it) }
+        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply))
     }
+
+    private fun quote(chatId: String, messageId: String): StoredReply? {
+        val chat = find(chatId) ?: return null
+        val message = chat.messages.find { it.key == messageId } ?: return null
+        val author = if (message.mine) user.id else message.author ?: chat.peer?.id.orEmpty()
+        return StoredReply(messageId, author, toContent(chat, message).summary().take(MAX_QUOTE))
+    }
+
+    override fun react(chatId: String, messageId: String, emoji: String?) {
+        scope.launch {
+            val chat = find(chatId)?.takeIf { !it.left } ?: return@launch
+            val message = chat.messages.find { it.key == messageId && it.canReact } ?: return@launch
+            if (message.reactions[user.id] == emoji) return@launch
+            commit(chatId) { c -> c.change(messageId, message.mine) { it.reacted(user.id, emoji) } }
+            if (chat.isSelf) return@launch
+            tell(listOf(chatId), Kind.Reaction, emoji.orEmpty(), StoredReply(messageId))
+        }
+    }
+
+    private val StoredMessage.canReact get() = kind == Kind.Text || file != null
+
+    private fun StoredMessage.reacted(userId: String, emoji: String?) =
+        with(reactions = if (emoji.isNullOrEmpty()) reactions - userId else reactions + (userId to emoji))
 
     private fun enqueue(chatId: String, message: StoredMessage) = scope.launch {
         commit(chatId) { it.copy(messages = it.messages + if (it.isSelf) message.with(serverId = 0) else message, hidden = false) }
         outbox.trySend(Unit)
     }
 
-    override fun sendFile(chatId: String, draft: FileDraft, caption: String) {
+    override fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String?) {
         val message = StoredMessage(
+            reply = replyTo?.let { quote(chatId, it) },
             key = UUID.randomUUID().toString(),
             kind = if (draft.type == FileType.Photo) Kind.Photo else Kind.Audio,
             mine = true,
@@ -630,13 +664,14 @@ class RemoteChatRepository(
             kind = when {
                 body == null -> Kind.Unreadable
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
-                    ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it.isMoment } ?: Kind.Hidden
+                    ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment } ?: Kind.Hidden
                 file == null -> Kind.Text
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
             },
             mine = false,
-            text = body?.target ?: body?.text.orEmpty(),
+            text = if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
@@ -662,7 +697,11 @@ class RemoteChatRepository(
             Kind.MomentErased -> keepMoments { all -> all.copy(all = all.all.filterNot { it.id == message.text && it.author == envelope.senderId }) }
             else -> Unit
         }
-        val messages = if (message.kind == Kind.EraseRequest) eraseFor(chat, message) else chat.messages
+        val messages = when (message.kind) {
+            Kind.EraseRequest -> eraseFor(chat, message)
+            Kind.Reaction -> reactFor(chat, body?.target, envelope.senderId, message.text)
+            else -> chat.messages
+        }
         val renamed = group && !body?.title.isNullOrBlank() && titleAt > chat.titleAt
         return chat.copy(
             title = if (renamed) body!!.title!!.take(MAX_TITLE) else chat.title,
@@ -673,6 +712,14 @@ class RemoteChatRepository(
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
         )
+    }
+
+    private fun StoredReply.cut() = copy(id = id.take(64), author = author.take(64), text = text.take(MAX_QUOTE))
+
+    private fun reactFor(chat: StoredChat, target: String?, userId: String, emoji: String): List<StoredMessage> {
+        // Só emoji: um texto aqui apareceria onde não deve.
+        if (emoji.length > MAX_EMOJI || emoji.any { it.isLetterOrDigit() || it.isWhitespace() || it.isISOControl() }) return chat.messages
+        return chat.messages.map { if (it.key == target && it.canReact) it.reacted(userId, emoji) else it }
     }
 
     /** Cada pessoa só apaga o que ela mesma escreveu. */
@@ -798,7 +845,9 @@ class RemoteChatRepository(
     // Enviar
 
     /** Envia a fila em ordem. Devolve `false` se precisa tentar de novo. */
-    private suspend fun flush(): Boolean {
+    private suspend fun flush(): Boolean = flushing.withLock { flushChats() }
+
+    private suspend fun flushChats(): Boolean {
         var done = true
         for (id in stored.value.map { it.id }) {
             try {
@@ -911,7 +960,8 @@ class RemoteChatRepository(
             titleAt = chat.titleAt,
             photo = portrait?.let(::photoPath)?.let(::File)?.takeIf { it.exists() }?.readBytes(),
             photoAt = portrait?.let { photos.value[it]?.at } ?: 0,
-            target = text.takeIf { kind == Kind.EraseRequest || kind.isMoment },
+            target = if (kind == Kind.Reaction) reply?.id else text.takeIf { kind == Kind.EraseRequest || kind.isMoment },
+            reply = reply.takeIf { kind != Kind.Reaction },
             // Se ele já venceu ou foi apagado, a mensagem segue vazia, e quem recebe a ignora.
             moment = moment?.let { BodyFile("photo", it.id, it.key, it.width, it.height) },
         )
@@ -995,12 +1045,13 @@ class RemoteChatRepository(
         return true
     }
 
-    private fun tell(chatIds: List<String>, kind: Kind, momentId: String) {
+    /** Manda algo que não aparece como mensagem. */
+    private fun tell(chatIds: List<String>, kind: Kind, text: String, reply: StoredReply? = null) {
         val to = chatIds.toSet()
         commitAll { all ->
             all.map { chat ->
                 if (chat.id !in to) return@map chat
-                chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, momentId, clock()))
+                chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, text, clock(), reply = reply))
             }
         }
         outbox.trySend(Unit)
@@ -1022,6 +1073,73 @@ class RemoteChatRepository(
             changeMoment(id) { it.copy(seen = true) }
             tell(stored.value.filter { !it.group && it.peer?.id == moment.author }.map { it.id }, Kind.MomentSeen, id)
         }
+    }
+
+    override fun replyToMoment(id: String, text: String) {
+        val body = text.trim()
+        val moment = storedMoments.value.all.find { it.id == id } ?: return
+        val chat = stored.value.find { !it.group && it.peer?.id == moment.author } ?: return
+        if (body.isEmpty()) return
+        val reply = StoredReply(id, moment.author, moment.caption.take(MAX_QUOTE), moment = true)
+        enqueue(chat.id, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply))
+    }
+
+    // Agendar
+
+    private fun toScheduled(all: List<StoredScheduled>) = all.sortedBy { it.sendAt }
+        .groupBy({ it.chatId }, { ScheduledMessage(it.id, it.text, it.sendAt) })
+
+    private fun keepScheduled(change: (List<StoredScheduled>) -> List<StoredScheduled>) = synchronized(this) {
+        val after = change(storedScheduled.value)
+        store.saveScheduled(after)
+        storedScheduled.value = after
+    }
+
+    override fun schedule(chatId: String, text: String, sendAt: Long, replyTo: String?) {
+        val body = text.trim()
+        if (body.isEmpty()) return
+        val reply = replyTo?.let { quote(chatId, it) }
+        keepScheduled { it + StoredScheduled(UUID.randomUUID().toString(), chatId, body, sendAt, reply) }
+    }
+
+    override fun cancelScheduled(id: String) = keepScheduled { all -> all.filterNot { it.id == id } }
+
+    override fun sendScheduledNow(id: String) {
+        keepScheduled { all -> all.map { if (it.id == id) it.copy(sendAt = clock()) else it } }
+        scope.launch { sendDue() }
+    }
+
+    /** Põe na fila o que já venceu. O id é o mesmo, então um corte no meio não duplica a mensagem. */
+    private fun sendDue() {
+        val now = clock()
+        for (due in storedScheduled.value.filter { it.sendAt <= now }.sortedBy { it.sendAt }) {
+            commit(due.chatId) { chat ->
+                if (chat.messages.any { it.key == due.id }) return@commit chat
+                val message = StoredMessage(
+                    due.id, Kind.Text, mine = true, due.text, now,
+                    serverId = if (chat.isSelf) 0 else null,
+                    failed = chat.left, // saiu do grupo antes da hora
+                    reply = due.reply,
+                )
+                chat.copy(messages = chat.messages + message, hidden = false)
+            }
+            cancelScheduled(due.id)
+            outbox.trySend(Unit)
+        }
+    }
+
+    private suspend fun watchSchedule() {
+        while (true) {
+            sendDue()
+            val next = storedScheduled.value.minOfOrNull { it.sendAt } ?: Long.MAX_VALUE
+            delay((next - clock()).coerceIn(500, 15_000))
+        }
+    }
+
+    override suspend fun deliverScheduled(): Boolean = inScope {
+        sendDue()
+        flush()
+        stored.value.none { chat -> chat.messages.any { it.pending && !it.kind.isSilent } }
     }
 
     private fun receiveMoment(author: String, message: StoredMessage, file: BodyFile?, caption: String) {
@@ -1312,25 +1430,43 @@ class RemoteChatRepository(
         )
     }
 
+    private fun toContent(chat: StoredChat, message: StoredMessage): Content {
+        val who = if (message.mine) "Você" else message.author?.let(chat::nameOf)
+        return when (message.kind) {
+            Kind.Text -> Content.Text(message.text)
+            Kind.Notice -> Content.Notice(message.text)
+            Kind.GroupCreated -> Content.Notice("$who criou o grupo “${message.text.take(MAX_TITLE)}”.")
+            Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
+            Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
+            Kind.Erased -> Content.Erased
+            Kind.Photo -> message.file!!.let {
+                val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
+                Content.Photo(message.text, aspect, message.toMediaFile())
+            }
+            Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
+            else -> Content.Unreadable
+        }
+    }
+
+    /** Mostra o que está aqui, se estiver: o texto que veio na citação é só a palavra de quem respondeu. */
+    private fun toReply(chat: StoredChat, reply: StoredReply): Reply {
+        val quoted = chat.messages.find { it.key == reply.id && !it.kind.isSilent }
+        val author = if (quoted == null) reply.author else if (quoted.mine) user.id else quoted.author ?: chat.peer?.id
+        val name = if (author == user.id) "Você" else chat.nameOf(author.orEmpty())
+        val text = when {
+            reply.moment -> if (reply.text.isEmpty()) "Momento" else "Momento: ${reply.text}"
+            quoted != null -> toContent(chat, quoted).summary()
+            else -> reply.text
+        }
+        return Reply(name, text, quoted?.key)
+    }
+
     private fun toMessage(chat: StoredChat, message: StoredMessage): Message {
         val event = message.kind.isEvent
         val who = if (message.mine) "Você" else message.author?.let(chat::nameOf)
         return Message(
             id = message.key,
-            content = when (message.kind) {
-                Kind.Text -> Content.Text(message.text)
-                Kind.Notice -> Content.Notice(message.text)
-                Kind.GroupCreated -> Content.Notice("$who criou o grupo “${message.text.take(MAX_TITLE)}”.")
-                Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
-                Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
-                Kind.Erased -> Content.Erased
-                Kind.Photo -> message.file!!.let {
-                    val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
-                    Content.Photo(message.text, aspect, message.toMediaFile())
-                }
-                Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
-                else -> Content.Unreadable
-            },
+            content = toContent(chat, message),
             time = time(message.sentAt),
             mine = message.mine && !event,
             author = who.takeIf { !message.mine && !event },
@@ -1343,6 +1479,10 @@ class RemoteChatRepository(
             },
             day = day(message.sentAt),
             sentAt = message.sentAt,
+            replyTo = message.reply?.let { toReply(chat, it) },
+            reactions = message.reactions.map { (id, emoji) ->
+                Reaction(emoji, if (id == user.id) "Você" else chat.nameOf(id), mine = id == user.id)
+            },
         )
     }
 
@@ -1377,6 +1517,7 @@ class RemoteChatRepository(
             Kind.GroupTitle to "title",
             Kind.Profile to "profile",
             Kind.EraseRequest to "erase",
+            Kind.Reaction to "reaction",
             Kind.Moment to "moment",
             Kind.MomentSeen to "moment_seen",
             Kind.MomentErased to "moment_erased",
@@ -1395,6 +1536,8 @@ class RemoteChatRepository(
 
         const val MY_MOMENTS = "meus"
         const val MAX_MOMENTS = 30
+        const val MAX_QUOTE = 140
+        const val MAX_EMOJI = 24
         const val BACKUP_CHECK = 15 * 60 * 1_000L
 
         const val KEYS_BATCH = 30

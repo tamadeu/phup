@@ -95,7 +95,6 @@ login(); tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começ
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
 tap('Mensagem'); typ('historico importante'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); bia.say('Anotado!',False); time.sleep(2); back(2)
 
-caio2=caio
 def moment(p,im,cap,mins=0):
     import io; b=io.BytesIO(); im.save(b,'JPEG'); k=os.urandom(32); i=str(uuid.uuid4()); n=os.urandom(12)
     u.urlopen(u.Request(API+f"/moments/{i}",method='PUT',data=n+AESGCM(k).encrypt(n,b.getvalue(),i.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
@@ -103,16 +102,27 @@ def moment(p,im,cap,mins=0):
     call('POST',f"/chats/{c['id']}/messages",p.t,{'client_id':m,'generation':g,'silent':True,'payload':b64(p.d.encrypt(p.g[(c['id'],g)],json.dumps({'id':m,'text':cap,'sent_at':at,'event':'moment','target':i,'moment':{'type':'photo','id':i,'key':b64(k),'width':im.width,'height':im.height}}).encode()))}); return i
 def praia(c,d):
     im=Image.new('RGB',(900,1400),c); q=ImageDraw.Draw(im); q.rectangle([0,900,900,1400],fill=d); q.ellipse([480,300,760,580],fill=(255,243,214)); return im
-start(); tap('Nova conversa'); tap('Usuário da pessoa'); typ('caio'); tap('Abrir conversa',True); time.sleep(3); tap('Mensagem'); typ('oi caio'); tap('Enviar'); time.sleep(3); back(2); caio.read(False)
-im=praia((255,182,39),(47,111,126)); im.save('/tmp/m.jpg'); adb('push','/tmp/m.jpg','/sdcard/Pictures/m.jpg'); adb('shell','content','call','--uri','content://media','--method','scan_volume','--arg','external_primary')
-tap('Momentos'); shot('1-vazio'); tap('Novo momento'); tap('Galeria'); pick(); shot('2-previa'); print('VAI PARA 2',has('Vai para 2 pessoas')); tap('Escolher'); shot('3-quem-ve'); back(); tap('Legenda'); typ('Fim de tarde'); back(); tap('Publicar momento'); time.sleep(4); shot('4-publicado')
-for p in (bia,caio):
-    r=p.read(False); print('RECEBEU',[x[0] for x in r])
-mid=db('select id from moments'); print('NO SERVIDOR',mid)
-cs=[c for c in call('GET','/chats?groups=true',bia.t) if not c['group']][0]; bia.say('',False,event='moment_seen',target=mid); time.sleep(2)
-moment(bia,praia((245,138,107),(122,35,80)),'Olha esse mar',12); moment(bia,praia((143,201,217),(47,111,126)),'',5); moment(caio,praia((217,203,239),(122,35,80)),'Serra',40); time.sleep(4); shot('5-novidades'); print('PONTO',has('Há novidades'))
-tap('Bia'); time.sleep(.3); adb('shell','input','swipe','600','1200','600','1200','2500') if False else None; open('shots/6-aberto.png','wb').write(adb('exec-out','screencap','-p')); time.sleep(4); shot('6b-segundo'); time.sleep(12); shot('7-depois'); print('CHEGOU AO FIM',has('Já vistos'),'SEM PONTO',not has('Há novidades')); print('BIA SOUBE',[x[0] for x in bia.read(False)],'CAIO SOUBE',[x[0] for x in caio.read(False)])
-tap('Seu momento'); shot('8-meu'); 
-tap('1 pessoa viu'); time.sleep(1); shot('9-quem-viu'); back(); time.sleep(6); tap('Seu momento') if has('Seu momento') else None; adb('shell','input','tap','864','230'); time.sleep(1); shot('10-apagar'); tap('Apagar',True); time.sleep(3); shot('11-apagado'); print('SERVIDOR DEPOIS',db('select count(*) from moments where id=\''+mid+'\''),'CAIO',[x[0] for x in caio.read(False)])
-tap('Conversas'); shot('12-lista'); print('SEM NAO LIDAS',not has('Não lidas'))
+
+def raw(p):
+    c=p.chat(False); out=[]
+    for e in call('GET',f"/chats/{c['id']}/messages?after={p.after.get(c['id'],0)}",p.t):
+        k=(c['id'],e['generation'])
+        if e['kind']=='welcome': p.g[k]=p.d.join_group(un(e['payload']),e['sender_id'],True).id
+        else: out.append(json.loads(p.d.decrypt(p.g[k],un(e['payload'])).plaintext))
+        p.after[c['id']]=e['id']; call('POST',f"/chats/{c['id']}/receipt",p.t,{'message_id':e['id'],'read':True})
+    return out
+start(); tap('Bia Nogueira'); time.sleep(1); tap('Mensagem'); typ('Que horas a gente sai'); tap('Enviar'); time.sleep(2); back()
+m=raw(bia)[-1]; bia.say('Às seis da manhã, na praça',False,reply={'id':m['id'],'author':'','text':'Que horas a gente sai'}); bia.say('',False,event='reaction',target=m['id']) if False else None
+i=str(uuid.uuid4()); bia.say('❤️',False,event='reaction',target=m['id']); time.sleep(3); shot('1-citada-e-reacao'); print('REACAO',has('❤️'))
+hold('Às seis da manhã, na praça'); shot('2-opcoes'); tap('👍'); time.sleep(2); hold('Às seis da manhã, na praça'); tap('Mais emojis'); shot('3-emojis'); tap('🎉'); time.sleep(2); print('BIA VIU',[(x.get('event'),x['text']) for x in raw(bia)])
+n=[e for e in nodes() if e.get('text')=='Às seis da manhã, na praça'][0]; a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); adb('shell','input','swipe',str(a+60),str((b+d)//2),str(a+460),str((b+d)//2),'350'); time.sleep(1); shot('4-respondendo'); print('ARRASTOU',has('Respondendo a Bia Nogueira'))
+tap('Mensagem'); typ('Combinado'); shot('5-digitando'); tap('Enviar'); time.sleep(2); back(); x=raw(bia)[-1]; print('CITOU',x['text'],x['reply']['text']); shot('6-respondida')
+tap('Mensagem'); typ('Feliz aniversario'); tap('Agendar'); time.sleep(1); back() if has('Respondendo') else None; shot('7-quando'); tap('Escolher data e hora'); shot('8-data'); tap('Continuar'); shot('9-hora'); tap('Voltar'); tap('Cancelar')
+adb('shell','appops','set','br.com.kobbo.phup','SCHEDULE_EXACT_ALARM','allow'); tap('Agendar'); time.sleep(1); shot('10-liberado'); tap('Daqui a 1 hora'); time.sleep(1); back() if has('q') else None; shot('11-agendada'); print('NAO SAIU',raw(bia)==[])
+[tap(e.get('text')) for e in nodes() if (e.get('text') or '').startswith('Agendada')][:1]; time.sleep(1); shot('12-lista-agendadas'); back()
+adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(3); print('PROCESSO',adb('shell','pidof','br.com.kobbo.phup')); print('ALARME',b'br.com.kobbo.phup' in adb('shell','dumpsys','alarm'))
+print(adb('root')); time.sleep(4); adb('wait-for-device'); now_=int(adb('shell','date','+%s').strip()); adb('shell','settings','put','global','auto_time','0'); print('RELOGIO',adb('shell','date','@'+str(now_+3605))); time.sleep(25)
+print('PROCESSO DEPOIS',adb('shell','pidof','br.com.kobbo.phup')); print('SAIU SOZINHA',[x['text'] for x in raw(bia)]); start(); shot('13-enviada')
+moment(bia,praia((245,138,107),(122,35,80)),'Olha esse mar',12); time.sleep(3); back(); time.sleep(1); tap('Momentos'); time.sleep(1); tap('Bia'); time.sleep(.5); adb('shell','input','tap','400','2160'); time.sleep(2); shot('14-responder-momento'); typ('Que lindo'); shot('15-texto'); tap('Enviar resposta'); time.sleep(3); print('MOMENTO',[(x.get('event'),x['text'],(x.get('reply') or {}).get('text')) for x in raw(bia)])
+start(); time.sleep(8); tap('Conversas'); tap('Bia Nogueira'); time.sleep(1); shot('16-na-conversa')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

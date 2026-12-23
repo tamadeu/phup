@@ -16,6 +16,7 @@ class Snapshot(
     val photos: Map<String, StoredPhoto>,
     val backup: StoredBackup,
     val moments: StoredMoments,
+    val scheduled: List<StoredScheduled>,
 )
 
 /**
@@ -34,10 +35,11 @@ interface ChatStore {
     fun savePhotos(photos: Map<String, StoredPhoto>)
     fun saveBackup(backup: StoredBackup)
     fun saveMoments(moments: StoredMoments)
+    fun saveScheduled(scheduled: List<StoredScheduled>)
 }
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
-    private val helper = object : SQLiteOpenHelper(context, fileName(userId), null, 3) {
+    private val helper = object : SQLiteOpenHelper(context, fileName(userId), null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL("CREATE TABLE crypto (key BLOB PRIMARY KEY, value BLOB NOT NULL)")
@@ -47,7 +49,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
                     chat_id TEXT NOT NULL, seq INTEGER NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL,
                     mine INTEGER NOT NULL, text TEXT NOT NULL, sent_at INTEGER NOT NULL, server_id INTEGER,
                     failed INTEGER NOT NULL, generation INTEGER NOT NULL, payload BLOB,
-                    file TEXT, author TEXT,
+                    file TEXT, author TEXT, extras TEXT,
                     PRIMARY KEY (chat_id, seq)
                 )""",
             )
@@ -56,13 +58,14 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE messages ADD COLUMN file TEXT")
             if (oldVersion < 3) db.execSQL("ALTER TABLE messages ADD COLUMN author TEXT")
+            if (oldVersion < 4) db.execSQL("ALTER TABLE messages ADD COLUMN extras TEXT")
         }
     }
 
     override fun load(): Snapshot {
         val db = helper.readableDatabase
         val meta = db.read("SELECT key, value FROM meta") { getString(0) to getString(1) }.toMap()
-        val columns = "chat_id, seq, key, kind, mine, text, sent_at, server_id, failed, generation, payload, file, author"
+        val columns = "chat_id, seq, key, kind, mine, text, sent_at, server_id, failed, generation, payload, file, author, extras"
         val messages = db.read("SELECT $columns FROM messages ORDER BY chat_id, seq") { getString(0) to readMessage() }
             .groupBy({ it.first }, { it.second })
         return Snapshot(
@@ -74,6 +77,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
             photos = meta["photos"]?.let { ApiJson.decodeFromString<Map<String, StoredPhoto>>(it) }.orEmpty(),
             backup = meta["backup"]?.let { ApiJson.decodeFromString<StoredBackup>(it) } ?: StoredBackup(),
             moments = meta["moments"]?.let { ApiJson.decodeFromString<StoredMoments>(it) } ?: StoredMoments(),
+            scheduled = meta["scheduled"]?.let { ApiJson.decodeFromString<List<StoredScheduled>>(it) }.orEmpty(),
         )
     }
 
@@ -83,7 +87,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) = transaction { db ->
         db.delete("crypto", null, null)
         db.delete("messages", null, null)
-        db.delete("meta", "key NOT IN ('photos', 'backup', 'moments')", null)
+        db.delete("meta", "key NOT IN ('photos', 'backup', 'moments', 'scheduled')", null)
         write(db, emptyList(), chats, crypto)
         setMeta(db, "device_id", deviceId)
     }
@@ -93,6 +97,9 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun saveBackup(backup: StoredBackup) = transaction { setMeta(it, "backup", ApiJson.encodeToString(backup)) }
 
     override fun saveMoments(moments: StoredMoments) = transaction { setMeta(it, "moments", ApiJson.encodeToString(moments)) }
+
+    override fun saveScheduled(scheduled: List<StoredScheduled>) =
+        transaction { setMeta(it, "scheduled", ApiJson.encodeToString(scheduled)) }
 
     override fun savePhotos(photos: Map<String, StoredPhoto>) =
         transaction { setMeta(it, "photos", ApiJson.encodeToString(photos)) }
@@ -141,21 +148,28 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
         put("payload", payload)
         put("file", file?.let { ApiJson.encodeToString(it) })
         put("author", author)
+        val extras = MessageExtras(reply, reactions).takeIf { reply != null || reactions.isNotEmpty() }
+        put("extras", extras?.let { ApiJson.encodeToString(it) })
     }
 
-    private fun Cursor.readMessage() = StoredMessage(
-        key = getString(2),
-        kind = Kind.valueOf(getString(3)),
-        mine = getInt(4) != 0,
-        text = getString(5),
-        sentAt = getLong(6),
-        serverId = if (isNull(7)) null else getLong(7),
-        failed = getInt(8) != 0,
-        generation = getInt(9),
-        payload = getBlob(10),
-        file = getString(11)?.let { ApiJson.decodeFromString<StoredFile>(it) },
-        author = getString(12),
-    )
+    private fun Cursor.readMessage(): StoredMessage {
+        val extras = getString(13)?.let { ApiJson.decodeFromString<MessageExtras>(it) }
+        return StoredMessage(
+            key = getString(2),
+            kind = Kind.valueOf(getString(3)),
+            mine = getInt(4) != 0,
+            text = getString(5),
+            sentAt = getLong(6),
+            serverId = if (isNull(7)) null else getLong(7),
+            failed = getInt(8) != 0,
+            generation = getInt(9),
+            payload = getBlob(10),
+            file = getString(11)?.let { ApiJson.decodeFromString<StoredFile>(it) },
+            author = getString(12),
+            reply = extras?.reply,
+            reactions = extras?.reactions.orEmpty(),
+        )
+    }
 
     private fun setMeta(db: SQLiteDatabase, key: String, value: String) {
         db.replaceOrThrow("meta", null, ContentValues().apply { put("key", key); put("value", value) })

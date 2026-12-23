@@ -1,5 +1,6 @@
 package br.com.kobbo.phup.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,14 +14,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,12 +47,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -215,8 +227,11 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
     var away by remember { mutableStateOf(false) }
     var showingViewers by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val context = LocalContext.current
     val ready = moment.photo is MediaFile.Ready || moment.photo is MediaFile.Demo
-    val paused = holding || away || showingViewers || deleting || !ready
+    val paused = holding || away || typing || showingViewers || deleting || !ready
     LightStatusBarIcons()
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { away = true }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { away = false }
@@ -226,12 +241,17 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
     val someoneElse = groups.find { !group.mine && !it.mine && !it.allSeen && it.contact.id != person }?.contact?.id
     val onNext by rememberUpdatedState {
         when {
+            typing -> focus.clearFocus()
             following != null -> momentId = following
             someoneElse != null -> person = someoneElse
             else -> onClose()
         }
     }
     val onPrevious by rememberUpdatedState {
+        if (typing) {
+            focus.clearFocus()
+            return@rememberUpdatedState
+        }
         progress = 0f
         if (before != null) momentId = before
     }
@@ -295,12 +315,20 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (moment.caption.isNotBlank()) Text(moment.caption, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            if (!group.mine && !repository.demo) {
+                MomentReply(onFocus = { typing = it }) {
+                    repository.replyToMoment(moment.id, it)
+                    focus.clearFocus()
+                    Toast.makeText(context, "Resposta enviada", Toast.LENGTH_SHORT).show()
+                }
+            }
             if (group.mine) {
                 TextButton({ showingViewers = true }, enabled = moment.viewers.isNotEmpty()) {
                     Text(momentStatus(moment), color = Color.White, style = MaterialTheme.typography.labelLarge)
@@ -332,6 +360,53 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
             action = "Apagar",
             onDismiss = { deleting = false },
         ) { repository.deleteMoment(moment.id) }
+    }
+}
+
+@Composable
+private fun MomentReply(onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val send = { reply: String ->
+        onSend(reply)
+        text = ""
+    }
+    if (focused && text.isEmpty()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            QUICK_EMOJIS.forEach { emoji ->
+                Box(Modifier.size(48.dp).clip(CircleShape).clickable { send(emoji) }, contentAlignment = Alignment.Center) { Text(emoji, fontSize = 30.sp) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it.take(1_000) },
+            maxLines = 4,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+            cursorBrush = SolidColor(Color.White),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.weight(1f).onFocusChanged {
+                focused = it.isFocused
+                onFocus(it.isFocused)
+            },
+        ) { field ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+            ) {
+                if (text.isEmpty()) Text("Responder", style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f))
+                field()
+            }
+        }
+        if (text.isNotBlank()) {
+            RoundButton(PhupIcons.Send, "Enviar resposta", { send(text) }, size = 48.dp, background = PhupColors.Action, tint = PhupColors.OnAction)
+        }
     }
 }
 

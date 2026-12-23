@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,8 +123,21 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             divider = first
             dividerCount = chat.unread
             // Deixa o corte perto do topo. Se tudo couber na tela, a lista fica no fim como sempre.
-            val height = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
-            listState.scrollToItem(messages.indexOfFirst { it.id == first }.coerceAtLeast(0), -(height * 7 / 10))
+            val height = snapshotFlow {
+                // Só depois de medir o campo de mensagem, que cobre o fim da lista.
+                val layout = listState.layoutInfo
+                if (composerHeight == 0) 0 else layout.viewportSize.height - layout.beforeContentPadding - layout.afterContentPadding
+            }.first { it > 0 }
+            val index = messages.indexOfFirst { it.id == first }.coerceAtLeast(0)
+            listState.scrollToItem(index, -(height * 7 / 10))
+            // Com o corte já desenhado, confere se ele aparece: uma foto é alta e o empurraria para fora.
+            repeat(2) { withFrameNanos {} }
+            val layout = listState.layoutInfo
+            val item = layout.visibleItemsInfo.find { it.index == index }
+            if (item != null) {
+                val hidden = item.offset + item.size - (layout.viewportEndOffset - layout.afterContentPadding)
+                if (hidden > 0) listState.scrollToItem(index, hidden - item.offset)
+            }
         } else if (last?.mine == true || listState.firstVisibleItemIndex <= 2) {
             listState.animateScrollToItem(0) // quem está lendo o que veio antes não é puxado para o fim
         }

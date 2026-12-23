@@ -1647,6 +1647,7 @@ class RemoteChatRepositoryTest {
     fun `bloquear vale no aparelho e volta do servidor`() = runTest {
         val (_, beto) = phones()
         beto.repository.setBlocked(CHAT, true)
+        runCurrent()
         assertTrue(beto.chat(CHAT).contact.blocked)
         assertEquals(setOf("beto" to "ana"), server.blocks)
         // Outro aparelho da mesma conta fica sabendo pelo servidor.
@@ -1654,6 +1655,7 @@ class RemoteChatRepositoryTest {
         runCurrent()
         assertTrue(other.chat(CHAT).contact.blocked)
         other.repository.setBlocked(CHAT, false)
+        runCurrent()
         assertTrue(other.chat(CHAT).contact.reachable)
         assertTrue(server.blocks.isEmpty())
     }

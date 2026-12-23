@@ -55,31 +55,62 @@ class P:
         call('POST',f"/chats/{c['id']}/messages",p.t,{'client_id':i,'generation':g,'payload':b64(p.d.encrypt(p.g[(c['id'],g)],json.dumps({'id':i,'text':t,'sent_at':int(time.time()*1000),**x}).encode()))})
 def back(n=1):
     for _ in range(n): adb('shell','input','keyevent','4'); time.sleep(1)
-bia=P('bia','Bia Nogueira'); caio=P('caio','Caio Duarte'); rafa=P('rafa','Rafa Lima')
-adb('logcat','-c'); print(adb('install','-r','android/app/build/outputs/apk/debug/app-debug.apk'))
-adb('shell','am','start','-W','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(6)
+
+import subprocess
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from PIL import Image, ImageDraw
+def hold(label):
+    for _ in range(8):
+        m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
+        if m:
+            a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); x,y=str((a+c)//2),str((b+d)//2); adb('shell','input','swipe',x,y,x,y,'900'); time.sleep(1.5); return
+        time.sleep(1)
+    print('NAO ACHEI (segurar)',label); shot('erro-'+label.replace(' ','_'))
+def has(t): return any(t in (e.get('text') or '') or t in (e.get('content-desc') or '') for e in nodes())
+def pick():
+    time.sleep(3)
+    for _ in range(8):
+        m=[e for e in nodes() if re.match(r'(Photo taken|Media item|Photo)',e.get('content-desc') or '')]
+        if m:
+            a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); adb('shell','input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(3); return
+        time.sleep(1)
+    print('SEM FOTO NO SELETOR'); shot('erro-seletor')
+def face(name,bg,skin,hair,size=(900,1200)):
+    w,h=size; im=Image.new('RGB',size,bg); d=ImageDraw.Draw(im); d.ellipse([w*.24,h*.24,w*.76,h*.66],fill=hair); d.ellipse([w*.3,h*.3,w*.7,h*.66],fill=skin); d.ellipse([w*.15,h*.68,w*.85,h*1.2],fill=(21,80,200))
+    for x in (.42,.56): d.ellipse([w*x,h*.45,w*(x+.03),h*.47],fill=(20,20,30))
+    d.arc([w*.42,h*.48,w*.58,h*.57],20,160,fill=(20,20,30),width=8); im.save(name); return im
+def small(im,n):
+    w,h=im.size; k=min(w,h); im.crop(((w-k)//2,(h-k)//2,(w+k)//2,(h+k)//2)).resize((320,320)).save(n,quality=80); return b64(open(n,'rb').read())
+def sfile(p,data,group,**f):
+    k=os.urandom(32); i=str(uuid.uuid4()); n=os.urandom(12); c=p.chat(group)['id']
+    u.urlopen(u.Request(API+f"/chats/{c}/files/{i}",method='PUT',data=n+AESGCM(k).encrypt(n,data,i.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read(); return dict(id=i,key=b64(k),**f)
+def start(): adb('shell','am','start','-W','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(6)
+now=lambda: int(time.time()*1000)
+bia=P('bia','Bia Nogueira'); caio=P('caio','Caio Duarte')
+adb('logcat','-c'); print('0.7',adb('install','-r','/tmp/velho.apk')); start()
 tap('E-mail'); typ('talles@exemplo.com'); tap('Receber código'); time.sleep(2); tap('Código'); typ(code('talles@exemplo.com')); time.sleep(3)
 tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começar a conversar'); time.sleep(3); tap('Allow')
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
-tap('Mensagem'); typ('segredo do bolo'); tap('Enviar'); time.sleep(3); print('BIA A DOIS',bia.read(False)); bia.say('Bora marcar',False); back(2)
-tap('Nova conversa'); shot('1-nova'); tap('Novo grupo'); shot('2-vazio')
-tap('Nome do grupo'); typ('Trilha de domingo'); tap('Usuário da pessoa'); typ('caio'); tap('Incluir usuário'); back(); tap('Bia Nogueira'); shot('3-escolha')
-tap('Usuário da pessoa'); typ('ninguem'); back(); tap('Criar grupo'); time.sleep(2); shot('4-erro'); tap('@ninguem'); tap('Criar grupo'); time.sleep(4); shot('5-criado')
-print('NOME NO SERVIDOR', db("select count(*) from envelopes where position('Trilha' in encode(payload,'escape'))>0"))
-print('BIA',bia.read()); print('CAIO',caio.read())
-tap('Mensagem'); typ('Alguem tem bastao sobrando'); tap('Enviar'); time.sleep(2); back(); print('BIA',bia.read()); print('CAIO',caio.read())
-bia.say('Tenho um par, levo'); bia.say('E levo o café também'); caio.say('Saímos às 6h da praça'); time.sleep(3); shot('6-conversa')
-call('POST',f"/groups/{'x'}/members",caio.t,{'usernames':['rafa']}) if False else None
-tap('Ver o grupo') if False else tap('Trilha de domingo'); shot('7-grupo')
-tap('Adicionar pessoas'); tap('Usuário da pessoa'); typ('rafa'); back(); shot('8-adicionar'); tap('Adicionar'); time.sleep(4); shot('9-com-rafa')
-print('RAFA',rafa.read()); rafa.say('Cheguei!'); time.sleep(2); print('BIA',bia.read()); 
-tap('Caio Duarte'); time.sleep(1); shot('10-pessoa'); tap('Código de segurança'); shot('11-codigo'); tap('Fechar'); tap('Remover do grupo'); tap('Remover',True); time.sleep(3); shot('12-sem-caio')
-try: caio.chat(True); print('CAIO AINDA VE')
-except IndexError: print('CAIO FORA True')
-tap('Mudar nome'); tap('Trilha de domingo',True); adb('shell','input','keyevent','123'); typ(' na serra'); shot('13-renomear'); tap('Salvar'); time.sleep(2); back(); time.sleep(1)
-rafa.say('Boa!'); time.sleep(2); shot('14-avisos'); print('BIA',bia.read()); back(); shot('15-lista')
-gid=bia.chat(True)['id']; me=db("select id from users where username='talles'"); 
-tap('Trilha de domingo na serra'); tap('Trilha de domingo na serra'); tap('Sair do grupo'); shot('16-sair'); tap('Sair',True); time.sleep(3); back(); time.sleep(1); shot('17-saiu')
-print('ADMIN AGORA', db("select u.username from chat_members m join users u on u.id=m.user_id join chats c on c.id=m.chat_id where c.pair_key is null and m.admin"))
-adb('shell','am','force-stop','br.com.kobbo.phup'); adb('shell','am','start','-W','-n','br.com.kobbo.phup/.MainActivity'); time.sleep(5); shot('18-reaberto')
+tap('Mensagem'); typ('mensagem da versao antiga'); tap('Enviar'); time.sleep(3); print('BIA A DOIS',bia.read(False)); bia.say('Recebi na antiga',False); time.sleep(2)
+print('0.9',adb('install','-r','android/app/build/outputs/apk/debug/app-debug.apk')); start(); print('HISTORICO MANTIDO',has('Recebi na antiga')); tap('Bia Nogueira'); print('ANTIGA',has('mensagem da versao antiga')); shot('1-atualizado')
+tap('Mensagem'); typ('agora na nova'); tap('Enviar'); time.sleep(2); back(); print('BIA A DOIS',bia.read(False)); back()
+# foto de perfil
+face('/tmp/eu.jpg',(255,182,39),(236,178,140),(60,30,20)); adb('push','/tmp/eu.jpg','/sdcard/Pictures/eu.jpg'); adb('shell','content','call','--uri','content://media','--method','scan_volume','--arg','external_primary'); time.sleep(2)
+tap('Você'); tap('Foto de perfil'); shot('2-origem'); tap('Galeria'); pick(); shot('3-perfil'); time.sleep(1)
+r=bia.read(False); print('BIA RECEBEU FOTO',[x[0] for x in r]); 
+bf=face('/tmp/b.jpg',(47,111,126),(150,90,60),(30,15,20)); cf=face('/tmp/c.jpg',(143,201,217),(200,140,100),(90,50,20))
+bia.say('',False,event='profile',photo=small(bf,'/tmp/bs.jpg'),photo_at=now()); bia.say('Essa eu mandei errado',False); 
+im=Image.new('RGB',(1200,800),(245,138,107)); d=ImageDraw.Draw(im); d.rectangle([0,480,1200,800],fill=(122,35,80)); d.ellipse([650,180,930,460],fill=(255,243,214)); im.save('/tmp/a.jpg')
+bia.say('Olha isso',False,file=sfile(bia,open('/tmp/a.jpg','rb').read(),False,type='photo',width=1200,height=800)); time.sleep(3)
+tap('Conversas'); shot('4-lista'); tap('Bia Nogueira'); time.sleep(1)
+hold('Olha isso'); shot('5-opcoes-foto'); tap('Salvar na galeria'); time.sleep(2); print('NA GALERIA',adb('shell','ls','/sdcard/Pictures/Phup').decode().strip()); back()
+hold('agora na nova'); shot('6-opcoes-minha'); tap('Apagar para todos'); time.sleep(2); print('PEDIDO',bia.read(False))
+hold('Essa eu mandei errado'); tap('Apagar para mim'); bia.say('oi?',False,event='coisa_do_futuro'); time.sleep(1); shot('7-apagadas'); print('FUTURO IGNORADO',not has('oi?'))
+back()
+# grupo
+tap('Nova conversa'); tap('Novo grupo'); tap('Nome do grupo'); typ('Praia'); tap('Usuário da pessoa'); typ('caio'); tap('Incluir usuário'); back(); tap('Bia Nogueira'); tap('Criar grupo'); time.sleep(4); bia.read(); caio.read()
+caio.say('',event='profile',photo=small(cf,'/tmp/cs.jpg'),photo_at=now()); caio.say('Chego às dez')
+tap('Praia'); tap('Foto do grupo'); tap('Galeria'); pick(); shot('8-grupo'); time.sleep(1); print('CAIO',[x[0] for x in caio.read()]); back(); shot('9-conversa-grupo'); back()
+hold('Praia'); shot('10-opcoes-grupo'); back(); hold('Bia Nogueira'); tap('Apagar conversa'); shot('11-apagar'); tap('Apagar'); time.sleep(2); shot('12-lista'); print('SUMIU',not has('Bia Nogueira'))
+bia.say('Voltei',False); time.sleep(2); shot('13-voltou'); adb('shell','am','force-stop','br.com.kobbo.phup'); start(); shot('14-reaberto')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

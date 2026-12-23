@@ -5,11 +5,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import br.com.kobbo.phup.data.ChatRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -84,8 +82,8 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
         composable("call/{id}") { entry ->
             CallScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
         }
-        composable("moment/{index}", listOf(navArgument("index") { type = NavType.IntType })) { entry ->
-            MomentScreen(repository.moments[entry.arguments?.getInt("index") ?: 0], nav::popBackStack)
+        composable("moment/{id}") { entry ->
+            MomentScreen(repository, entry.arguments?.getString("id").orEmpty()) { nav.popBackStack("home", inclusive = false) }
         }
     }
 

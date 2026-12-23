@@ -132,11 +132,18 @@ interface ChatApi {
     suspend fun makeAdmin(chatId: String, userId: String)
     suspend fun openGroup(chatId: String, group: Candidate)
     suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto>
-    suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto
+    /** Com [silent], o servidor não acorda o aparelho de quem recebe. */
+    suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto
     suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray)
     suspend fun downloadFile(chatId: String, fileId: String): ByteArray
     suspend fun deleteFile(chatId: String, fileId: String)
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
+
+    suspend fun uploadMoment(id: String, data: ByteArray)
+
+    /** `null` se já venceu ou foi apagado. */
+    suspend fun downloadMoment(id: String): ByteArray?
+    suspend fun deleteMoment(id: String)
 
     /** `null` se a conta não tem backup. */
     suspend fun backupInfo(): BackupInfoDto?
@@ -176,7 +183,7 @@ private class ChatBody(val username: String)
 private class MembersBody(val usernames: List<String>)
 
 @Serializable
-private class MessageBody(val clientId: String, val generation: Int, val payload: Base64Bytes)
+private class MessageBody(val clientId: String, val generation: Int, val payload: Base64Bytes, val silent: Boolean)
 
 @Serializable
 private class GroupBody(val clientId: String, val generation: Int, val welcome: Base64Bytes)
@@ -257,8 +264,8 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     override suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto> =
         decode(call("GET", "/chats/$chatId/messages?after=$after"))
 
-    override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto =
-        decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload))))
+    override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto =
+        decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload, silent))))
 
     override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
         execute(files, request("/chats/$chatId/files/$fileId").put(data.toRequestBody(BINARY_TYPE)).build())
@@ -273,6 +280,16 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))
+    }
+
+    override suspend fun uploadMoment(id: String, data: ByteArray) {
+        execute(files, request("/moments/$id").put(data.toRequestBody(BINARY_TYPE)).build())
+    }
+
+    override suspend fun downloadMoment(id: String): ByteArray? = orNull { execute(files, request("/moments/$id").build()) }
+
+    override suspend fun deleteMoment(id: String) {
+        call("DELETE", "/moments/$id")
     }
 
     override suspend fun backupInfo(): BackupInfoDto? = orNull { decode(call("GET", "/backup/info")) }

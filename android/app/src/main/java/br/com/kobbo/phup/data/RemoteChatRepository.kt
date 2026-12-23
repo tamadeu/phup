@@ -52,8 +52,10 @@ private class Body(
     /** Foto de perfil ou do grupo, em JPEG. Com [photoAt] e sem foto, ela foi removida. */
     val photo: Base64Bytes? = null,
     val photoAt: Long = 0,
-    /** Id da mensagem a apagar. */
+    /** Id da mensagem a apagar, ou do momento de que se fala. */
     val target: String? = null,
+    /** Fica fora de [file], que as versões até a 0.10 tentariam mostrar na conversa. */
+    val moment: BodyFile? = null,
 )
 
 @Serializable
@@ -89,7 +91,6 @@ class RemoteChatRepository(
 
     override val demo = false
     override val calls = emptyList<Call>()
-    override val moments = emptyList<Moment>()
 
     private val device: Device
     private var keysUploadedAt: Long
@@ -98,11 +99,13 @@ class RemoteChatRepository(
     /** Por id da pessoa ou do grupo. */
     private val photos: MutableStateFlow<Map<String, StoredPhoto>>
     private var storedBackup: StoredBackup
+    private val storedMoments: MutableStateFlow<StoredMoments>
 
     init {
         val saved = store.load()
         photos = MutableStateFlow(saved.photos)
         storedBackup = saved.backup
+        storedMoments = MutableStateFlow(saved.moments)
         if (saved.deviceId == deviceId) {
             device = Device.load(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -131,6 +134,12 @@ class RemoteChatRepository(
     override val chats: StateFlow<List<Chat>> = combine(stored, photos) { all, _ -> toChats(all.filterNot { it.hidden }) }
         .stateIn(scope, SharingStarted.Eagerly, toChats(stored.value.filterNot { it.hidden }))
 
+    override val moments: StateFlow<List<MomentGroup>> = combine(stored, photos, storedMoments) { _, _, _ -> toMoments() }
+        .stateIn(scope, SharingStarted.Eagerly, toMoments())
+
+    override val momentAudience: StateFlow<List<AudienceMember>> = combine(stored, photos, storedMoments) { _, _, _ -> toAudience() }
+        .stateIn(scope, SharingStarted.Eagerly, toAudience())
+
     private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
     private val typingTimeouts = HashMap<String, Job>()
@@ -145,6 +154,7 @@ class RemoteChatRepository(
     private var newGroupId = UUID.randomUUID().toString()
     private val outbox = Channel<Unit>(Channel.CONFLATED)
     private val downloads = Channel<Unit>(Channel.CONFLATED)
+    private val posts = Channel<Unit>(Channel.CONFLATED)
 
     init {
         scope.launch { pushToken.collect { attempt { registerPush() } } }
@@ -152,6 +162,8 @@ class RemoteChatRepository(
         scope.launch { foreground.collectLatest { if (it) repeatBackup() } }
         scope.launch { work(outbox, ::flush) }
         scope.launch { work(downloads, ::downloadAll) }
+        scope.launch { work(posts, ::publishMoments) }
+        scope.launch { foreground.collectLatest { if (it) expireMoments() } }
     }
 
     /** Repete [task] a cada [signal]. Se ela devolve `false`, tenta de novo com espera crescente. */
@@ -292,7 +304,7 @@ class RemoteChatRepository(
     override fun setMyPhoto(jpeg: ByteArray?) {
         if (!keepPhoto(user.id, jpeg, nextPhotoAt(user.id))) return
         // Quem nunca recebeu nada desta conta não precisa saber como ela é.
-        commitAll { all -> all.map { if (it.messages.any { m -> m.mine && m.serverId != null }) it.introduce() else it } }
+        commitAll { all -> all.map { if (it.hasMyWords) it.introduce() else it } }
         outbox.trySend(Unit)
     }
 
@@ -618,13 +630,13 @@ class RemoteChatRepository(
             kind = when {
                 body == null -> Kind.Unreadable
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
-                    ?.takeIf { group || it == Kind.Profile || it == Kind.EraseRequest } ?: Kind.Hidden
+                    ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it.isMoment } ?: Kind.Hidden
                 file == null -> Kind.Text
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (body?.event == EVENTS[Kind.EraseRequest]) body?.target.orEmpty() else body?.text.orEmpty(),
+            text = body?.target ?: body?.text.orEmpty(),
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
@@ -641,6 +653,15 @@ class RemoteChatRepository(
         val photoAt = minOf(body?.photoAt ?: 0, envelope.sentAt)
         val newGroupPhoto = (message.kind == Kind.GroupPhoto || message.kind == Kind.GroupTitle) && keepPhoto(id, body?.photo, photoAt)
         if (message.kind == Kind.Profile) keepPhoto(envelope.senderId, body?.photo, photoAt)
+        when (message.kind) {
+            Kind.Moment -> receiveMoment(envelope.senderId, message, body?.moment, body?.text.orEmpty())
+            Kind.MomentSeen -> changeMoment(message.text) {
+                val known = it.author == user.id && id in it.audience && envelope.senderId !in it.viewers
+                if (known) it.copy(viewers = it.viewers + envelope.senderId) else it
+            }
+            Kind.MomentErased -> keepMoments { all -> all.copy(all = all.all.filterNot { it.id == message.text && it.author == envelope.senderId }) }
+            else -> Unit
+        }
         val messages = if (message.kind == Kind.EraseRequest) eraseFor(chat, message) else chat.messages
         val renamed = group && !body?.title.isNullOrBlank() && titleAt > chat.titleAt
         return chat.copy(
@@ -707,7 +728,7 @@ class RemoteChatRepository(
                 if (plain != null) attempt { api.deleteFile(chat.id, file.id) }
             }
         }
-        return true
+        return downloadMoments()
     }
 
     // Grupos
@@ -839,10 +860,11 @@ class RemoteChatRepository(
                 sealed
             }
             try {
-                val sent = api.send(chatId, message.key, generation, payload)
+                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent)
                 commit(chatId) { c ->
                     val done = c.change(message.key) { it.with(serverId = sent.id, payload = null) }
-                    if (message.kind == Kind.Profile || message.kind == Kind.GroupTitle) done else done.introduce()
+                    // Avisar que vi um momento não conta como conversar com a pessoa.
+                    if (message.kind.isSilent) done else done.copy(wrote = true).introduce()
                 }
             } catch (e: ApiException) {
                 if (e.code == "group_stale") return false
@@ -877,8 +899,9 @@ class RemoteChatRepository(
             Kind.GroupPhoto, Kind.GroupTitle -> chat.id
             else -> null
         }
+        val moment = if (kind == Kind.Moment) storedMoments.value.all.find { it.id == text } else null
         return Body(
-            key, if (kind == Kind.EraseRequest) "" else text, sentAt,
+            key, if (kind == Kind.EraseRequest || kind.isMoment) moment?.caption.orEmpty() else text, moment?.createdAt ?: sentAt,
             file?.let {
                 val type = if (kind == Kind.Photo) "photo" else "audio"
                 BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
@@ -888,8 +911,184 @@ class RemoteChatRepository(
             titleAt = chat.titleAt,
             photo = portrait?.let(::photoPath)?.let(::File)?.takeIf { it.exists() }?.readBytes(),
             photoAt = portrait?.let { photos.value[it]?.at } ?: 0,
-            target = text.takeIf { kind == Kind.EraseRequest },
+            target = text.takeIf { kind == Kind.EraseRequest || kind.isMoment },
+            // Se ele já venceu ou foi apagado, a mensagem segue vazia, e quem recebe a ignora.
+            moment = moment?.let { BodyFile("photo", it.id, it.key, it.width, it.height) },
         )
+    }
+
+    // Momentos
+
+    private fun momentFile(id: String) = File(media, "momento-" + UUID.nameUUIDFromBytes(id.toByteArray()))
+
+    private fun keepMoments(change: (StoredMoments) -> StoredMoments) = synchronized(this) {
+        val before = storedMoments.value
+        val after = change(before)
+        if (after == before) return@synchronized
+        store.saveMoments(after)
+        storedMoments.value = after
+        val left = after.all.map { it.id }.toSet()
+        before.all.filter { it.id !in left }.forEach { momentFile(it.id).delete() }
+    }
+
+    private fun changeMoment(id: String, change: (StoredMoment) -> StoredMoment) =
+        keepMoments { all -> all.copy(all = all.all.map { if (it.id == id) change(it) else it }) }
+
+    private suspend fun expireMoments() {
+        while (true) {
+            keepMoments { all -> all.copy(all = all.all.filter { clock() - it.createdAt < DAY }) }
+            delay(60_000)
+        }
+    }
+
+    private fun audience() = stored.value.filter { !it.group && !it.isSelf && it.hasMyWords }
+
+    override fun showMomentsTo(chatId: String, show: Boolean) =
+        keepMoments { it.copy(hiddenFrom = if (show) it.hiddenFrom - chatId else it.hiddenFrom + chatId) }
+
+    override fun postMoment(draft: FileDraft, caption: String) {
+        scope.launch {
+            val id = UUID.randomUUID().toString()
+            try {
+                media.mkdirs()
+                draft.source.copyTo(momentFile(id), overwrite = true)
+                draft.source.delete()
+            } catch (_: IOException) {
+                return@launch // sem espaço no aparelho
+            }
+            keepMoments { all ->
+                val moment = StoredMoment(
+                    id, user.id, Base64.getEncoder().encodeToString(FileCipher.newKey()), caption.trim(),
+                    draft.width, draft.height, clock(), ready = true, seen = true,
+                    audience = audience().map { it.id } - all.hiddenFrom,
+                )
+                all.copy(all = all.all + moment)
+            }
+            posts.trySend(Unit)
+        }
+    }
+
+    /** Sobe as fotos novas e só então conta às pessoas. Devolve `false` se precisa tentar de novo. */
+    private suspend fun publishMoments(): Boolean {
+        for (moment in storedMoments.value.all.filter { it.author == user.id && !it.uploaded && !it.failed }) {
+            val plain = momentFile(moment.id).takeIf { it.exists() }?.readBytes()
+            try {
+                if (plain != null) api.uploadMoment(moment.id, FileCipher.seal(plain, Base64.getDecoder().decode(moment.key), moment.id))
+            } catch (e: ApiException) {
+                if (e.status == 401) {
+                    onUnauthorized()
+                    return true
+                }
+                if (e.code != "moments_full") return false
+                changeMoment(moment.id) { it.copy(failed = true) }
+                continue
+            } catch (_: IOException) {
+                return false
+            }
+            if (storedMoments.value.all.none { it.id == moment.id }) { // apagado durante o envio
+                attempt { api.deleteMoment(moment.id) }
+                continue
+            }
+            tell(moment.audience, Kind.Moment, moment.id)
+            changeMoment(moment.id) { it.copy(uploaded = true) }
+        }
+        return true
+    }
+
+    private fun tell(chatIds: List<String>, kind: Kind, momentId: String) {
+        val to = chatIds.toSet()
+        commitAll { all ->
+            all.map { chat ->
+                if (chat.id !in to) return@map chat
+                chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, momentId, clock()))
+            }
+        }
+        outbox.trySend(Unit)
+    }
+
+    override fun deleteMoment(id: String) {
+        scope.launch {
+            val moment = storedMoments.value.all.find { it.id == id && it.author == user.id } ?: return@launch
+            keepMoments { all -> all.copy(all = all.all - moment) }
+            if (!moment.uploaded) return@launch
+            tell(moment.audience, Kind.MomentErased, id)
+            attempt { api.deleteMoment(id) } // sem rede, ele vence sozinho no servidor
+        }
+    }
+
+    override fun markMomentSeen(id: String) {
+        scope.launch {
+            val moment = storedMoments.value.all.find { it.id == id && !it.seen } ?: return@launch
+            changeMoment(id) { it.copy(seen = true) }
+            tell(stored.value.filter { !it.group && it.peer?.id == moment.author }.map { it.id }, Kind.MomentSeen, id)
+        }
+    }
+
+    private fun receiveMoment(author: String, message: StoredMessage, file: BodyFile?, caption: String) {
+        if (file == null || !file.isValid() || file.id != message.text) return
+        val moment = StoredMoment(file.id, author, file.key, caption.take(1_000), file.width, file.height, message.sentAt)
+        if (clock() - moment.createdAt >= DAY) return
+        keepMoments { all ->
+            val full = all.all.count { it.author == author } >= MAX_MOMENTS
+            if (full || all.all.any { it.id == moment.id }) all else all.copy(all = all.all + moment)
+        }
+        downloads.trySend(Unit)
+    }
+
+    private suspend fun downloadMoments(): Boolean {
+        for (moment in storedMoments.value.all.filter { it.author != user.id && !it.ready }) {
+            val sealed = try {
+                api.downloadMoment(moment.id)
+            } catch (e: ApiException) {
+                if (e.status == 401) onUnauthorized()
+                return e.status == 401
+            } catch (_: IOException) {
+                return false
+            }
+            val plain = sealed?.let { FileCipher.open(it, Base64.getDecoder().decode(moment.key), moment.id) }
+            if (plain == null) {
+                keepMoments { all -> all.copy(all = all.all.filterNot { it.id == moment.id }) }
+                continue
+            }
+            try {
+                media.mkdirs()
+                momentFile(moment.id).writeBytes(plain)
+            } catch (_: IOException) {
+                return false // sem espaço
+            }
+            changeMoment(moment.id) { it.copy(ready = true) }
+            if (storedMoments.value.all.none { it.id == moment.id }) momentFile(moment.id).delete()
+        }
+        return true
+    }
+
+    private fun toAudience() = audience().map { AudienceMember(toContact(it), it.id !in storedMoments.value.hiddenFrom) }
+        .sortedBy { it.contact.name.lowercase() }
+
+    private fun toMoments(): List<MomentGroup> {
+        val contacts = stored.value.filter { !it.group && !it.isSelf }.associate { it.peer?.id to toContact(it) }
+        val groups = storedMoments.value.all.groupBy { it.author }.mapNotNull { (author, list) ->
+            val mine = author == user.id
+            val contact = if (mine) {
+                Contact(MY_MOMENTS, user.name.orEmpty(), avatar = null, photo = photoPath(user.id))
+            } else {
+                contacts[author] ?: return@mapNotNull null
+            }
+            val shown = list.sortedBy { it.createdAt }.map { moment ->
+                Moment(
+                    id = moment.id,
+                    photo = if (moment.ready) MediaFile.Ready(momentFile(moment.id).path) else MediaFile.Loading,
+                    caption = moment.caption,
+                    createdAt = moment.createdAt,
+                    seen = moment.seen,
+                    viewers = moment.viewers.mapNotNull { contacts[it] },
+                    sending = mine && !moment.uploaded && !moment.failed,
+                    failed = moment.failed,
+                )
+            }
+            MomentGroup(contact, shown, mine)
+        }
+        return groups.sortedWith(compareByDescending<MomentGroup> { it.mine }.thenByDescending { it.moments.last().createdAt })
     }
 
     // Backup
@@ -998,6 +1197,7 @@ class RemoteChatRepository(
             ackedReadId = maxOf(local.ackedReadId, chat.ackedReadId),
             peerDeliveredId = maxOf(local.peerDeliveredId, chat.peerDeliveredId),
             peerReadId = maxOf(local.peerReadId, chat.peerReadId),
+            wrote = local.wrote || chat.hasMyWords,
             peerKey = chat.peerKey,
             peerKeys = chat.peerKeys + local.peerKeys,
             members = local.members + chat.members.filter { old -> local.members.none { it.id == old.id } }
@@ -1124,7 +1324,7 @@ class RemoteChatRepository(
                 Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
                 Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
                 Kind.Erased -> Content.Erased
-                Kind.Unreadable, Kind.GroupTitle, Kind.Profile, Kind.EraseRequest, Kind.Hidden -> Content.Unreadable
+                else -> Content.Unreadable
                 Kind.Photo -> message.file!!.let {
                     val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
                     Content.Photo(message.text, aspect, message.toMediaFile())
@@ -1177,6 +1377,9 @@ class RemoteChatRepository(
             Kind.GroupTitle to "title",
             Kind.Profile to "profile",
             Kind.EraseRequest to "erase",
+            Kind.Moment to "moment",
+            Kind.MomentSeen to "moment_seen",
+            Kind.MomentErased to "moment_erased",
         )
         const val REMOVED = "removida"
 
@@ -1190,6 +1393,8 @@ class RemoteChatRepository(
         const val GROUP_MAX_MESSAGES = 500
         const val REPAIR_INTERVAL = 60_000L
 
+        const val MY_MOMENTS = "meus"
+        const val MAX_MOMENTS = 30
         const val BACKUP_CHECK = 15 * 60 * 1_000L
 
         const val KEYS_BATCH = 30

@@ -181,7 +181,7 @@ private fun ColumnScope.PeopleChooser(
 }
 
 @Composable
-private fun PersonChoice(contact: Contact, chosen: Boolean, onChange: (Boolean) -> Unit) {
+fun PersonChoice(contact: Contact, chosen: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

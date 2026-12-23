@@ -15,6 +15,9 @@ enum class Kind {
     /** Leva a foto de perfil de quem envia. */
     Profile,
 
+    // O texto destas três é o id do momento.
+    Moment, MomentSeen, MomentErased,
+
     /** Pede para apagar a mensagem cujo id está no texto. */
     EraseRequest,
 
@@ -26,8 +29,11 @@ enum class Kind {
 
     val isEvent get() = this in GroupCreated..EraseRequest
 
+    /** Trata dos Momentos e só vale em conversas a dois. */
+    val isMoment get() = this in Moment..MomentErased
+
     /** Não aparece na conversa. */
-    val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest || this == Hidden
+    val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest || this == Hidden || isMoment
 }
 
 class StoredMessage(
@@ -83,6 +89,35 @@ data class StoredFile(
 /** Foto de uma pessoa ou de um grupo. Sem [file], ela foi removida. */
 @Serializable
 data class StoredPhoto(val file: String, val at: Long)
+
+@Serializable
+data class StoredMoment(
+    val id: String,
+    /** Id da pessoa que publicou. */
+    val author: String,
+    val key: String,
+    val caption: String,
+    val width: Int,
+    val height: Int,
+    val createdAt: Long,
+    /** A foto aberta está neste aparelho. */
+    val ready: Boolean = false,
+    val seen: Boolean = false,
+    // Só nos meus.
+    val uploaded: Boolean = false,
+    val failed: Boolean = false,
+    /** Conversas que recebem. */
+    val audience: List<String> = emptyList(),
+    /** Ids de quem viu. */
+    val viewers: List<String> = emptyList(),
+)
+
+@Serializable
+data class StoredMoments(
+    val all: List<StoredMoment> = emptyList(),
+    /** Conversas que não recebem os meus momentos. */
+    val hiddenFrom: Set<String> = emptySet(),
+)
 
 /** Um grupo que criei e que o servidor ainda não confirmou. */
 @Serializable
@@ -144,6 +179,8 @@ data class StoredChat(
     val titleAt: Long = 0,
     /** Apagada da lista até alguém escrever de novo. */
     val hidden: Boolean = false,
+    /** Já escrevi para esta pessoa: ela pode ver minha foto e meus momentos. */
+    val wrote: Boolean = false,
     /** Que versão da minha foto cada pessoa já recebeu nesta conversa. */
     val photoSent: Map<String, String> = emptyMap(),
     /** A foto atual do grupo foi posta por esta conta, que a manda a quem ainda não tem. */
@@ -159,6 +196,8 @@ data class StoredChat(
     val lastActivity get() = messages.lastOrNull { !it.kind.isSilent }?.sentAt ?: openedAt
 
     private fun isUnread(message: StoredMessage) = message.isNews && (message.serverId ?: 0) > readId
+
+    val hasMyWords get() = wrote || messages.any { it.mine && it.serverId != null && !it.kind.isSilent }
 
     /** Ids das outras pessoas que participam agora. */
     val people get() = if (group) members.filter { it.active }.map { it.id } else listOfNotNull(peer?.id)

@@ -94,16 +94,25 @@ def login():
 login(); tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começar a conversar'); time.sleep(3); tap('Allow')
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
 tap('Mensagem'); typ('historico importante'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); bia.say('Anotado!',False); time.sleep(2); back(2)
-tap('Nova conversa'); tap('Novo grupo'); tap('Nome do grupo'); typ('Praia'); tap('Usuário da pessoa'); typ('caio'); back(); tap('Criar grupo'); time.sleep(4); caio.read(); caio.say('Chego às dez'); time.sleep(2); back(); time.sleep(1); back() if has('Mensagem') else None
-start()
-bf=face('/tmp/b.jpg',(47,111,126),(150,90,60),(30,15,20)); bia.say('',False,event='profile',photo=small(bf,'/tmp/bs.jpg'),photo_at=now())
-cols=[(245,138,107),(143,201,217),(255,182,39),(122,35,80),(47,111,126),(217,203,239),(243,166,184)]
-for i,c in enumerate(cols):
-    im=Image.new('RGB',(900,700),c); d=ImageDraw.Draw(im); d.rectangle([0,450,900,700],fill=cols[(i+3)%7]); d.ellipse([500,140,720,360],fill=(255,243,214)); im.save('/tmp/p.jpg')
-    bia.say(f'Foto {i+1}',False,file=sfile(bia,open('/tmp/p.jpg','rb').read(),False,type='photo',width=900,height=700))
-g=caio.chat(True)['id']
-tap('Praia'); tap('Praia'); tap('Adicionar pessoas'); tap('Bia Nogueira'); tap('Adicionar'); time.sleep(3); back(2); time.sleep(1)
-tap('Bia Nogueira'); time.sleep(3); shot('1-conversa'); print('CORTE',has('mensagens novas'))
-tap('Bia Nogueira'); time.sleep(1); back(2); bia.say('Só esta',False); time.sleep(2); tap('Bia Nogueira'); time.sleep(2); shot('2-uma'); print('UMA',has('1 mensagem nova'))
-tap('Voltar'); [bia.say(f'Texto {i}',False) for i in range(16)]; time.sleep(2); tap('Bia Nogueira'); time.sleep(2); shot('3-textos'); print('TEXTOS',has('16 mensagens novas'))
+
+caio2=caio
+def moment(p,im,cap,mins=0):
+    import io; b=io.BytesIO(); im.save(b,'JPEG'); k=os.urandom(32); i=str(uuid.uuid4()); n=os.urandom(12)
+    u.urlopen(u.Request(API+f"/moments/{i}",method='PUT',data=n+AESGCM(k).encrypt(n,b.getvalue(),i.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
+    p.read(False); c=p.chat(False); g=c['generation']; m=str(uuid.uuid4()); at=now()-mins*60000
+    call('POST',f"/chats/{c['id']}/messages",p.t,{'client_id':m,'generation':g,'silent':True,'payload':b64(p.d.encrypt(p.g[(c['id'],g)],json.dumps({'id':m,'text':cap,'sent_at':at,'event':'moment','target':i,'moment':{'type':'photo','id':i,'key':b64(k),'width':im.width,'height':im.height}}).encode()))}); return i
+def praia(c,d):
+    im=Image.new('RGB',(900,1400),c); q=ImageDraw.Draw(im); q.rectangle([0,900,900,1400],fill=d); q.ellipse([480,300,760,580],fill=(255,243,214)); return im
+start(); tap('Nova conversa'); tap('Usuário da pessoa'); typ('caio'); tap('Abrir conversa',True); time.sleep(3); tap('Mensagem'); typ('oi caio'); tap('Enviar'); time.sleep(3); back(2); caio.read(False)
+im=praia((255,182,39),(47,111,126)); im.save('/tmp/m.jpg'); adb('push','/tmp/m.jpg','/sdcard/Pictures/m.jpg'); adb('shell','content','call','--uri','content://media','--method','scan_volume','--arg','external_primary')
+tap('Momentos'); shot('1-vazio'); tap('Novo momento'); tap('Galeria'); pick(); shot('2-previa'); print('VAI PARA 2',has('Vai para 2 pessoas')); tap('Escolher'); shot('3-quem-ve'); back(); tap('Legenda'); typ('Fim de tarde'); back(); tap('Publicar momento'); time.sleep(4); shot('4-publicado')
+for p in (bia,caio):
+    r=p.read(False); print('RECEBEU',[x[0] for x in r])
+mid=db('select id from moments'); print('NO SERVIDOR',mid)
+cs=[c for c in call('GET','/chats?groups=true',bia.t) if not c['group']][0]; bia.say('',False,event='moment_seen',target=mid); time.sleep(2)
+moment(bia,praia((245,138,107),(122,35,80)),'Olha esse mar',12); moment(bia,praia((143,201,217),(47,111,126)),'',5); moment(caio,praia((217,203,239),(122,35,80)),'Serra',40); time.sleep(4); shot('5-novidades'); print('PONTO',has('Há novidades'))
+tap('Bia'); time.sleep(.3); adb('shell','input','swipe','600','1200','600','1200','2500') if False else None; open('shots/6-aberto.png','wb').write(adb('exec-out','screencap','-p')); time.sleep(16); shot('7-depois'); print('CHEGOU AO FIM',has('Já vistos'),'SEM PONTO',not has('Há novidades')); print('BIA SOUBE',[x[0] for x in bia.read(False)],'CAIO SOUBE',[x[0] for x in caio.read(False)])
+tap('Seu momento'); shot('8-meu'); 
+tap('1 pessoa viu'); time.sleep(1); shot('9-quem-viu'); back(); tap('Apagar momento'); shot('10-apagar'); tap('Apagar',True); time.sleep(3); shot('11-apagado'); print('SERVIDOR DEPOIS',db('select count(*) from moments where id=\''+mid+'\''),'CAIO',[x[0] for x in caio.read(False)])
+tap('Conversas'); shot('12-lista'); print('SEM NAO LIDAS',not has('Não lidas'))
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

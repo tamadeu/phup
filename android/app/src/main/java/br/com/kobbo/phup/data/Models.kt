@@ -120,4 +120,21 @@ data class Call(
     val video: Boolean = false,
 )
 
-data class Moment(val contact: Contact, @param:DrawableRes val image: Int, val age: String, val height: Int)
+data class Moment(
+    val id: String,
+    val photo: MediaFile,
+    val caption: String,
+    val createdAt: Long,
+    val seen: Boolean = false,
+    // Só nos meus.
+    val viewers: List<Contact> = emptyList(),
+    val sending: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** Os momentos de uma pessoa, do mais antigo para o mais novo. */
+data class MomentGroup(val contact: Contact, val moments: List<Moment>, val mine: Boolean = false) {
+    val allSeen get() = mine || moments.all { it.seen }
+}
+
+data class AudienceMember(val contact: Contact, val included: Boolean)

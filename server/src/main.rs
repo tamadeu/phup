@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use phup_server::{App, config::Config, files, hub::Hub, mail::Mailer, push, router};
+use phup_server::{App, config::Config, files, hub::Hub, mail::Mailer, moments, push, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
 use tracing_subscriber::EnvFilter;
@@ -33,6 +33,9 @@ async fn main() -> anyhow::Result<()> {
             hourly.tick().await;
             if let Err(error) = files::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar arquivos vencidos: {error:?}");
+            }
+            if let Err(error) = moments::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar momentos vencidos: {error:?}");
             }
         }
     });

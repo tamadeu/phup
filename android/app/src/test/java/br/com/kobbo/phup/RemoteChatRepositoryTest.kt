@@ -26,6 +26,9 @@ import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.PackageDto
 import br.com.kobbo.phup.data.RelayDto
 import br.com.kobbo.phup.data.RemoteChatRepository
+import br.com.kobbo.phup.data.ReportBody
+import br.com.kobbo.phup.data.ReportDraft
+import br.com.kobbo.phup.data.ReportReason
 import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.Snapshot
 import br.com.kobbo.phup.data.StoredBackup
@@ -135,6 +138,8 @@ private class FakeServer {
     val files = mutableMapOf<String, ByteArray>()
     val backups = mutableMapOf<String, ByteArray>()
     val moments = mutableMapOf<String, ByteArray>()
+    val blocks = mutableSetOf<Pair<String, String>>()
+    val reports = mutableListOf<ReportBody>()
 
     /** Quantas mensagens acordariam o aparelho de alguém. */
     var wakes = 0
@@ -400,6 +405,26 @@ private class FakeServer {
         override suspend fun deleteBackup() {
             check()
             backups -= user
+        }
+
+        override suspend fun blocks(): List<UserDto> {
+            check()
+            return blocks.filter { it.first == user }.map { UserDto(it.second) }
+        }
+
+        override suspend fun block(userId: String) {
+            check()
+            blocks += user to userId
+        }
+
+        override suspend fun unblock(userId: String) {
+            check()
+            blocks -= user to userId
+        }
+
+        override suspend fun report(report: ReportBody) {
+            check()
+            reports += report
         }
 
         override suspend fun relay(): RelayDto {
@@ -1616,5 +1641,40 @@ class RemoteChatRepositoryTest {
         assertEquals(null, beto.phase)
         assertEquals(emptyList<String>(), beto.texts)
         assertEquals(listOf("Chamada de voz não completada"), ana.texts)
+    }
+
+    @Test
+    fun `bloquear vale no aparelho e volta do servidor`() = runTest {
+        val (_, beto) = phones()
+        beto.repository.setBlocked(CHAT, true)
+        runCurrent()
+        assertTrue(beto.chat(CHAT).contact.blocked)
+        assertEquals(setOf("beto" to "ana"), server.blocks)
+        // Outro aparelho da mesma conta fica sabendo pelo servidor.
+        val other = Phone(this, server, "beto", "b2")
+        runCurrent()
+        assertTrue(other.chat(CHAT).contact.blocked)
+        other.repository.setBlocked(CHAT, false)
+        runCurrent()
+        assertTrue(other.chat(CHAT).contact.reachable)
+        assertTrue(server.blocks.isEmpty())
+    }
+
+    @Test
+    fun `denuncia leva so as mensagens da outra pessoa e so quando se escolhe`() = runTest {
+        val (ana, beto) = phones()
+        repeat(7) { ana.say("ofensa $it") }
+        runCurrent()
+        beto.say("para com isso")
+        runCurrent()
+        val report = { message: String?, recent: Boolean -> ReportDraft(CHAT, null, message, ReportReason.Harassment, "", recent) }
+        beto.repository.report(report(null, false))
+        beto.repository.report(report(null, true))
+        beto.repository.report(report(beto.chat(CHAT).messages.find { it.content.summary() == "ofensa 1" }!!.id, false))
+        assertEquals(listOf("ana", "ana", "ana"), server.reports.map { it.userId })
+        assertEquals(
+            listOf(emptyList(), (2..6).map { "ofensa $it" }, listOf("ofensa 1")),
+            server.reports.map { sent -> sent.messages.map { it.text } },
+        )
     }
 }

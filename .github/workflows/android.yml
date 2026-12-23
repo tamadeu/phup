@@ -41,19 +41,26 @@ jobs:
           fi
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/phup.jks"
           echo "PHUP_KEYSTORE=$RUNNER_TEMP/phup.jks" >> "$GITHUB_ENV"
-      - name: Testar e gerar o APK
+      - name: Testar e gerar o app
         env:
           PHUP_KEYSTORE_PASSWORD: ${{ secrets.PHUP_KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew testDebugUnitTest assembleDebug --console=plain 2>&1 | tee build.log
+          ./gradlew testDebugUnitTest assembleRelease bundleRelease --console=plain 2>&1 | tee build.log
       - name: Mostrar os erros no commit
         if: failure()
         run: |
           grep -E '^e: |FAILED|error:|What went wrong|Could not|requires' -A1 build.log | grep -v '^--' | head -10 \
             | while IFS= read -r line; do echo "::error::$line"; done
+      # Para instalar direto no celular.
       - uses: actions/upload-artifact@v4
         with:
-          name: phup-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: phup-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      # Para enviar ao Google Play.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phup-play-store
+          path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error

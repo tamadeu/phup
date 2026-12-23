@@ -2,6 +2,8 @@ package br.com.kobbo.phup.data
 
 import androidx.annotation.DrawableRes
 import java.io.File
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 data class Contact(
     val id: String,
@@ -14,6 +16,48 @@ data class Contact(
     val isSelf: Boolean = false,
     /** Caminho da foto neste aparelho. */
     val photo: String? = null,
+    /** Eu bloqueei. Só em conversas a dois. */
+    val blocked: Boolean = false,
+    /** A pessoa excluiu a conta. */
+    val gone: Boolean = false,
+) {
+    /** Dá para mandar mensagem e ligar. */
+    val reachable get() = !blocked && !gone
+}
+
+@Serializable
+enum class ReportReason(val label: String) {
+    @SerialName("spam")
+    Spam("Spam ou golpe"),
+
+    @SerialName("harassment")
+    Harassment("Assédio ou ofensa"),
+
+    @SerialName("violence")
+    Violence("Ameaça ou violência"),
+
+    @SerialName("sexual")
+    Sexual("Conteúdo sexual que não pedi"),
+
+    @SerialName("child_safety")
+    ChildSafety("Risco a criança ou adolescente"),
+
+    @SerialName("impersonation")
+    Impersonation("Finge ser outra pessoa"),
+
+    @SerialName("other")
+    Other("Outro motivo"),
+}
+
+class ReportDraft(
+    val chatId: String,
+    /** Quem é denunciado. Sem ele, quem escreveu a mensagem ou a outra pessoa da conversa. */
+    val userId: String?,
+    val messageId: String?,
+    val reason: ReportReason,
+    val details: String,
+    /** Mostrar as últimas mensagens da pessoa. */
+    val recent: Boolean,
 )
 
 sealed interface Content {

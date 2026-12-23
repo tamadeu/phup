@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
 private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
     val accounts = app.accounts
     if (accounts == null) {
-        PhupNavigation(app.demoRepository, app.theme, requestedChat, onLogout = null)
+        PhupNavigation(app.demoRepository, app.theme, requestedChat, onLogout = null, onDeleteAccount = null)
         return
     }
     val state by accounts.state.collectAsStateWithLifecycle()
@@ -55,10 +55,17 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
         is AccountState.Ready -> key(current) {
             NotificationPermission()
             WithCallBar(app.calls) {
-                PhupNavigation(current.repository, app.theme, requestedChat) {
-                    Notifier.cancelAll(app)
-                    accounts.logout()
-                }
+                PhupNavigation(
+                    current.repository, app.theme, requestedChat,
+                    onLogout = {
+                        Notifier.cancelAll(app)
+                        accounts.logout()
+                    },
+                    onDeleteAccount = {
+                        accounts.deleteAccount()
+                        Notifier.cancelAll(app)
+                    },
+                )
             }
         }
     }

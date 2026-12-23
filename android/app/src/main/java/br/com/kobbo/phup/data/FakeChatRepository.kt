@@ -22,11 +22,11 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     private val replyCount = AtomicLong(0)
     private val replies = listOf("Perfeito!", "Tô anotando aqui", "Combinado, te ligo mais tarde")
 
-    private val bia = Contact("bia", "Bia Nogueira", R.drawable.avatar_bia)
-    private val caio = Contact("caio", "Caio Duarte", R.drawable.avatar_caio)
-    private val mae = Contact("mae", "Mãe", R.drawable.avatar_mae)
-    private val rafa = Contact("rafa", "Rafa Lima", R.drawable.avatar_rafa)
-    private val ines = Contact("ines", "Inês Prado", R.drawable.avatar_ines)
+    private val bia = Contact("bia", "Bia Nogueira", R.drawable.avatar_bia, username = "bia")
+    private val caio = Contact("caio", "Caio Duarte", R.drawable.avatar_caio, username = "caio")
+    private val mae = Contact("mae", "Mãe", R.drawable.avatar_mae, username = "mae")
+    private val rafa = Contact("rafa", "Rafa Lima", R.drawable.avatar_rafa, username = "rafa")
+    private val ines = Contact("ines", "Inês Prado", R.drawable.avatar_ines, username = "ines")
     private val trilha = Contact("trilha", "Trilha de domingo", R.drawable.avatar_trilha, isGroup = true)
     private val predio = Contact("predio", "Vizinhos do 402", R.drawable.avatar_predio, isGroup = true)
     private val vinil = Contact("vinil", "Clube do vinil", R.drawable.scene_vinil, isGroup = true)
@@ -99,6 +99,12 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     override val callSignals = emptyFlow<CallSignal>()
 
     override fun sendCallSignal(chatId: String, step: CallStep, note: CallNote) = Unit
+
+    override suspend fun setBlocked(chatId: String, blocked: Boolean) {
+        updateChat(chatId) { it.copy(contact = it.contact.copy(blocked = blocked)) }
+    }
+
+    override suspend fun report(report: ReportDraft) = Unit
 
     override suspend fun relay(): RelayDto = error("indisponível na demonstração")
 

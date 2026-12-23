@@ -77,6 +77,7 @@ fun HomeScreen(
     scheme: Scheme,
     onAppearance: () -> Unit,
     onBackup: () -> Unit,
+    onPrivacy: () -> Unit,
     onNewGroup: () -> Unit,
     onLogout: (() -> Unit)?,
     onOpenMoment: (String) -> Unit,
@@ -99,10 +100,14 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
             when (tab) {
-                Tab.Chats -> ChatsTab(chats, onOpenChat, onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo })
+                Tab.Chats -> ChatsTab(
+                    chats, onOpenChat,
+                    onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
+                    onCamera = { if (repository.demo) context.notReady() else attaching = true },
+                )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) context.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onPrivacy, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -128,7 +133,7 @@ fun HomeScreen(
     if (picking) {
         ContactPicker(
             title = tab.action,
-            contacts = chats.map { it.contact }.filterNot { it.isSelf || (tab == Tab.Calls && it.isGroup && !repository.demo) }.sortedBy { it.name },
+            contacts = chats.map { it.contact }.filterNot { it.isSelf || (tab == Tab.Calls && !repository.demo && (it.isGroup || !it.reachable)) }.sortedBy { it.name },
             self = if (tab == Tab.Chats && !repository.demo) me else null,
             onSelf = {
                 picking = false
@@ -182,12 +187,11 @@ private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, conte
 // Conversas
 
 @Composable
-private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions: ((String) -> Unit)?) {
+private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions: ((String) -> Unit)?, onCamera: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val visible = chats.filter { it.contact.name.contains(query.trim(), ignoreCase = true) }
     val (unread, others) = visible.partition { it.unread > 0 }
     val sections = listOf("Não lidas" to unread, "Recentes" to others).filter { it.second.isNotEmpty() }
-    val context = LocalContext.current
 
     TabPage(
         header = {
@@ -198,7 +202,7 @@ private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions:
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PageTitle("Phup")
-                    RoundButton(PhupIcons.Camera, "Abrir câmera", { context.notReady() }, background = PhupColors.Field)
+                    RoundButton(PhupIcons.Camera, "Novo momento", onCamera, background = PhupColors.Field)
                 }
                 SearchField(query) { query = it }
             }
@@ -498,7 +502,7 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
                             )
                         }
                         RoundButton(
-                            icon = if (call.video) PhupIcons.Video else PhupIcons.Phone,
+                            icon = PhupIcons.Phone,
                             label = "Ligar para ${call.contact.name}",
                             onClick = { onCall(call.contact.id) },
                             background = PhupColors.Soft,
@@ -534,6 +538,7 @@ private fun YouTab(
     onAppearance: () -> Unit,
     repository: ChatRepository,
     onBackup: () -> Unit,
+    onPrivacy: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
 ) {
@@ -564,12 +569,11 @@ private fun YouTab(
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
                 Setting(PhupIcons.Bell, "Notificações") { Notifier.openSettings(context) }
-                Setting(PhupIcons.Shield, "Privacidade")
-                Setting(PhupIcons.Devices, "Aparelhos conectados")
+                Setting(PhupIcons.Shield, "Privacidade", onClick = onPrivacy)
             }
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
-                Setting(PhupIcons.Help, "Ajuda")
-                Setting(PhupIcons.Plus, "Convidar amigos")
+                Setting(PhupIcons.Help, "Ajuda") { context.askForHelp() }
+                Setting(PhupIcons.Plus, "Convidar amigos") { context.inviteFriends(me.username) }
                 if (onLogout != null) Setting(PhupIcons.Exit, "Sair") { leaving = true }
             }
         }
@@ -615,12 +619,11 @@ private fun LogoutDialog(hasBackup: Boolean, backupNow: suspend () -> Unit, onDi
 }
 
 @Composable
-private fun Setting(icon: ImageVector, title: String, value: String = "", onClick: (() -> Unit)? = null) {
-    val context = LocalContext.current
+private fun Setting(icon: ImageVector, title: String, value: String = "", onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick?.invoke() ?: context.notReady() }
+            .clickable(onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

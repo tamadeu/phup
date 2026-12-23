@@ -58,6 +58,8 @@ fun ContactScreen(
     val contact = chat.contact
     var showingCode by rememberSaveable { mutableStateOf(false) }
     var clearing by rememberSaveable { mutableStateOf(false) }
+    var blocking by rememberSaveable { mutableStateOf(false) }
+    var reporting by rememberSaveable { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     val inCommon = if (contact.username == null) {
         emptyList()
@@ -99,15 +101,27 @@ fun ContactScreen(
                     }
                 }
                 Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
-                    if (!contact.isSelf) ActionRow(PhupIcons.Phone, "Ligar", onClick = onCall)
-                    if (!contact.isSelf) ActionRow(PhupIcons.Shield, "Código de segurança") { showingCode = true }
+                    if (!contact.isSelf && contact.reachable) ActionRow(PhupIcons.Phone, "Ligar", onClick = onCall)
+                    if (!contact.isSelf && !contact.gone) ActionRow(PhupIcons.Shield, "Código de segurança") { showingCode = true }
                     ActionRow(PhupIcons.Trash, "Apagar conversa", danger = true) { clearing = true }
+                }
+                if (!contact.isSelf) {
+                    Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
+                        if (!contact.gone) {
+                            ActionRow(PhupIcons.Close, if (contact.blocked) "Desbloquear" else "Bloquear", danger = !contact.blocked) { blocking = true }
+                        }
+                        ActionRow(PhupIcons.Alert, "Denunciar", danger = true) { reporting = true }
+                    }
                 }
             }
         }
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
     }
     if (showingCode) SecurityDialog(contact.name, repository.securityCode(chatId)) { showingCode = false }
+    if (blocking) BlockDialog(contact, repository) { blocking = false }
+    if (reporting) {
+        ReportSheet(repository, chatId, contact.name, canBlock = contact.reachable) { reporting = false }
+    }
     if (clearing) ClearChatDialog(chat, onDismiss = { clearing = false }, onClear)
 }
 

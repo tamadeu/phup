@@ -66,6 +66,12 @@ interface ChatRepository {
     fun setGroupPhoto(chatId: String, jpeg: ByteArray?)
     fun setMyPhoto(jpeg: ByteArray?)
 
+    // Segurança
+
+    /** Só em conversas a dois. A outra pessoa não é avisada. */
+    suspend fun setBlocked(chatId: String, blocked: Boolean)
+    suspend fun report(report: ReportDraft)
+
     // Apagar
 
     /** Com [everyone], some também dos outros aparelhos; só vale para as próprias mensagens. */

@@ -68,8 +68,8 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.13.0"
+        versionCode = 14
+        versionName = "1.0.0"
         // Os mesmos processadores da criptografia.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
@@ -84,13 +84,15 @@ android {
     }
 
     // Uma chave fixa permite instalar uma versão por cima da outra sem perder as conversas.
+    // A mesma vale para teste e para a loja. Sem ela, a versão da loja sai sem assinatura.
     System.getenv("PHUP_KEYSTORE")?.takeIf { it.isNotEmpty() }?.let { path ->
-        signingConfigs.getByName("debug") {
+        val fixed = signingConfigs.getByName("debug") {
             storeFile = file(path)
             storePassword = System.getenv("PHUP_KEYSTORE_PASSWORD")
             keyAlias = "phup"
             keyPassword = System.getenv("PHUP_KEYSTORE_PASSWORD")
         }
+        buildTypes.getByName("release") { signingConfig = fixed }
     }
 
     buildFeatures {

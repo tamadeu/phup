@@ -34,13 +34,31 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
                 onCall = openCall,
                 scheme = scheme,
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
+                onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onLogout = onLogout,
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
             )
         }
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
-            ChatScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack, openCall)
+            val id = entry.arguments?.getString("id").orEmpty()
+            ChatScreen(repository, id, nav::popBackStack, openCall) { nav.navigate("group/$id") { launchSingleTop = true } }
+        }
+        composable("group/new") {
+            NewGroupScreen(repository, nav::popBackStack) { nav.navigate("chat/$it") { popUpTo("home") } }
+        }
+        composable("group/{id}") { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            GroupInfoScreen(
+                repository = repository,
+                chatId = id,
+                onBack = nav::popBackStack,
+                onAdd = { nav.navigate("group/$id/add") { launchSingleTop = true } },
+                onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
+            )
+        }
+        composable("group/{id}/add") { entry ->
+            AddPeopleScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
         }
         composable("call/{id}") { entry ->
             CallScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)

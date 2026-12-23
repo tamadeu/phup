@@ -36,6 +36,8 @@ object PhupIcons {
     val Pause = icon("M7 5h3v14H7zM14 5h3v14h-3z", filled = true)
     val Ticks = icon("M3 13l4 4 7-9M11 16l1 1 8-9")
     val Close = icon("M6 6l12 12M18 6L6 18")
+    val Pencil = icon("M4 20l1-4L16 5l3 3L8 19zM14 7l3 3")
+    val People = icon("M6 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 19c0-7 12-7 12 0zM16 5.500a3 3 0 0 1 0 5M18 19h3c0-3-1.500-5-4-5.500")
     val Trash = icon("M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5")
     val Gallery = icon("M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M14.500 9v.1")
     val Tick = icon("M5 13l4.500 4.500L19 7")

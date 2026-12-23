@@ -71,6 +71,7 @@ fun HomeScreen(
     onCall: (String) -> Unit,
     scheme: Scheme,
     onAppearance: () -> Unit,
+    onNewGroup: () -> Unit,
     onLogout: (() -> Unit)?,
     onOpenMoment: (Int) -> Unit,
 ) {
@@ -108,6 +109,10 @@ fun HomeScreen(
             onSelf = {
                 picking = false
                 onOpenChat(repository.openSelfChat())
+            },
+            onNewGroup = {
+                picking = false
+                onNewGroup()
             },
             startChat = if (tab == Tab.Chats && !repository.demo) repository::startChat else null,
             onStarted = {
@@ -312,6 +317,7 @@ private fun ContactPicker(
     contacts: List<Contact>,
     self: Profile?,
     onSelf: () -> Unit,
+    onNewGroup: () -> Unit,
     startChat: (suspend (String) -> String)?,
     onStarted: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -322,6 +328,24 @@ private fun ContactPicker(
         if (startChat != null) UsernameField(startChat, onStarted)
         LazyColumn {
             if (self != null) {
+                item(key = "grupo") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = onNewGroup).padding(horizontal = 20.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(PhupColors.Soft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(PhupIcons.People, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(22.dp))
+                        }
+                        Column {
+                            Text("Novo grupo", style = MaterialTheme.typography.titleMedium)
+                            Text("Até 50 pessoas", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+                        }
+                    }
+                }
                 item(key = "você") {
                     Row(
                         Modifier.fillMaxWidth().clickable(onClick = onSelf).padding(horizontal = 20.dp, vertical = 8.dp),

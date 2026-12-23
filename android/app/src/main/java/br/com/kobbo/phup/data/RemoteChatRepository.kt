@@ -32,10 +32,21 @@ import kotlinx.serialization.Serializable
 import uniffi.phup_crypto.CryptoException
 import uniffi.phup_crypto.Device
 import uniffi.phup_crypto.InternalException
+import uniffi.phup_crypto.Invitee
 
 /** O que vai dentro da criptografia. */
 @Serializable
-private class Body(val id: String, val text: String, val sentAt: Long, val file: BodyFile? = null)
+private class Body(
+    val id: String,
+    val text: String,
+    val sentAt: Long,
+    val file: BodyFile? = null,
+    /** "created", "renamed" ou "title", quando a mensagem é sobre o próprio grupo. */
+    val event: String? = null,
+    // Toda mensagem de grupo leva o nome dele, que o servidor não conhece. Vale o mais recente.
+    val title: String? = null,
+    val titleAt: Long = 0,
+)
 
 @Serializable
 private class BodyFile(
@@ -104,12 +115,15 @@ class RemoteChatRepository(
         .map(::toChats)
         .stateIn(scope, SharingStarted.Eagerly, toChats(stored.value))
 
-    private val _typing = MutableStateFlow(emptySet<String>())
+    private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
     private val typingTimeouts = HashMap<String, Job>()
     private var lastTypingSent = 0L
     private var registeredPush: String? = null
     private val syncing = Mutex()
+
+    /** Repetir a criação depois de uma falha de rede não pode criar dois grupos. */
+    private var newGroupId = UUID.randomUUID().toString()
     private val outbox = Channel<Unit>(Channel.CONFLATED)
     private val downloads = Channel<Unit>(Channel.CONFLATED)
 
@@ -210,9 +224,49 @@ class RemoteChatRepository(
         return chat.id
     }
 
-    override fun securityCode(chatId: String): String? {
+    override suspend fun createGroup(title: String, usernames: List<String>): String {
+        val chat = syncing.withLock {
+            api.createGroup(newGroupId, usernames).also { addChat(it, invited = false) }
+        }
+        newGroupId = UUID.randomUUID().toString()
+        announce(chat.id, Kind.GroupCreated, title)
+        return chat.id
+    }
+
+    override suspend fun addMembers(chatId: String, usernames: List<String>) {
+        syncing.withLock { sync(api.addMembers(chatId, usernames)) }
+        // Já abre as chaves novas e conta o nome do grupo a quem entrou.
+        find(chatId)?.let { announce(chatId, Kind.GroupTitle, it.title) }
+    }
+
+    override suspend fun removeMember(chatId: String, userId: String) {
+        api.removeMember(chatId, userId)
+        sync()
+    }
+
+    override suspend fun makeAdmin(chatId: String, userId: String) {
+        api.makeAdmin(chatId, userId)
+        sync()
+    }
+
+    override suspend fun leaveGroup(chatId: String) = syncing.withLock {
+        api.removeMember(chatId, user.id)
+        commit(chatId) { it.leave("Você saiu do grupo.") }
+    }
+
+    override fun renameGroup(chatId: String, title: String) = announce(chatId, Kind.GroupRenamed, title)
+
+    /** Muda o nome do grupo aqui e conta aos outros em uma mensagem cifrada. */
+    private fun announce(chatId: String, kind: Kind, title: String) {
+        val name = title.trim().take(MAX_TITLE)
+        commit(chatId) { if (kind == Kind.GroupTitle) it else it.copy(title = name, titleAt = clock()) }
+        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), kind, mine = true, name, clock()))
+    }
+
+    override fun securityCode(chatId: String, userId: String?): String? {
         val chat = find(chatId)?.takeIf { !it.isSelf } ?: return null
-        return chat.peerKey?.let { device.safetyNumber(chat.peer.id, it) }
+        val person = userId ?: chat.peer?.id ?: return null
+        return chat.keyOf(person)?.let { device.safetyNumber(person, it) }
     }
 
     // Conexão
@@ -257,7 +311,7 @@ class RemoteChatRepository(
                 return@async Result.failure(e)
             }
             val news = stored.value.filter { chat ->
-                chat.unread > 0 && chat.messages.any { !it.mine && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
+                chat.unread > 0 && chat.messages.any { it.isNews && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
             }
             Result.success(toChats(news))
         }
@@ -281,11 +335,18 @@ class RemoteChatRepository(
 
     /** Busca o que mudou enquanto o app esteve desconectado. */
     private suspend fun sync() = syncing.withLock {
-        for (remote in api.chats()) sync(remote)
+        val known = stored.value.filter { it.group && !it.left }.map { it.id }
+        val remote = api.chats()
+        for (chat in remote) sync(chat)
+        for (id in known - remote.map { it.id }.toSet()) {
+            commit(id) { if (it.left) it else it.leave("Você não está mais no grupo.") }
+        }
     }
 
     private suspend fun sync(remote: ChatDto) {
         addChat(remote)
+        // Antes das mensagens, que podem ser de quem acabou de entrar.
+        commit(remote.id) { it.updatePeople(remote) }
         while (true) {
             val from = find(remote.id)!!.syncedId
             if (from >= remote.lastId) break
@@ -295,7 +356,6 @@ class RemoteChatRepository(
         }
         commit(remote.id) { local ->
             var chat = local.copy(
-                peer = remote.peer,
                 peerDeliveredId = maxOf(local.peerDeliveredId, remote.peerDeliveredId),
                 peerReadId = maxOf(local.peerReadId, remote.peerReadId),
             )
@@ -303,15 +363,56 @@ class RemoteChatRepository(
             if (mine != null && remote.ready && mine.generation == remote.generation) {
                 chat = chat.adopt(mine) // o servidor aceitou, mas a resposta se perdeu
             }
+            if (chat.group) chat = chat.requeueLost(remote.members.filter { it.id != user.id })
             if (remote.ready) {
                 chat.copy(needsGroup = remote.generation !in chat.groups)
             } else {
                 if (chat.candidate != null && chat.candidate.generation <= remote.generation) chat = chat.dropCandidate()
-                chat.requeueUndelivered().copy(needsGroup = true)
+                if (!chat.group) chat = chat.requeueUndelivered()
+                chat.copy(needsGroup = true)
             }
         }
         acknowledge(remote.id)
     }
+
+    private fun StoredChat.updatePeople(remote: ChatDto): StoredChat {
+        val others = remote.members.filter { it.id != user.id }
+        if (!group) {
+            val same = others.find { it.id == peer?.id } ?: return this
+            return copy(peer = UserDto(same.id, same.username, same.name))
+        }
+        val now = others.map { StoredMember(it.id, it.username, it.name, it.admin) }
+        val ids = now.map { it.id }.toSet()
+        val gone = members.filter { it.id !in ids }
+        val notices = buildList {
+            if (left) add("Você voltou ao grupo.")
+            now.filter { it.id !in people }.forEach { add("${it.label} entrou no grupo.") }
+            gone.filter { it.active }.forEach { add("${it.label} saiu do grupo.") }
+        }
+        return copy(
+            members = now + gone.map { it.copy(active = false, admin = false) },
+            admin = remote.members.any { it.id == user.id && it.admin },
+            left = false,
+            messages = messages + notices.map(::notice),
+        )
+    }
+
+    /** O histórico fica; as chaves, não. */
+    private fun StoredChat.leave(reason: String): StoredChat {
+        val chat = dropCandidate()
+        chat.groups.values.forEach { crypto { device.deleteGroup(it) } }
+        return chat.copy(
+            groups = emptyMap(),
+            left = true,
+            admin = false,
+            needsGroup = true,
+            broken = false,
+            messages = messages.map { if (it.pending) it.with(failed = true, payload = null) else it } + notice(reason),
+        )
+    }
+
+    private fun notice(text: String) =
+        StoredMessage(UUID.randomUUID().toString(), Kind.Notice, mine = false, text, clock())
 
     private suspend fun onEvent(event: EventDto) {
         when (event) {
@@ -334,11 +435,17 @@ class RemoteChatRepository(
             }
             is EventDto.Typing -> {
                 typingTimeouts.remove(event.chatId)?.cancel()
-                _typing.update { it + event.chatId }
+                val chat = find(event.chatId) ?: return
+                val label = if (chat.group) "${chat.nameOf(event.userId).substringBefore(' ')} está digitando…" else "digitando…"
+                _typing.update { it + (event.chatId to label) }
                 typingTimeouts[event.chatId] = scope.launch {
                     delay(5_000)
                     _typing.update { it - event.chatId }
                 }
+            }
+            is EventDto.Members -> {
+                sync()
+                outbox.trySend(Unit)
             }
         }
     }
@@ -350,7 +457,7 @@ class RemoteChatRepository(
 
     /** Conta ao servidor o que já está guardado aqui; só então ele apaga da fila. */
     private suspend fun acknowledge(chatId: String) {
-        val chat = find(chatId) ?: return
+        val chat = find(chatId)?.takeIf { !it.left } ?: return
         if (chat.readId > chat.ackedReadId) {
             api.receipt(chatId, chat.readId, read = true)
             commit(chatId) { it.copy(ackedReadId = maxOf(it.ackedReadId, chat.readId), ackedId = maxOf(it.ackedId, chat.readId)) }
@@ -364,7 +471,7 @@ class RemoteChatRepository(
     // Receber
 
     private fun receive(envelope: EnvelopeDto) = commit(envelope.chatId) { chat ->
-        if (envelope.id <= chat.syncedId || envelope.senderId != chat.peer.id) return@commit chat
+        if (envelope.id <= chat.syncedId || (!chat.group && envelope.senderId != chat.peer?.id)) return@commit chat
         val opened = when (envelope.kind) {
             "welcome" -> chat.join(envelope)
             "message" -> chat.open(envelope)
@@ -374,10 +481,10 @@ class RemoteChatRepository(
     }
 
     private fun StoredChat.join(envelope: EnvelopeDto): StoredChat {
-        val group = crypto { device.joinGroup(envelope.payload, peer.id) }
+        val group = crypto { device.joinGroup(envelope.payload, envelope.senderId, pair = !group) }
             ?: return copy(needsGroup = true, broken = true)
         val chat = if (candidate != null && candidate.generation <= envelope.generation) dropCandidate() else this
-        return chat.withGroup(envelope.generation, group.id, group.peerKey)
+        return chat.withGroup(envelope.generation, group.id, group.members.associate { it.userId to it.key })
     }
 
     private fun StoredChat.open(envelope: EnvelopeDto): StoredChat {
@@ -385,7 +492,8 @@ class RemoteChatRepository(
         val chat = if (candidate?.generation == envelope.generation) adopt(candidate) else this
         val body = chat.groups[envelope.generation]
             ?.let { group -> crypto { device.decrypt(group, envelope.payload) } }
-            ?.let { runCatching { ApiJson.decodeFromString<Body>(it.decodeToString()) }.getOrNull() }
+            ?.takeIf { it.sender == envelope.senderId }
+            ?.let { runCatching { ApiJson.decodeFromString<Body>(it.plaintext.decodeToString()) }.getOrNull() }
             ?.takeIf { it.id == envelope.clientId && it.file?.isValid() != false }
         val file = body?.file
         if (file != null) downloads.trySend(Unit)
@@ -393,12 +501,16 @@ class RemoteChatRepository(
             key = envelope.clientId,
             kind = when {
                 body == null -> Kind.Unreadable
+                group && body.event == "created" -> Kind.GroupCreated
+                group && body.event == "renamed" -> Kind.GroupRenamed
+                group && body.event == "title" -> Kind.GroupTitle
                 file == null -> Kind.Text
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
             },
             mine = false,
             text = body?.text.orEmpty(),
+            author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
             file = file?.let {
@@ -409,7 +521,12 @@ class RemoteChatRepository(
                 )
             },
         )
+        // Um horário no futuro impediria qualquer mudança de nome depois desta.
+        val titleAt = minOf(body?.titleAt ?: 0, envelope.sentAt)
+        val renamed = group && !body?.title.isNullOrBlank() && titleAt > chat.titleAt
         return chat.copy(
+            title = if (renamed) body!!.title!!.take(MAX_TITLE) else chat.title,
+            titleAt = if (renamed) titleAt else chat.titleAt,
             messages = chat.messages + message,
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
@@ -461,34 +578,34 @@ class RemoteChatRepository(
     // Grupos
 
     private fun StoredChat.adopt(candidate: Candidate) =
-        copy(candidate = null).withGroup(candidate.generation, candidate.groupId, candidate.peerKey)
+        copy(candidate = null).withGroup(candidate.generation, candidate.groupId, candidate.keys)
 
     private fun StoredChat.dropCandidate(): StoredChat {
         candidate?.let { crypto { device.deleteGroup(it.groupId) } }
         return copy(candidate = null)
     }
 
-    private fun StoredChat.withGroup(generation: Int, groupId: String, peerKey: String): StoredChat {
+    private fun StoredChat.withGroup(generation: Int, groupId: String, keys: Map<String, String>): StoredChat {
         val all = groups + (generation to groupId)
         val kept = all.keys.sorted().takeLast(2).toSet()
         all.filterKeys { it !in kept }.values.forEach { old -> crypto { device.deleteGroup(old) } }
+        // Alguém que entrou e saiu enquanto este aparelho estava desligado: não some da história.
+        val strangers = if (group) keys.keys - members.map { it.id }.toSet() else emptySet()
+        val moved = keys.filter { (id, key) -> keyOf(id).let { it != null && it != key } }.keys
+        val notices = strangers.map { "Alguém que já saiu também participou do grupo." } +
+            moved.map { "${nameOf(it)} entrou em outro aparelho. O código de segurança mudou." }
         val chat = copy(
             groups = all.filterKeys { it in kept },
-            peerKey = peerKey,
+            peerKeys = peerKeys + keys,
             groupSince = clock(),
             sentInGroup = 0,
             needsGroup = false,
             broken = false,
+            members = members + strangers.map { StoredMember(it, active = false) },
         )
-        if (this.peerKey == null || this.peerKey == peerKey) return chat
-        val notice = StoredMessage(
-            key = UUID.randomUUID().toString(),
-            kind = Kind.Notice,
-            mine = false,
-            text = "${peer.name ?: "A pessoa"} entrou em outro aparelho. O código de segurança mudou.",
-            sentAt = clock(),
-        )
-        return chat.requeueUndelivered().let { it.copy(messages = it.messages + notice) }
+        // Em grupo, o reenvio espera o servidor dizer o que cada pessoa perdeu.
+        return (if (moved.isEmpty() || group) chat else chat.requeueUndelivered())
+            .let { it.copy(messages = it.messages + notices.map(::notice)) }
     }
 
     /** Devolve `false` se outro grupo tomou a vez e a conversa precisa ser conferida. */
@@ -496,11 +613,16 @@ class RemoteChatRepository(
         val chat = find(chatId)!!
         if (chat.candidate == null) {
             val claimed = api.claim(chatId)
+            // Só entra quem aparece na tela como participante.
+            if (!chat.people.containsAll(claimed.members.map { it.userId })) return false
+            val invited = claimed.members.map { Invitee(it.userId, it.keyPackage) }
+                .let { all -> if (chat.group) all.filter(device::accepts) else all }
             commit(chatId) {
-                val new = device.createGroup(claimed.keyPackage, it.peer.id)
+                val new = device.createGroup(invited)
                 it.copy(
                     candidate = Candidate(
-                        claimed.generation, UUID.randomUUID().toString(), new.group.id, new.group.peerKey, new.welcome,
+                        claimed.generation, UUID.randomUUID().toString(), new.group.id,
+                        new.group.members.associate { member -> member.userId to member.key }, new.welcome,
                     ),
                 )
             }
@@ -543,7 +665,7 @@ class RemoteChatRepository(
     private suspend fun flush(chatId: String): Boolean {
         repeat(MAX_CONFLICTS) {
             if (sendAll(chatId)) return true
-            sync(api.chats().find { it.id == chatId } ?: return true)
+            sync()
         }
         return false
     }
@@ -552,6 +674,7 @@ class RemoteChatRepository(
     private suspend fun sendAll(chatId: String): Boolean {
         while (true) {
             val chat = find(chatId) ?: return true
+            if (chat.left || chat.people.isEmpty()) return true // espera alguém entrar
             val message = chat.messages.firstOrNull { it.pending }
             // Um grupo recém-aberto que já falhou espera um pouco, para os dois lados não trocarem chaves sem parar.
             val repair = chat.broken && clock() - chat.groupSince > REPAIR_INTERVAL
@@ -572,7 +695,7 @@ class RemoteChatRepository(
 
             val generation = chat.generation
             val payload = message.payload?.takeIf { message.generation == generation } ?: run {
-                val body = ApiJson.encodeToString(message.toBody()).encodeToByteArray()
+                val body = ApiJson.encodeToString(message.toBody(chat)).encodeToByteArray()
                 val sealed = device.encrypt(chat.groups.getValue(generation), body)
                 commit(chatId) { c ->
                     c.change(message.key) { it.with(payload = sealed, generation = generation) }
@@ -610,20 +733,41 @@ class RemoteChatRepository(
         commit(chatId) { c -> c.change(message.key) { it.with(failed = true, payload = null) } }
     }
 
-    private fun StoredMessage.toBody() = Body(
+    private fun StoredMessage.toBody(chat: StoredChat) = Body(
         key, text, sentAt,
         file?.let {
             val type = if (kind == Kind.Photo) "photo" else "audio"
             BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
         },
+        event = when (kind) {
+            Kind.GroupCreated -> "created"
+            Kind.GroupRenamed -> "renamed"
+            Kind.GroupTitle -> "title"
+            else -> null
+        },
+        title = chat.title.takeIf { chat.group && it.isNotEmpty() },
+        titleAt = chat.titleAt,
     )
 
     // Estado
 
     private fun find(chatId: String) = stored.value.find { it.id == chatId }
 
-    private fun addChat(remote: ChatDto) = commitAll { all ->
-        if (all.any { it.id == remote.id }) all else all + StoredChat(remote.id, remote.peer, openedAt = clock())
+    private fun addChat(remote: ChatDto, invited: Boolean = true) = commitAll { all ->
+        if (all.any { it.id == remote.id }) return@commitAll all
+        val others = remote.members.filter { it.id != user.id }
+        all + if (remote.group) {
+            StoredChat(
+                id = remote.id,
+                openedAt = clock(),
+                group = true,
+                members = others.map { StoredMember(it.id, it.username, it.name, it.admin) },
+                messages = if (invited) listOf(notice("Você entrou no grupo.")) else emptyList(),
+            )
+        } else {
+            val peer = others.single()
+            StoredChat(remote.id, UserDto(peer.id, peer.username, peer.name), openedAt = clock())
+        }
     }
 
     private fun commit(chatId: String, change: (StoredChat) -> StoredChat) =
@@ -660,44 +804,68 @@ class RemoteChatRepository(
     private fun toChats(all: List<StoredChat>): List<Chat> = all
         .sortedByDescending { it.lastActivity }
         .map { chat ->
-            val name = chat.peer.name ?: chat.peer.username.orEmpty()
+            val messages = chat.messages.filter { it.kind != Kind.GroupTitle }.map { toMessage(chat, it) }
             Chat(
-                contact = if (chat.isSelf) {
-                    Contact(chat.id, "${me.name} (você)", avatar = null, isSelf = true)
-                } else {
-                    Contact(chat.id, name, avatar = null, username = chat.peer.username)
-                },
-                messages = chat.messages.map { message ->
-                    Message(
-                        id = message.key,
-                        content = when (message.kind) {
-                            Kind.Text -> Content.Text(message.text)
-                            Kind.Notice -> Content.Notice(message.text)
-                            Kind.Unreadable -> Content.Unreadable
-                            Kind.Photo -> message.file!!.let {
-                                val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
-                                Content.Photo(message.text, aspect, message.toMediaFile())
-                            }
-                            Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
-                        },
-                        time = time(message.sentAt),
-                        mine = message.mine,
-                        delivery = when {
-                            message.failed -> Delivery.Failed
-                            message.serverId == null -> Delivery.Pending
-                            message.serverId <= chat.peerReadId -> Delivery.Read
-                            message.serverId <= chat.peerDeliveredId -> Delivery.Delivered
-                            else -> Delivery.Sent
-                        },
-                        day = day(message.sentAt),
-                        sentAt = message.sentAt,
-                    )
-                },
-                listTime = chat.messages.lastOrNull()?.sentAt
+                contact = toContact(chat),
+                messages = messages,
+                listTime = messages.lastOrNull()?.sentAt
                     ?.let { if (day(it) == "Hoje") time(it) else day(it) }.orEmpty(),
                 unread = chat.unread,
+                group = if (chat.group) toGroupInfo(chat) else null,
             )
         }
+
+    private fun toContact(chat: StoredChat): Contact = when {
+        chat.isSelf -> Contact(chat.id, "${me.name} (você)", avatar = null, isSelf = true)
+        chat.group -> {
+            val names = chat.members.filter { it.active }.joinToString { it.label.substringBefore(' ') }
+            Contact(chat.id, chat.title.ifEmpty { names }.ifEmpty { "Grupo" }, avatar = null, isGroup = true)
+        }
+        else -> Contact(chat.id, chat.peer?.run { name ?: username }.orEmpty(), avatar = null, username = chat.peer?.username)
+    }
+
+    private fun toGroupInfo(chat: StoredChat): GroupInfo {
+        val others = chat.members.filter { it.active }.map { GroupMember(it.id, it.label, it.username, it.admin, isMe = false) }
+        val mine = GroupMember(user.id, me.name, me.username, chat.admin, isMe = true)
+        val all = if (chat.left) others else others + mine
+        return GroupInfo(
+            all.sortedWith(compareByDescending<GroupMember> { it.admin }.thenBy { it.name.lowercase() }),
+            chat.admin,
+            chat.left,
+        )
+    }
+
+    private fun toMessage(chat: StoredChat, message: StoredMessage): Message {
+        val event = message.isGroupEvent
+        val who = if (message.mine) "Você" else message.author?.let(chat::nameOf)
+        return Message(
+            id = message.key,
+            content = when (message.kind) {
+                Kind.Text -> Content.Text(message.text)
+                Kind.Notice -> Content.Notice(message.text)
+                Kind.GroupCreated -> Content.Notice("$who criou o grupo “${message.text.take(MAX_TITLE)}”.")
+                Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
+                Kind.GroupTitle, Kind.Unreadable -> Content.Unreadable
+                Kind.Photo -> message.file!!.let {
+                    val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
+                    Content.Photo(message.text, aspect, message.toMediaFile())
+                }
+                Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
+            },
+            time = time(message.sentAt),
+            mine = message.mine && !event,
+            author = who.takeIf { !message.mine && !event },
+            delivery = when {
+                message.failed -> Delivery.Failed
+                message.serverId == null -> Delivery.Pending
+                message.serverId <= chat.peerReadId -> Delivery.Read
+                message.serverId <= chat.peerDeliveredId -> Delivery.Delivered
+                else -> Delivery.Sent
+            },
+            day = day(message.sentAt),
+            sentAt = message.sentAt,
+        )
+    }
 
     private fun StoredMessage.toMediaFile(): MediaFile = when {
         file!!.ready -> MediaFile.Ready(mediaFile(this).path)

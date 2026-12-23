@@ -1,6 +1,7 @@
 package br.com.kobbo.phup
 
 import br.com.kobbo.phup.data.ApiException
+import br.com.kobbo.phup.data.ApiJson
 import br.com.kobbo.phup.data.Candidate
 import br.com.kobbo.phup.data.ChatApi
 import br.com.kobbo.phup.data.ChatDto
@@ -13,7 +14,9 @@ import br.com.kobbo.phup.data.EventDto
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.MediaFile
+import br.com.kobbo.phup.data.MemberDto
 import br.com.kobbo.phup.data.PAGE_SIZE
+import br.com.kobbo.phup.data.PackageDto
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.Snapshot
@@ -75,28 +78,50 @@ private class MemoryStore : ChatStore {
     }
 }
 
-/** As mesmas regras do servidor em Rust, para uma conversa entre "ana" e "beto". */
+private class FakeMember(val id: String, var admin: Boolean = false, val joined: Long = 0) {
+    var delivered = joined
+    var read = joined
+    var skipped = joined
+
+    fun toDto() = MemberDto(id, id, id.replaceFirstChar(Char::uppercase), admin, delivered, skipped, joined)
+}
+
+private class FakeChat(val id: String, val group: Boolean, val members: MutableList<FakeMember>) {
+    var generation = 0
+    var ready = false
+    var groupClientId: String? = null
+    var lastId = 0L
+}
+
+/** As mesmas regras do servidor em Rust. "ana" e "beto" já têm uma conversa a dois. */
 private class FakeServer {
     val queue = mutableListOf<EnvelopeDto>()
     val everything = mutableListOf<EnvelopeDto>()
     val files = mutableMapOf<String, ByteArray>()
-    var generation = 0
-    var ready = false
-    private var groupClientId: String? = null
+    private val waiting = mutableMapOf<String, MutableSet<String>>()
+    private val chats = mutableMapOf(CHAT to FakeChat(CHAT, false, mutableListOf(FakeMember("ana"), FakeMember("beto"))))
     private val devices = mutableMapOf<String, FakeApi>()
-    private val delivered = mutableMapOf("ana" to 0L, "beto" to 0L)
-    private val read = mutableMapOf("ana" to 0L, "beto" to 0L)
 
-    private fun other(user: String) = if (user == "ana") "beto" else "ana"
+    val generation get() = chats.getValue(CHAT).generation
+
+    private fun purge() = queue.removeAll { envelope ->
+        chats[envelope.chatId]?.members.orEmpty().none { it.id != envelope.senderId && maxOf(it.delivered, it.skipped) < envelope.id }
+    }
+
+    private fun FakeChat.expire() {
+        ready = false
+        generation++
+    }
 
     /** Uma pessoa entra em um aparelho, e o anterior dela perde a sessão. */
     fun login(user: String): FakeApi {
         devices.remove(user)?.expire()
-        if (ready) {
-            ready = false
-            generation++
+        for (chat in chats.values) {
+            val member = chat.members.find { it.id == user } ?: continue
+            if (chat.lastId > 0) chat.expire()
+            member.skipped = chat.lastId
         }
-        queue.removeAll { it.senderId != user }
+        purge()
         return FakeApi(user).also { devices[user] = it }
     }
 
@@ -128,6 +153,20 @@ private class FakeServer {
             if (expired) throw ApiException(401, "unauthorized", "")
         }
 
+        private fun chat(id: String): FakeChat {
+            check()
+            return chats[id]?.takeIf { chat -> chat.members.any { it.id == user } } ?: throw ApiException(404, "chat_not_found", "")
+        }
+
+        private fun FakeChat.others() = members.filter { it.id != user }
+
+        private fun FakeChat.tell(event: EventDto) = others().forEach { devices[it.id]?.deliver(event) }
+
+        private fun FakeChat.toDto() = ChatDto(
+            id, group, members.map { it.toDto() }, lastId, generation, ready,
+            others().minOfOrNull { it.delivered } ?: 0, others().minOfOrNull { it.read } ?: 0,
+        )
+
         private fun reply() {
             if (loseNextReply) {
                 loseNextReply = false
@@ -152,82 +191,130 @@ private class FakeServer {
             reserve = lastResort
         }
 
+        fun ruinKeys() {
+            packages.clear()
+            reserve = ByteArray(10)
+        }
+
         override suspend fun chats(): List<ChatDto> {
             check()
-            val peer = other(user)
-            return listOf(
-                ChatDto(
-                    CHAT, UserDto(peer, peer, peer.replaceFirstChar(Char::uppercase)), everything.size.toLong(),
-                    generation, ready, delivered.getValue(peer), read.getValue(peer),
-                ),
-            )
+            return chats.values.filter { chat -> chat.members.any { it.id == user } }.map { it.toDto() }
         }
 
-        override suspend fun createChat(username: String) = chats().single()
+        override suspend fun createChat(username: String) = chat(CHAT).toDto()
+
+        override suspend fun createGroup(id: String, usernames: List<String>): ChatDto {
+            check()
+            val chat = chats.getOrPut(id) {
+                FakeChat(id, true, (listOf(FakeMember(user, admin = true)) + usernames.map { FakeMember(it) }).toMutableList())
+            }
+            chat.tell(EventDto.Members(id))
+            reply()
+            return chat.toDto()
+        }
+
+        private fun admin(chatId: String) = chat(chatId).also { chat ->
+            if (chat.members.none { it.id == user && it.admin }) throw ApiException(403, "not_admin", "")
+        }
+
+        override suspend fun addMembers(chatId: String, usernames: List<String>): ChatDto {
+            val chat = admin(chatId)
+            chat.members += usernames.map { FakeMember(it, joined = chat.lastId) }
+            chat.expire()
+            chat.tell(EventDto.Members(chatId))
+            return chat.toDto()
+        }
+
+        override suspend fun removeMember(chatId: String, userId: String) {
+            val chat = if (userId == user) chat(chatId) else admin(chatId)
+            val others = chat.others()
+            chat.members.removeAll { it.id == userId }
+            chat.members.firstOrNull()?.let { if (chat.members.none(FakeMember::admin)) it.admin = true }
+            chat.expire()
+            purge()
+            others.forEach { devices[it.id]?.deliver(EventDto.Members(chatId)) }
+        }
+
+        override suspend fun makeAdmin(chatId: String, userId: String) {
+            val chat = admin(chatId)
+            chat.members.first { it.id == userId }.admin = true
+            chat.tell(EventDto.Members(chatId))
+        }
 
         override suspend fun claim(chatId: String): ClaimDto {
-            check()
-            val device = devices[other(user)]
-            val data = device?.packages?.removeFirstOrNull() ?: device?.reserve
-                ?: throw ApiException(409, "peer_without_device", "")
-            return ClaimDto(generation + 1, data)
+            val chat = chat(chatId)
+            val claimed = chat.others().mapNotNull { member ->
+                val device = devices[member.id]
+                (device?.packages?.removeFirstOrNull() ?: device?.reserve)?.let { PackageDto(member.id, it) }
+            }
+            if (claimed.isEmpty()) throw ApiException(409, "peer_without_device", "")
+            return ClaimDto(chat.generation + 1, claimed)
         }
 
-        private fun post(kind: String, clientId: String, payload: ByteArray): EnvelopeDto {
-            val envelope = EnvelopeDto(everything.size + 1L, CHAT, user, clientId, kind, generation, payload, Long.MAX_VALUE)
+        private fun FakeChat.post(kind: String, clientId: String, payload: ByteArray): EnvelopeDto {
+            val envelope = EnvelopeDto(everything.size + 1L, id, user, clientId, kind, generation, payload, Long.MAX_VALUE)
             queue += envelope
             everything += envelope
-            devices[other(user)]?.deliver(EventDto.Envelope(envelope))
+            lastId = envelope.id
+            tell(EventDto.Envelope(envelope))
             return envelope
         }
 
         override suspend fun openGroup(chatId: String, group: Candidate) {
-            check()
-            if (ready && generation == group.generation && groupClientId == group.clientId) return
-            if (generation + 1 != group.generation) throw ApiException(409, "group_taken", "")
-            generation = group.generation
-            ready = true
-            groupClientId = group.clientId
-            post("welcome", group.clientId, group.welcome)
+            val chat = chat(chatId)
+            if (chat.ready && chat.generation == group.generation && chat.groupClientId == group.clientId) return
+            if (chat.generation + 1 != group.generation) throw ApiException(409, "group_taken", "")
+            chat.generation = group.generation
+            chat.ready = true
+            chat.groupClientId = group.clientId
+            chat.post("welcome", group.clientId, group.welcome)
             reply()
         }
 
         override suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto> {
-            check()
-            return queue.filter { it.senderId != user && it.id > after }.take(PAGE_SIZE)
+            val from = maxOf(after, chat(chatId).members.first { it.id == user }.skipped)
+            return queue.filter { it.chatId == chatId && it.senderId != user && it.id > from }.take(PAGE_SIZE)
         }
 
         override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto {
-            check()
-            if (!ready || this@FakeServer.generation != generation) throw ApiException(409, "group_stale", "")
-            val envelope = queue.find { it.clientId == clientId } ?: post("message", clientId, payload)
+            val chat = chat(chatId)
+            if (!chat.ready || chat.generation != generation) throw ApiException(409, "group_stale", "")
+            queue.removeAll { it.clientId == clientId && it.generation < generation }
+            val envelope = queue.find { it.clientId == clientId } ?: chat.post("message", clientId, payload)
             reply()
             return SentDto(envelope.id, envelope.sentAt)
         }
 
         override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
-            check()
+            val chat = chat(chatId)
             files.putIfAbsent(fileId, data)
+            waiting.getOrPut(fileId) { chat.others().map { it.id }.toMutableSet() }
             reply()
         }
 
         override suspend fun downloadFile(chatId: String, fileId: String): ByteArray {
-            check()
+            chat(chatId)
             return files[fileId] ?: throw ApiException(404, "file_gone", "")
         }
 
         override suspend fun deleteFile(chatId: String, fileId: String) {
-            check()
-            files -= fileId
+            chat(chatId)
+            val left = waiting[fileId] ?: return
+            left -= user
+            if (left.isEmpty()) files -= fileId
         }
 
         override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
-            check()
-            delivered[user] = maxOf(delivered.getValue(user), messageId)
-            if (read) this@FakeServer.read[user] = maxOf(this@FakeServer.read.getValue(user), messageId)
-            queue.removeAll { it.senderId != user && it.id <= messageId }
-            val event = EventDto.Receipt(CHAT, delivered.getValue(user), this@FakeServer.read.getValue(user))
-            devices[other(user)]?.deliver(event)
+            val chat = chat(chatId)
+            val member = chat.members.first { it.id == user }
+            member.delivered = maxOf(member.delivered, messageId)
+            if (read) member.read = maxOf(member.read, messageId)
+            purge()
+            for (other in chat.others()) {
+                val rest = chat.members.filter { it.id != other.id }
+                val event = EventDto.Receipt(chatId, rest.minOf { it.delivered }, rest.minOf { it.read })
+                devices[other.id]?.deliver(event)
+            }
         }
 
         override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {
@@ -239,7 +326,9 @@ private class FakeServer {
             throw IOException()
         }
 
-        override fun sendTyping(chatId: String) = deliver(EventDto.Typing(CHAT))
+        override fun sendTyping(chatId: String) {
+            chats.getValue(chatId).tell(EventDto.Typing(chatId, user))
+        }
     }
 }
 
@@ -265,9 +354,11 @@ private class Phone(
         clock = { 1_000_000_000L + test.currentTime },
     )
 
-    val messages get() = repository.chats.value.single().messages
-    val texts get() = messages.map { it.content.summary() }
-    fun say(text: String) = repository.send(CHAT, text)
+    val messages get() = chat(CHAT).messages
+    val texts get() = texts(CHAT)
+    fun chat(id: String) = repository.chats.value.single { it.contact.id == id }
+    fun texts(id: String) = chat(id).messages.map { it.content.summary() }
+    fun say(text: String, chat: String = CHAT) = repository.send(chat, text)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -585,5 +676,195 @@ class RemoteChatRepositoryTest {
         assertEquals(2, server.generation)
         assertEquals(listOf("oi", "sumida!", "pois e"), beto.texts)
         assertEquals(listOf("oi", "sumida!", "pois e"), ana.texts)
+    }
+
+    // Grupos
+
+    private suspend fun TestScope.group(vararg people: String): Triple<Phone, Map<String, Phone>, String> {
+        val ana = Phone(this, server, "ana", "a1")
+        val others = people.associateWith { Phone(this, server, it, "$it-1") }
+        runCurrent()
+        val id = ana.repository.createGroup(" Praia ", people.toList())
+        runCurrent()
+        return Triple(ana, others, id)
+    }
+
+    @Test
+    fun `grupo de tres conversa e o servidor nao ve o nome`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.say("quem leva o gelo?", id)
+        runCurrent()
+        caio.say("eu levo", id)
+        runCurrent()
+
+        assertEquals(listOf("Você criou o grupo “Praia”.", "quem leva o gelo?", "eu levo"), ana.texts(id))
+        for (phone in listOf(beto, caio)) {
+            assertEquals(
+                listOf("Você entrou no grupo.", "Ana criou o grupo “Praia”.", "quem leva o gelo?", "eu levo"),
+                phone.texts(id),
+            )
+            assertEquals("Praia", phone.chat(id).contact.name)
+        }
+        assertEquals(listOf(null, null, "Ana", "Caio"), beto.chat(id).messages.map { it.author })
+        assertEquals(2, beto.chat(id).unread)
+        assertTrue(server.everything.none { "Praia" in String(it.payload, Charsets.ISO_8859_1) })
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
+
+        // Os tiques só avançam quando todos avançam.
+        val sent = { ana.chat(id).messages.first { it.mine }.delivery }
+        assertEquals(Delivery.Delivered, sent())
+        beto.repository.markRead(id)
+        runCurrent()
+        assertEquals(Delivery.Delivered, sent())
+        caio.repository.markRead(id)
+        runCurrent()
+        assertEquals(Delivery.Read, sent())
+
+        val code = beto.repository.securityCode(id, "caio")
+        assertNotNull(code)
+        assertEquals(code, caio.repository.securityCode(id, "beto"))
+        beto.repository.onTyping(id)
+        runCurrent()
+        assertEquals("Beto está digitando…", ana.repository.typing.value[id])
+    }
+
+    @Test
+    fun `quem entra nao ve o que veio antes e quem sai nao ve o que vem depois`() = runTest {
+        val (ana, others, id) = group("beto")
+        val beto = others.getValue("beto")
+        val caio = Phone(this, server, "caio", "caio-1")
+        ana.say("antes", id)
+        runCurrent()
+        ana.repository.addMembers(id, listOf("caio"))
+        runCurrent()
+        beto.say("bem-vindo", id)
+        runCurrent()
+        assertEquals(listOf("Você entrou no grupo.", "bem-vindo"), caio.texts(id))
+        assertEquals("Praia", caio.chat(id).contact.name)
+        assertEquals(1, caio.chat(id).unread)
+        assertTrue("Caio entrou no grupo." in beto.texts(id))
+
+        ana.repository.removeMember(id, "caio")
+        runCurrent()
+        beto.say("ele ja foi?", id)
+        runCurrent()
+        assertEquals("ele ja foi?", ana.texts(id).last())
+        assertEquals("Você não está mais no grupo.", caio.texts(id).last())
+        assertTrue(caio.chat(id).group!!.left)
+        assertTrue("Caio saiu do grupo." in beto.texts(id))
+        assertFalse(server.everything.last().let { last -> caio.store.load().crypto.any { it.value.contentEquals(last.payload) } })
+
+        // Volta e continua no mesmo histórico, sem o que perdeu.
+        ana.repository.addMembers(id, listOf("caio"))
+        runCurrent()
+        caio.say("voltei", id)
+        runCurrent()
+        assertEquals("voltei", beto.texts(id).last())
+        assertFalse("ele ja foi?" in caio.texts(id))
+    }
+
+    @Test
+    fun `dois mandam ao mesmo tempo depois de alguem entrar`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.api.drop()
+        beto.api.drop()
+        runCurrent()
+        ana.say("um", id)
+        beto.say("dois", id)
+        caio.say("tres", id)
+        ana.api.online = true
+        beto.api.online = true
+        advanceTimeBy(200_000)
+        for (phone in listOf(ana, beto, caio)) {
+            assertEquals(setOf("um", "dois", "tres"), phone.texts(id).takeLast(3).toSet())
+        }
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
+    }
+
+    @Test
+    fun `sair do grupo passa a administracao e guarda o historico`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.say("tchau", id)
+        runCurrent()
+        assertFalse(beto.chat(id).group!!.iAmAdmin)
+        assertTrue(runCatching { beto.repository.removeMember(id, "caio") }.exceptionOrNull() is ApiException)
+        ana.repository.leaveGroup(id)
+        runCurrent()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("tchau", "Você saiu do grupo."), ana.texts(id).takeLast(2))
+        ana.say("ainda da?", id)
+        runCurrent()
+        assertTrue(beto.chat(id).group!!.iAmAdmin)
+        assertTrue("Ana saiu do grupo." in caio.texts(id))
+        assertEquals("Ana", caio.chat(id).messages.first { it.content.summary() == "tchau" }.author)
+        beto.repository.renameGroup(id, "Serra")
+        caio.say("e agora?", id)
+        runCurrent()
+        assertEquals("Serra", caio.chat(id).contact.name)
+        assertEquals("Praia", ana.chat(id).contact.name)
+        assertTrue("Beto mudou o nome do grupo para “Serra”." in caio.texts(id))
+        assertFalse("ainda da?" in beto.texts(id))
+    }
+
+    @Test
+    fun `aparelho novo recebe do grupo so o que perdeu`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.say("vista por todos", id)
+        runCurrent()
+        caio.api.drop()
+        ana.repository.sendFile(id, photo("praia"), "")
+        beto.say("perdida", id)
+        advanceTimeBy(30_000)
+        val novo = Phone(this, server, "caio", "caio-2")
+        runCurrent()
+        ana.api.drop()
+        ana.api.online = true
+        beto.api.drop()
+        beto.api.online = true
+        advanceTimeBy(120_000)
+
+        assertEquals(setOf("Foto", "perdida"), novo.texts(id).drop(1).toSet())
+        assertEquals("Praia", novo.chat(id).contact.name)
+        val foto = novo.chat(id).messages.first { it.content is Content.Photo }.content as Content.Photo
+        assertEquals("praia", File((foto.file as MediaFile.Ready).path).readText())
+        assertEquals(1, beto.texts(id).count { it == "Foto" })
+        assertEquals(1, ana.texts(id).count { it == "perdida" })
+        assertTrue("Caio entrou em outro aparelho. O código de segurança mudou." in beto.texts(id))
+        assertEquals(emptyMap<String, ByteArray>(), server.files)
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
+    }
+
+    @Test
+    fun `chaves estragadas de uma pessoa nao calam o grupo`() = runTest {
+        val ana = Phone(this, server, "ana", "a1")
+        val beto = Phone(this, server, "beto", "b1")
+        val caio = Phone(this, server, "caio", "c1")
+        runCurrent()
+        caio.api.ruinKeys()
+        ana.api.loseNextReply = true
+        val names = listOf("beto", "caio")
+        assertTrue(runCatching { ana.repository.createGroup("Praia", names) }.exceptionOrNull() is IOException)
+        val id = ana.repository.createGroup("Praia", names) // o mesmo pedido, de novo
+        runCurrent()
+        assertEquals(1, ana.repository.chats.value.count { it.contact.isGroup })
+        ana.say("oi", id)
+        runCurrent()
+        assertEquals("oi", beto.texts(id).last())
+    }
+
+    @Test
+    fun `conversa gravada pela versao 0_7 continua abrindo`() {
+        val saved = """{"id":"x","peer":{"id":"beto","username":"beto","name":"Beto"},"opened_at":1,"synced_id":3,
+            "groups":{"1":"aa"},"peer_key":"k","needs_group":false,
+            "candidate":{"generation":2,"client_id":"c","group_id":"g","peer_key":"k","welcome":"AAA="}}"""
+        val chat = ApiJson.decodeFromString<StoredChat>(saved)
+        assertFalse(chat.group)
+        assertEquals(listOf("beto"), chat.people)
+        assertEquals("k", chat.keyOf("beto"))
+        assertEquals("aa", chat.groups[1])
     }
 }

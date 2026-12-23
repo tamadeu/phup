@@ -81,7 +81,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     )
     override val chats = _chats.asStateFlow()
 
-    private val _typing = MutableStateFlow(emptySet<String>())
+    private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
 
     override val calls = listOf(
@@ -112,7 +112,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         scope.launch {
             delay(600)
             setDelivery(chatId, sent.id, Delivery.Read)
-            _typing.update { it + chatId }
+            _typing.update { it + (chatId to "digitando…") }
             delay(1_600)
             _typing.update { it - chatId }
             val reply = replies[(replyCount.getAndIncrement() % replies.size).toInt()]
@@ -126,11 +126,23 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override suspend fun fetch() = emptyList<Chat>()
 
-    override fun securityCode(chatId: String): String? = null
+    override fun securityCode(chatId: String, userId: String?): String? = null
 
     override fun openSelfChat(): String = error("indisponível na demonstração")
 
     override suspend fun startChat(username: String): String = error("indisponível na demonstração")
+
+    override suspend fun createGroup(title: String, usernames: List<String>): String = error("indisponível na demonstração")
+
+    override suspend fun addMembers(chatId: String, usernames: List<String>) = error("indisponível na demonstração")
+
+    override suspend fun removeMember(chatId: String, userId: String) = error("indisponível na demonstração")
+
+    override suspend fun makeAdmin(chatId: String, userId: String) = error("indisponível na demonstração")
+
+    override suspend fun leaveGroup(chatId: String) = error("indisponível na demonstração")
+
+    override fun renameGroup(chatId: String, title: String) = error("indisponível na demonstração")
 
     override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0) }
 

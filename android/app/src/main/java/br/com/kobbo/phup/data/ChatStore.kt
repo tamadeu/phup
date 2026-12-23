@@ -25,7 +25,7 @@ interface ChatStore {
 }
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
-    private val helper = object : SQLiteOpenHelper(context, fileName(userId), null, 2) {
+    private val helper = object : SQLiteOpenHelper(context, fileName(userId), null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL("CREATE TABLE crypto (key BLOB PRIMARY KEY, value BLOB NOT NULL)")
@@ -35,7 +35,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
                     chat_id TEXT NOT NULL, seq INTEGER NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL,
                     mine INTEGER NOT NULL, text TEXT NOT NULL, sent_at INTEGER NOT NULL, server_id INTEGER,
                     failed INTEGER NOT NULL, generation INTEGER NOT NULL, payload BLOB,
-                    file TEXT,
+                    file TEXT, author TEXT,
                     PRIMARY KEY (chat_id, seq)
                 )""",
             )
@@ -43,13 +43,14 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE messages ADD COLUMN file TEXT")
+            if (oldVersion < 3) db.execSQL("ALTER TABLE messages ADD COLUMN author TEXT")
         }
     }
 
     override fun load(): Snapshot {
         val db = helper.readableDatabase
         val meta = db.read("SELECT key, value FROM meta") { getString(0) to getString(1) }.toMap()
-        val columns = "chat_id, seq, key, kind, mine, text, sent_at, server_id, failed, generation, payload, file"
+        val columns = "chat_id, seq, key, kind, mine, text, sent_at, server_id, failed, generation, payload, file, author"
         val messages = db.read("SELECT $columns FROM messages ORDER BY chat_id, seq") { getString(0) to readMessage() }
             .groupBy({ it.first }, { it.second })
         return Snapshot(
@@ -114,6 +115,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
         put("generation", generation)
         put("payload", payload)
         put("file", file?.let { ApiJson.encodeToString(it) })
+        put("author", author)
     }
 
     private fun Cursor.readMessage() = StoredMessage(
@@ -127,6 +129,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
         generation = getInt(9),
         payload = getBlob(10),
         file = getString(11)?.let { ApiJson.decodeFromString<StoredFile>(it) },
+        author = getString(12),
     )
 
     private fun setMeta(db: SQLiteDatabase, key: String, value: String) {

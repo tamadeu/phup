@@ -38,9 +38,10 @@ impl Error {
     }
 }
 
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        let (status, code, message) = match self {
+impl Error {
+    /// O que o app recebe. Uma falha interna vai para o log, sem detalhes na resposta.
+    pub fn describe(self) -> (StatusCode, &'static str, &'static str) {
+        match self {
             Self::Client(status, code, message) => (status, code, message),
             Self::Internal(error) => {
                 tracing::error!("{error:?}");
@@ -50,7 +51,13 @@ impl IntoResponse for Error {
                     "Algo deu errado aqui. Tente de novo.",
                 )
             }
-        };
+        }
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let (status, code, message) = self.describe();
         (status, Json(json!({ "code": code, "message": message }))).into_response()
     }
 }

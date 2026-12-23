@@ -1019,3 +1019,37 @@ async fn momentos_somem_em_um_dia(db: PgPool) {
     assert_eq!(ask(Method::DELETE, &ana.token, extra, vec![]).await.0, 204);
     assert_eq!(ask(Method::GET, &ana.token, extra, vec![]).await.0, 404);
 }
+
+#[sqlx::test]
+async fn envia_pela_conexao_aberta(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let chat = server.chat(&ana, "beto").await;
+    let mut ana_ws = server.socket(&ana).await;
+    let mut send = async |request: i64, mut body: Value| {
+        body["type"] = json!("send");
+        body["request_id"] = json!(request);
+        body["chat_id"] = json!(chat);
+        let frame = Frame::text(body.to_string());
+        ana_ws.0.send(frame).await.unwrap();
+        ana_ws.next().await.unwrap()
+    };
+    let refused = send(1, message(1, "cedo")).await;
+    assert_eq!(
+        (&refused["type"], &refused["status"], &refused["code"]),
+        (&json!("refused"), &json!(409), &json!("group_stale"))
+    );
+    server.open(&ana, &chat, 1).await;
+    // O maior conteúdo aceito passa inteiro, e repetir devolve o mesmo envio.
+    let body = message(1, &"x".repeat(24 * 1024));
+    let first = send(2, body.clone()).await;
+    assert_eq!(
+        (&first["type"], &first["request_id"]),
+        (&json!("sent"), &json!(2))
+    );
+    let again = send(3, body).await;
+    assert_eq!((&again["id"], stored(&db).await), (&first["id"], 2));
+    let big = send(4, message(1, &"x".repeat(24 * 1024 + 1))).await;
+    assert_eq!(big["status"], 422);
+    assert_eq!(server.queue(&beto, &chat).await.len(), 2);
+}

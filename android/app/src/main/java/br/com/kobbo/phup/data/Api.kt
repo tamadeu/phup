@@ -2,11 +2,15 @@ package br.com.kobbo.phup.data
 
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -203,13 +207,42 @@ private class ReceiptBody(val messageId: Long, val read: Boolean)
 @Serializable
 private class TypingCommand(val type: String, val chatId: String)
 
+@Serializable
+private class SendCommand(
+    val type: String,
+    val requestId: Long,
+    val chatId: String,
+    val clientId: String,
+    val generation: Int,
+    val payload: Base64Bytes,
+    val silent: Boolean,
+)
+
+/** Com [id], o servidor aceitou; sem ele, recusou. */
+@Serializable
+private class SendReply(
+    val requestId: Long,
+    val id: Long? = null,
+    val sentAt: Long = 0,
+    val status: Int = 500,
+    val code: String = "",
+    val message: String = "",
+)
+
+private class SocketClosed : IOException()
+
 class HttpApi(private val baseUrl: String, private val client: OkHttpClient, private val token: String? = null) : ChatApi {
 
     /** Fotos e áudios levam mais tempo que o resto em redes lentas. */
     private val files = client.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
 
+    /** Só enquanto a conexão está aberta. */
     @Volatile
     private var socket: WebSocket? = null
+
+    /** Envios pela conexão aberta que esperam resposta. */
+    private val waiting = ConcurrentHashMap<Long, CompletableDeferred<SentDto>>()
+    private val nextRequest = AtomicLong()
 
     fun withToken(token: String) = HttpApi(baseUrl, client, token)
 
@@ -264,7 +297,46 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     override suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto> =
         decode(call("GET", "/chats/$chatId/messages?after=$after"))
 
+    /**
+     * Vai pela conexão que já está aberta: um pedido HTTP depois de um tempo parado precisa refazer a
+     * conexão segura, o que passa de um segundo em redes lentas. Sem resposta, repete por HTTP; o
+     * id é o mesmo, então a mensagem não duplica.
+     */
     override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto =
+        sendBySocket(SendCommand("send", nextRequest.incrementAndGet(), chatId, clientId, generation, payload, silent))
+            ?: sendByHttp(chatId, clientId, generation, payload, silent)
+
+    private suspend fun sendBySocket(command: SendCommand): SentDto? {
+        val open = socket ?: return null
+        val answer = CompletableDeferred<SentDto>()
+        waiting[command.requestId] = answer
+        return try {
+            if (open.send(encode(command))) withTimeoutOrNull(SOCKET_WAIT) { answer.await() } else null
+        } catch (_: SocketClosed) {
+            null
+        } finally {
+            waiting -= command.requestId
+        }
+    }
+
+    /** `true` se era a resposta de um envio. Ela não pode esperar na fila dos eventos, que fazem pedidos. */
+    private fun answer(text: String): Boolean {
+        if (!text.startsWith("{\"type\":\"sent\"") && !text.startsWith("{\"type\":\"refused\"")) return false
+        val reply = try {
+            ApiJson.decodeFromString<SendReply>(text)
+        } catch (_: IllegalArgumentException) {
+            return true
+        }
+        val request = waiting[reply.requestId] ?: return true
+        if (reply.id != null) {
+            request.complete(SentDto(reply.id, reply.sentAt))
+        } else {
+            request.completeExceptionally(ApiException(reply.status, reply.code, reply.message))
+        }
+        return true
+    }
+
+    private suspend fun sendByHttp(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto =
         decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload, silent))))
 
     override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
@@ -313,24 +385,26 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
         val frames = Channel<String?>(Channel.UNLIMITED) // null avisa que a conexão abriu
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                socket = webSocket
                 frames.trySend(null)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                frames.trySend(text)
+                if (!answer(text)) frames.trySend(text)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                closed()
                 webSocket.close(1000, null)
                 frames.close()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                closed()
                 frames.close(if (response?.code == 401) ApiException(401, "unauthorized", "Sua sessão terminou.") else IOException(t))
             }
         }
         val opened = client.newWebSocket(request("/ws").build(), listener)
-        socket = opened
         try {
             for (frame in frames) {
                 if (frame == null) {
@@ -345,9 +419,14 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
                 }
             }
         } finally {
-            socket = null
+            closed()
             opened.cancel()
         }
+    }
+
+    private fun closed() {
+        socket = null
+        waiting.values.forEach { it.completeExceptionally(SocketClosed()) }
     }
 
     override fun sendTyping(chatId: String) {
@@ -399,6 +478,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     companion object {
+        private const val SOCKET_WAIT = 4_000L
         private val BINARY_TYPE = "application/octet-stream".toMediaType()
         private val JSON_TYPE = "application/json".toMediaType()
 

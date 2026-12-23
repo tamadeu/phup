@@ -202,6 +202,12 @@ fun PhupTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         onSurfaceVariant = palette.muted,
         surfaceContainerLow = Color.White,
         surfaceContainerHigh = Color.White,
+        // Fundos do calendário e do relógio de horas.
+        surfaceContainerHighest = palette.soft,
+        primaryContainer = palette.note,
+        onPrimaryContainer = palette.onNote,
+        tertiaryContainer = palette.note,
+        onTertiaryContainer = palette.onNote,
         error = PhupColors.Missed,
     )
     MaterialTheme(colorScheme = colors, typography = PhupTypography) {

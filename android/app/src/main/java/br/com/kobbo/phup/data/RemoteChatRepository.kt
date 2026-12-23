@@ -849,7 +849,8 @@ class RemoteChatRepository(
 
     private suspend fun flushChats(): Boolean {
         var done = true
-        for (id in stored.value.map { it.id }) {
+        // A conversa em uso primeiro: ela não espera por outra que está com problema.
+        for (id in stored.value.sortedByDescending { it.lastActivity }.map { it.id }) {
             try {
                 if (!flush(id)) done = false
             } catch (e: ApiException) {

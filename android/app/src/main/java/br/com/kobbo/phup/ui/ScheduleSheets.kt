@@ -140,7 +140,7 @@ private fun MomentPicker(onDismiss: () -> Unit, onSchedule: (Long) -> Unit) {
             onDismissRequest = onDismiss,
             confirmButton = { TextButton({ choosingTime = true }, enabled = date.selectedDateMillis != null) { Text("Continuar") } },
             dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
-        ) { DatePicker(date, title = null) }
+        ) { DatePicker(date, title = { Text("Que dia?", Modifier.padding(start = 24.dp, end = 12.dp, top = 20.dp)) }) }
         return
     }
     val day = Instant.ofEpochMilli(date.selectedDateMillis ?: 0).atZone(ZoneOffset.UTC).toLocalDate()

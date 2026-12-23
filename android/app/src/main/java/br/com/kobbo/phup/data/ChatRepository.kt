@@ -1,11 +1,17 @@
 package br.com.kobbo.phup.data
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 const val MAX_TITLE = 50
 
 /** Fotos de perfil e de grupo viajam dentro de uma mensagem, que o servidor limita a 24 KB. */
 const val MAX_PORTRAIT = 15_000
+
+enum class CallStep { Offer, Answer, End }
+
+/** Um passo de uma chamada, já aberto. */
+class CallSignal(val chatId: String, val step: CallStep, val note: CallNote, /** Lugar na fila do servidor. */ val serverId: Long = 0)
 
 interface ChatRepository {
     /** Dados fictícios: libera as telas que ainda não têm servidor. */
@@ -16,7 +22,9 @@ interface ChatRepository {
     /** Quem está digitando, por conversa, em um texto pronto para mostrar. */
     val typing: StateFlow<Map<String, String>>
 
-    val calls: List<Call>
+    /** Da mais nova para a mais antiga. */
+    val calls: StateFlow<List<Call>>
+
     /** Os meus primeiro, quando houver; depois, quem publicou por último. */
     val moments: StateFlow<List<MomentGroup>>
 
@@ -95,6 +103,16 @@ interface ChatRepository {
 
     /** Vai para a conversa com quem publicou. */
     fun replyToMoment(id: String, text: String)
+
+    // Chamadas
+
+    /** O que chega das outras pessoas. Cada passo sai uma vez, então só um lugar pode escutar. */
+    val callSignals: Flow<CallSignal>
+    fun sendCallSignal(chatId: String, step: CallStep, note: CallNote)
+    suspend fun relay(): RelayDto
+
+    /** Guarda a chamada na conversa. Repetir com o mesmo [id] não muda nada. */
+    fun recordCall(chatId: String, id: String, outgoing: Boolean, record: CallRecord, startedAt: Long, serverId: Long)
 
     // Agendar
 

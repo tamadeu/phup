@@ -50,6 +50,7 @@ fun ContactScreen(
     chatId: String,
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onCall: () -> Unit,
     onClear: () -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
@@ -98,6 +99,7 @@ fun ContactScreen(
                     }
                 }
                 Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
+                    if (!contact.isSelf) ActionRow(PhupIcons.Phone, "Ligar", onClick = onCall)
                     if (!contact.isSelf) ActionRow(PhupIcons.Shield, "Código de segurança") { showingCode = true }
                     ActionRow(PhupIcons.Trash, "Apagar conversa", danger = true) { clearing = true }
                 }

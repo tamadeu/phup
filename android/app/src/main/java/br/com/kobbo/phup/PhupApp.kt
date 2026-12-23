@@ -11,6 +11,10 @@ import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
 import br.com.kobbo.phup.ui.ThemeSettings
+import br.com.kobbo.phup.call.CallCenter
+import br.com.kobbo.phup.call.CallHost
+import br.com.kobbo.phup.call.RtcEngine
+import br.com.kobbo.phup.data.ChatRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -18,7 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -27,8 +33,12 @@ import kotlinx.coroutines.launch
 
 class PhupApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val foreground = MutableStateFlow(false)
+    private val visible = MutableStateFlow(false)
+    val foreground = visible.asStateFlow()
     val inForeground get() = foreground.value
+
+    /** Com o app na tela ou em uma chamada, ele fica conectado ao servidor. */
+    private val connected = MutableStateFlow(false)
 
     val pushToken = MutableStateFlow<String?>(null)
 
@@ -39,23 +49,33 @@ class PhupApp : Application() {
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(this, HttpApi(url, HttpApi.client()), foreground, pushToken, scope)
+            Accounts(this, HttpApi(url, HttpApi.client()), connected, pushToken, scope)
         }
     }
 
+    /** A conta em uso, se houver. */
+    val repository: Flow<ChatRepository?> by lazy {
+        accounts?.state?.map { (it as? AccountState.Ready)?.repository } ?: flowOf(null)
+    }
+
+    private val rtc by lazy { RtcEngine(this) }
+    val calls by lazy { CallCenter(CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository, rtc::open) }
+
     override fun onCreate() {
         super.onCreate()
+        CallHost(this, calls).start(scope)
+        scope.launch { combine(visible, calls.state) { shown, call -> shown || call != null }.collect { connected.value = it } }
         Notifier.createChannel(this)
         startFirebase()
         keepAlarm()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                foreground.value = true
+                visible.value = true
                 requestPushToken()
             }
 
             override fun onStop(owner: LifecycleOwner) {
-                foreground.value = false
+                visible.value = false
             }
         })
     }

@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import br.com.kobbo.phup.MainActivity
 import br.com.kobbo.phup.R
+import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Chat
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.summary
@@ -41,6 +42,7 @@ object Notifier {
         if (chat.contact.isGroup) style.setConversationTitle(chat.contact.name).setGroupConversation(true)
         chat.messages
             .filter { !it.mine && it.content !is Content.Notice && it.content !is Content.Erased }
+            .filter { (it.content as? Content.Call)?.outcome.let { end -> end == null || end == CallOutcome.Missed } }
             .takeLast(chat.unread.coerceAtMost(6))
             .forEach {
                 val author = it.author?.let { name -> 

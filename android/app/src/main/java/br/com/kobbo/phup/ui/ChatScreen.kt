@@ -204,7 +204,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
-                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader)
+                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader, repository.demo)
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -225,10 +225,12 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             val content = message.content
                             if (content is Content.Notice) {
                                 SystemNote(content.text, onNote)
+                            } else if (content is Content.Call) {
+                                SystemNote("${content.summary()}\n${message.time}") { onCall(chatId) }
                             } else {
                                 val previous = messages.getOrNull(index + 1)
                                 val sameAuthor = previous != null && previous.author == message.author &&
-                                    previous.day == message.day && previous.content !is Content.Notice
+                                    previous.day == message.day && previous.content !is Content.Notice && previous.content !is Content.Call
                                 Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback,
                                     onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
                                     onReply = { replyingTo = message.id }.takeIf { !repository.demo && group?.left != true && message.canQuote },
@@ -445,6 +447,7 @@ private fun ChatHeader(
     onBack: () -> Unit,
     onCall: (String) -> Unit,
     onDetails: (() -> Unit)?,
+    demo: Boolean,
 ) {
     val status = when {
         typing != null -> typing
@@ -491,8 +494,9 @@ private fun ChatHeader(
             )
         }
         if (!contact.isSelf) {
-            RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
-            RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+            if (demo) RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
+            // Por enquanto, só entre duas pessoas.
+            if (demo || !contact.isGroup) RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
         }
     }
 }
@@ -646,7 +650,7 @@ private fun Bubble(
                     fontStyle = FontStyle.Italic,
                     color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
                 )
-                is Content.Notice -> Unit // aparece fora do balão
+                is Content.Notice, is Content.Call -> Unit // aparecem fora do balão
                 is Content.Audio -> AudioContent(content, mine, playback)
                 is Content.Photo -> PhotoContent(content, mine, onOptions) { onOpenPhoto(it, content.caption) }
             }

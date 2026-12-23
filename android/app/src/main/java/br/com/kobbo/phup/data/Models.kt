@@ -25,6 +25,7 @@ sealed interface Content {
     data object Erased : Content
     data class Audio(val durationMs: Long, val waveform: List<Int>, val file: MediaFile) : Content
     data class Photo(val caption: String, val aspect: Float, val file: MediaFile) : Content
+    data class Call(val outgoing: Boolean, val outcome: CallOutcome, val durationMs: Long) : Content
 }
 
 /** Onde está o arquivo de uma foto ou áudio. */
@@ -115,7 +116,17 @@ fun Content.summary(): String = when (this) {
     is Content.Erased -> "Mensagem apagada"
     is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"
     is Content.Photo -> caption.ifBlank { "Foto" }
+    is Content.Call -> when (outcome) {
+        CallOutcome.Answered -> "Chamada de voz, ${formatDuration(durationMs)}"
+        CallOutcome.Missed -> if (outgoing) "Chamada de voz sem resposta" else "Chamada de voz perdida"
+        CallOutcome.Declined -> "Chamada de voz recusada"
+        CallOutcome.Busy -> "Chamada de voz: ocupado"
+        CallOutcome.Failed -> "Chamada de voz não completada"
+    }
 }
+
+/** Como uma chamada acabou, para quem ligou e para quem recebeu. */
+enum class CallOutcome { Answered, Missed, Declined, Busy, Failed }
 
 enum class CallDirection(val label: String) {
     Incoming("Recebida"),

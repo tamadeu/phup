@@ -21,6 +21,9 @@ enum class Kind {
     /** O emoji está no texto e a mensagem, em `reply`. Sem emoji, a reação foi tirada. */
     Reaction,
 
+    // Combinam uma chamada. O texto é um [CallNote], apagado depois do envio.
+    CallOffer, CallAnswer, CallEnd,
+
     /** Pede para apagar a mensagem cujo id está no texto. */
     EraseRequest,
 
@@ -28,16 +31,22 @@ enum class Kind {
     Erased,
 
     /** Apagada só neste aparelho. O lugar fica, para ela não voltar em um reenvio. */
-    Hidden;
+    Hidden,
+
+    /** Registro de uma chamada, que cada aparelho faz por conta própria. O texto é um [CallRecord]. */
+    Call;
 
     val isEvent get() = this in GroupCreated..EraseRequest
 
     /** Trata dos Momentos e só vale em conversas a dois. */
     val isMoment get() = this in Moment..MomentErased
 
+    /** Só vale em conversas a dois. */
+    val isCallNote get() = this in CallOffer..CallEnd
+
     /** Não aparece na conversa. */
     val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest ||
-        this == Hidden || this == Reaction || isMoment
+        this == Hidden || this == Reaction || isMoment || isCallNote
 }
 
 class StoredMessage(
@@ -63,7 +72,9 @@ class StoredMessage(
     val fromPerson get() = kind == Kind.Text || file != null || kind.isEvent
 
     /** Merece contador de não lidas e notificação. */
-    val isNews get() = !mine && (kind == Kind.Text || kind == Kind.Unreadable || file != null)
+    val isNews get() = !mine && (kind == Kind.Text || kind == Kind.Unreadable || file != null || callRecord?.outcome == CallOutcome.Missed)
+
+    val callRecord get() = if (kind == Kind.Call) runCatching { ApiJson.decodeFromString<CallRecord>(text) }.getOrNull() else null
     val pending get() = mine && fromPerson && serverId == null && !failed
 
     /** O mesmo lugar na conversa, sem o conteúdo. */
@@ -91,6 +102,19 @@ data class StoredReply(
     /** A citação é de um Momento. */
     val moment: Boolean = false,
 )
+
+/** O que vai na mensagem cifrada para combinar uma chamada. */
+@Serializable
+data class CallNote(
+    val id: String,
+    /** Descrição da conexão, com a impressão digital das chaves do áudio. */
+    val sdp: String = "",
+    /** Por que acabou. */
+    val reason: String = "",
+)
+
+@Serializable
+data class CallRecord(val outcome: CallOutcome, val durationMs: Long = 0)
 
 /** O que o banco guarda junto em uma coluna só. */
 @Serializable

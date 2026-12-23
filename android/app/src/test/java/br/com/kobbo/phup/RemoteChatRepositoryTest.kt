@@ -1,8 +1,14 @@
 package br.com.kobbo.phup
 
+import br.com.kobbo.phup.call.CallCenter
+import br.com.kobbo.phup.call.CallException
+import br.com.kobbo.phup.call.CallPeer
+import br.com.kobbo.phup.call.Phase
 import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApiJson
 import br.com.kobbo.phup.data.BackupInfoDto
+import br.com.kobbo.phup.data.CallDirection
+import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Candidate
 import br.com.kobbo.phup.data.ChatApi
 import br.com.kobbo.phup.data.ChatDto
@@ -18,6 +24,7 @@ import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.MemberDto
 import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.PackageDto
+import br.com.kobbo.phup.data.RelayDto
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.Snapshot
@@ -38,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -143,6 +151,13 @@ private class FakeServer {
     private fun FakeChat.expire() {
         ready = false
         generation++
+    }
+
+    /** Mais uma conversa a dois. */
+    fun pair(first: String, second: String): String {
+        val id = "$first-$second"
+        chats[id] = FakeChat(id, false, mutableListOf(FakeMember(first), FakeMember(second)))
+        return id
     }
 
     /** Uma pessoa entra em um aparelho, e o anterior dela perde a sessão. */
@@ -387,6 +402,11 @@ private class FakeServer {
             backups -= user
         }
 
+        override suspend fun relay(): RelayDto {
+            check()
+            return RelayDto(listOf("turn:exemplo"), "nome", "senha")
+        }
+
         override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {
             check()
             val channel = Channel<EventDto>(Channel.UNLIMITED)
@@ -399,6 +419,30 @@ private class FakeServer {
         override fun sendTyping(chatId: String) {
             chats.getValue(chatId).tell(EventDto.Typing(chatId, user))
         }
+    }
+}
+
+/** Anota o que foi combinado, sem som nenhum. */
+private class FakePeer(private val user: String, private val number: Int, val onConnected: (Boolean) -> Unit) : CallPeer {
+    val heard = mutableListOf<String>()
+    var offers = 0
+    var muted = false
+    var closed = false
+
+    override suspend fun offer(restart: Boolean) = "oferta-$user-$number-${++offers}"
+    override suspend fun answer(offer: String): String {
+        if (offer == "estragada") throw CallException("")
+        heard += offer
+        return "resposta-$user"
+    }
+    override suspend fun accept(answer: String) {
+        heard += answer
+    }
+    override fun mute(muted: Boolean) {
+        this.muted = muted
+    }
+    override fun close() {
+        closed = true
     }
 }
 
@@ -428,6 +472,16 @@ private class Phone(
     val texts get() = texts(CHAT)
     fun chat(id: String) = repository.chats.value.single { it.contact.id == id }
     fun texts(id: String) = chat(id).messages.map { it.content.summary() }
+
+    val peers = mutableListOf<FakePeer>()
+    val calls = CallCenter(
+        scope, flowOf(repository),
+        newPeer = { _, onConnected -> FakePeer(user, peers.size, onConnected).also { peers += it } },
+        clock = { 1_000_000_000L + test.currentTime },
+    )
+    val phase get() = calls.state.value?.phase
+    val outcome get() = calls.state.value?.outcome
+
     fun say(text: String, chat: String = CHAT) = repository.send(chat, text)
 }
 
@@ -1382,5 +1436,185 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf("oi", "adiantada", "parabens!"), beto.texts)
         assertEquals(listOf("oi", "adiantada", "parabens!"), acordado.texts)
         assertEquals(0, acordado.repository.scheduled.value.size)
+    }
+
+    private fun TestScope.talk(ana: Phone, beto: Phone) {
+        ana.calls.call(CHAT)
+        runCurrent()
+        beto.calls.answer()
+        runCurrent()
+        for (phone in listOf(ana, beto)) phone.peers.last().onConnected(true)
+        runCurrent()
+    }
+
+    @Test
+    fun `chamada toca, conecta e fica no historico dos dois`() = runTest {
+        val (ana, beto) = phones()
+        ana.calls.call(CHAT)
+        runCurrent()
+        assertEquals(Phase.Calling to Phase.Incoming, ana.phase to beto.phase)
+        assertEquals("Ana", beto.calls.state.value!!.contact.name)
+        assertEquals(1, server.wakes)
+        assertTrue(beto.peers.isEmpty()) // nada se conecta antes de atender
+
+        beto.calls.answer()
+        runCurrent()
+        assertEquals(listOf("oferta-ana-0-1"), beto.peers.single().heard)
+        assertEquals(listOf("resposta-beto"), ana.peers.single().heard)
+        assertEquals(Phase.Connecting to Phase.Connecting, ana.phase to beto.phase)
+        for (phone in listOf(ana, beto)) phone.peers.single().onConnected(true)
+        runCurrent()
+        assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
+        ana.calls.mute(true)
+        advanceTimeBy(83_000)
+        runCurrent()
+        assertTrue(ana.peers.single().muted)
+
+        beto.calls.hangUp()
+        runCurrent()
+        assertEquals(CallOutcome.Answered to CallOutcome.Answered, ana.outcome to beto.outcome)
+        assertTrue(ana.peers.single().closed && beto.peers.single().closed)
+        for (phone in listOf(ana, beto)) assertEquals(listOf("Chamada de voz, 1:23"), phone.texts)
+        assertEquals(CallDirection.Outgoing, ana.repository.calls.value.single().direction)
+        assertEquals(CallDirection.Incoming, beto.repository.calls.value.single().direction)
+        assertEquals(0, beto.chat(CHAT).unread)
+        assertTrue(server.everything.none { "oferta" in String(it.payload, Charsets.ISO_8859_1) })
+
+        advanceTimeBy(CallCenter.GOODBYE + 1)
+        assertEquals(null to null, ana.phase to beto.phase)
+        assertEquals(1, server.wakes)
+        ana.say("foi bom falar")
+        runCurrent()
+        assertEquals("foi bom falar", beto.texts.last())
+    }
+
+    @Test
+    fun `recusar, desistir e nao atender`() = runTest {
+        val (ana, beto) = phones()
+        ana.calls.call(CHAT)
+        runCurrent()
+        beto.calls.hangUp()
+        runCurrent()
+        assertEquals(CallOutcome.Declined to CallOutcome.Declined, ana.outcome to beto.outcome)
+        assertEquals(0, beto.chat(CHAT).unread)
+
+        ana.calls.call(CHAT)
+        runCurrent()
+        assertEquals(Phase.Incoming, beto.phase)
+        ana.calls.hangUp()
+        runCurrent()
+        assertEquals(CallOutcome.Missed to CallOutcome.Missed, ana.outcome to beto.outcome)
+        assertEquals(1, beto.chat(CHAT).unread)
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(0, beto.chat(CHAT).unread)
+
+        ana.calls.call(CHAT)
+        advanceTimeBy(CallCenter.NO_ANSWER + 1)
+        runCurrent()
+        assertEquals(CallOutcome.Missed to CallOutcome.Missed, ana.outcome to beto.outcome)
+        assertEquals(listOf("Chamada de voz recusada", "Chamada de voz sem resposta", "Chamada de voz sem resposta"), ana.texts)
+        assertEquals(listOf("Chamada de voz recusada", "Chamada de voz perdida", "Chamada de voz perdida"), beto.texts)
+        assertEquals(CallDirection.Missed, beto.repository.calls.value.first().direction)
+    }
+
+    @Test
+    fun `os dois ligam ao mesmo tempo e caem na mesma chamada`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.calls.call(CHAT)
+        beto.calls.call(CHAT)
+        runCurrent()
+        assertEquals(Phase.Connecting to Phase.Connecting, ana.phase to beto.phase)
+        assertEquals(ana.calls.state.value!!.id, beto.calls.state.value!!.id)
+        assertNotEquals(ana.calls.state.value!!.outgoing, beto.calls.state.value!!.outgoing)
+        for (phone in listOf(ana, beto)) phone.peers.last().onConnected(true)
+        runCurrent()
+        ana.calls.hangUp()
+        runCurrent()
+        for (phone in listOf(ana, beto)) assertEquals(listOf("oi", "Chamada de voz, 0:00"), phone.texts)
+    }
+
+    @Test
+    fun `quem esta em chamada aparece ocupado`() = runTest {
+        val (ana, beto) = phones()
+        val caio = Phone(this, server, "caio", "c1")
+        runCurrent()
+        val other = server.pair("beto", "caio")
+        beto.api.deliver(EventDto.Members(other))
+        caio.api.deliver(EventDto.Members(other))
+        runCurrent()
+        talk(ana, beto)
+        caio.calls.call(other)
+        runCurrent()
+        assertEquals(CallOutcome.Busy, caio.outcome)
+        assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
+        assertEquals(listOf("Chamada de voz perdida"), beto.texts(other))
+        assertEquals(1, beto.chat(other).unread)
+    }
+
+    @Test
+    fun `queda curta se refaz e a longa encerra`() = runTest {
+        val (ana, beto) = phones()
+        talk(ana, beto)
+        for (phone in listOf(ana, beto)) phone.peers.last().onConnected(false)
+        runCurrent()
+        assertEquals(Phase.Reconnecting to Phase.Reconnecting, ana.phase to beto.phase)
+        advanceTimeBy(CallCenter.SHORT_LOSS + 1)
+        runCurrent()
+        assertEquals("oferta-ana-0-2", beto.peers.single().heard.last())
+        assertEquals(2, ana.peers.single().heard.size)
+        for (phone in listOf(ana, beto)) phone.peers.last().onConnected(true)
+        runCurrent()
+        advanceTimeBy(60_000)
+        assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
+
+        ana.peers.last().onConnected(false)
+        advanceTimeBy(CallCenter.SHORT_LOSS + CallCenter.RETRIES * CallCenter.RETRY + 1)
+        runCurrent()
+        assertEquals(CallOutcome.Answered to CallOutcome.Answered, ana.outcome to beto.outcome)
+    }
+
+    @Test
+    fun `chamada perdida com o app fechado nao toca depois`() = runTest {
+        val (ana, beto) = phones()
+        beto.foreground.value = false
+        beto.api.drop()
+        runCurrent()
+        ana.calls.call(CHAT)
+        runCurrent()
+        ana.calls.hangUp()
+        runCurrent()
+        beto.api.online = true
+        val news = beto.repository.fetch()
+        runCurrent()
+        assertEquals(null, beto.phase)
+        assertEquals("Chamada de voz perdida", news.single().messages.last().content.summary())
+        assertEquals(1, news.single().unread)
+
+        // Uma que ainda está chamando toca.
+        ana.calls.call(CHAT)
+        advanceTimeBy(3_000)
+        runCurrent()
+        beto.repository.fetch()
+        runCurrent()
+        assertEquals(Phase.Incoming, beto.phase)
+    }
+
+    @Test
+    fun `sem rede a chamada nao sai, e a desistencia nao toca depois`() = runTest {
+        val (ana, beto) = phones()
+        ana.api.drop()
+        runCurrent()
+        ana.calls.call(CHAT)
+        runCurrent()
+        assertEquals(CallOutcome.Failed, ana.outcome)
+        ana.api.online = true
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(null, beto.phase)
+        assertEquals(emptyList<String>(), beto.texts)
+        assertEquals(listOf("Chamada de voz não completada"), ana.texts)
     }
 }

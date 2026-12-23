@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -84,7 +85,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
 
-    override val calls = listOf(
+    override val calls = MutableStateFlow(listOf(
         Call(mae, CallDirection.Incoming, "hoje, 16:12"),
         Call(caio, CallDirection.Missed, "hoje, 14:55"),
         Call(bia, CallDirection.Outgoing, "hoje, 11:30", video = true),
@@ -93,7 +94,15 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         Call(ines, CallDirection.Incoming, "ontem, 10:21"),
         Call(mae, CallDirection.Missed, "ontem, 09:03"),
         Call(caio, CallDirection.Outgoing, "ontem, 08:40"),
-    )
+    ))
+
+    override val callSignals = emptyFlow<CallSignal>()
+
+    override fun sendCallSignal(chatId: String, step: CallStep, note: CallNote) = Unit
+
+    override suspend fun relay(): RelayDto = error("indisponível na demonstração")
+
+    override fun recordCall(chatId: String, id: String, outgoing: Boolean, record: CallRecord, startedAt: Long, serverId: Long) = Unit
 
     override val moments = MutableStateFlow(
         listOf(

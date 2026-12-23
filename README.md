@@ -58,6 +58,18 @@ cargo run
 
 Para publicar, use `server/docker-compose.yml` com as variáveis de `server/.env.example`. O servidor roda em **uma réplica só**: os eventos em tempo real ficam na memória do processo.
 
+### Chamadas
+
+`server/turn/docker-compose.yml` é o coturn, que liga dois aparelhos quando eles não se alcançam direto. Ele repassa o áudio já cifrado. Publique como um serviço separado, com a variável `TURN_SECRET` (`openssl rand -hex 32`), e ponha **o mesmo valor** no servidor do Phup. Ajuste os endereços IP para os do seu servidor.
+
+Libere no firewall 3478 (TCP e UDP) e 49160 a 49260 (UDP). Com o ufw:
+
+```sh
+sudo ufw allow 3478/tcp
+sudo ufw allow 3478/udp
+sudo ufw allow 49160:49260/udp
+```
+
 ## App
 
 Para compilar, além do Android SDK, é preciso ter o NDK e o Rust:

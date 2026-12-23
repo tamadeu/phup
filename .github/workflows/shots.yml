@@ -36,12 +36,13 @@ jobs:
           cp target/debug/libphup_crypto.so ../.ci/bind/
       - run: cd server && cargo build --locked
       - run: |
-          DATABASE_URL=postgres://postgres:teste@localhost:5432/postgres PHUP_SECRET=0123456789012345678901234567890123456789 PHUP_DEV_LOG_CODES=true NO_COLOR=1 nohup server/target/debug/phup-server > server.log 2>&1 &
+          DATABASE_URL=postgres://postgres:teste@localhost:5432/postgres TURN_HOST=203.0.113.5 TURN_SECRET=segredo-so-deste-teste PHUP_SECRET=0123456789012345678901234567890123456789 PHUP_DEV_LOG_CODES=true NO_COLOR=1 nohup server/target/debug/phup-server > server.log 2>&1 &
+          sudo ip addr add 203.0.113.5/32 dev lo; sed -i 's/144.91.77.113/203.0.113.5/' server/turn/docker-compose.yml; TURN_SECRET=segredo-so-deste-teste docker compose -f server/turn/docker-compose.yml up -d
           sleep 4; curl -fsS localhost:8080/health
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: pip install --break-system-packages cryptography pillow; which ffmpeg || (sudo apt-get update -q; sudo apt-get install -yq ffmpeg)
+      - run: pip install --break-system-packages cryptography pillow aiortc numpy; which ffmpeg || (sudo apt-get update -q; sudo apt-get install -yq ffmpeg)
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

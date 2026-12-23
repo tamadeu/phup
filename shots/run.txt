@@ -1,0 +1,56 @@
+Task exception was never retrieved
+future: <Task finished name='Task-5' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-1179' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CONVITE em 0.0s 1664 candidatos ['host', 'host', 'srflx', 'relay']
+CONECTOU em 0.2s ['connecting', 'connected']
+AUDIO do app 296 SOM no app [('AudioOut_D,', '12-23 19:31:52', -26.6), ('AudioOut_D,', '12-23 19:31:53', -26.6), ('AudioOut_D,', '12-23 19:31:53', -26.6)] ['mode = MODE_IN_COMMUNICATION', 'mode = MODE_IN_COMMUNICATION'] ['types=0x00000084']
+viva-voz 100 [('AudioOut_D,', '12-23 19:31:59', -26.6), ('AudioOut_D,', '12-23 19:32:00', -26.6), ('AudioOut_D,', '12-23 19:32:00', -26.6)]
+mudo 0
+sem mudo 100
+sem wifi 0 ['connecting', 'connected']
+com wifi 0 ['connecting', 'connected']
+fora da tela 0 ['types=0x00000084']
+servico parou ['types=0x00000004']
+toque ['types=0x00000004']
+ATENDIDA ['connecting', 'connected'] 294
+FIM {'id': 'a6b77131-3ac1-4fac-99e4-2f06b86a6d35', 'reason': 'hangup'}
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+fora ['types=0x00000004'] vibrando 7
+NAO CHEGOU call_end
+RECUSA None
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+tela ['mWakefulness=Asleep']
+NAO ACHEI Atender
+  outro: call_end 
+NAO CHEGOU call_answer
+pid b'3149\n'
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+NAO CHEGOU call_answer
+MORTO ATENDIDA [] 0 ['types=0x00000004']
+NAO ACHEI Chamadas
+NAO ACHEI Conversas
+13
+

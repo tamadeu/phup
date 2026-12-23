@@ -7,7 +7,7 @@ use std::{
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{
-    App, files,
+    App, backup, files,
     hub::Hub,
     mail::Mailer,
     push::{Fcm, Outcome, Pusher},
@@ -940,4 +940,37 @@ async fn arquivo_do_grupo_espera_todos(db: PgPool) {
         .call(Method::DELETE, &path, &ana.token, Value::Null)
         .await;
     assert_eq!(ask(Method::GET, &beto, two).await, 404);
+}
+
+#[sqlx::test]
+async fn backup_e_de_cada_pessoa_e_sobrevive_a_troca_de_aparelho(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let ask = async |method: Method, token: &str, body: Vec<u8>| {
+        let url = format!("http://{}/v1/backup", server.host);
+        let request = server.http.request(method, url).bearer_auth(token);
+        let response = request.body(body).send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.bytes().await.unwrap().to_vec())
+    };
+    assert_eq!(ask(Method::GET, &ana.token, vec![]).await.0, 404);
+    assert_eq!(ask(Method::PUT, &ana.token, vec![]).await.0, 422);
+    assert_eq!(ask(Method::PUT, "errado", vec![1]).await.0, 401);
+    let full = vec![7; backup::MAX_BACKUP];
+    assert_eq!(ask(Method::PUT, &ana.token, full).await.0, 200);
+    assert_eq!(ask(Method::PUT, &ana.token, b"novo".into()).await.0, 200);
+    let big = vec![7; backup::MAX_BACKUP + 1];
+    assert_eq!(ask(Method::PUT, &ana.token, big).await.0, 413);
+    assert_eq!(ask(Method::GET, &beto.token, vec![]).await.0, 404);
+    assert_eq!(ask(Method::DELETE, &beto.token, vec![]).await.0, 204);
+
+    let token = server.relogin(&db, "ana").await;
+    assert_eq!(ask(Method::GET, &ana.token, vec![]).await.0, 401);
+    assert_eq!(server.get("/backup/info", &token).await["size"], 4);
+    assert_eq!(
+        ask(Method::GET, &token, vec![]).await,
+        (200, b"novo".into())
+    );
+    assert_eq!(ask(Method::DELETE, &token, vec![]).await.0, 204);
+    assert_eq!(ask(Method::GET, &token, vec![]).await.0, 404);
 }

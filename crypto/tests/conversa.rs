@@ -1,4 +1,4 @@
-use phup_crypto::{Change, CryptoError, Device, Group, Invitee};
+use phup_crypto::{Change, CryptoError, Device, Group, Invitee, derive_backup_key};
 
 fn invitee(device: &Device, user: &str) -> Invitee {
     Invitee {
@@ -245,4 +245,19 @@ fn convite_do_maior_grupo_cabe_no_servidor() {
     let size = ana.create_group(guests).unwrap().welcome.len();
     println!("convite para 49 pessoas: {size} bytes");
     assert!(size < 64 * 1024);
+}
+
+#[test]
+fn chave_do_backup_depende_da_senha_e_do_sal_e_nunca_muda() {
+    let key =
+        |password: &str, salt: u8| derive_backup_key(password.into(), vec![salt; 16]).unwrap();
+    let first = key("cavalo bateria grampo", 1);
+    assert_ne!(first, key("cavalo bateria grampa", 1));
+    assert_ne!(first, key("cavalo bateria grampo", 2));
+    // Se este valor mudar, ninguém mais abre os backups que já existem.
+    let hex: String = first.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        hex,
+        "0d5b75bec3b5c55db70857fac73fa956b877041cf50da5af89363e8dd88c4b0e"
+    );
 }

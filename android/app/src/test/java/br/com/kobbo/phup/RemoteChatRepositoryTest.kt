@@ -2,6 +2,7 @@ package br.com.kobbo.phup
 
 import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApiJson
+import br.com.kobbo.phup.data.BackupInfoDto
 import br.com.kobbo.phup.data.Candidate
 import br.com.kobbo.phup.data.ChatApi
 import br.com.kobbo.phup.data.ChatDto
@@ -20,9 +21,11 @@ import br.com.kobbo.phup.data.PackageDto
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.Snapshot
+import br.com.kobbo.phup.data.StoredBackup
 import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.StoredPhoto
 import br.com.kobbo.phup.data.UserDto
+import br.com.kobbo.phup.data.backupPasswordProblem
 import br.com.kobbo.phup.data.summary
 import java.io.File
 import java.io.IOException
@@ -54,8 +57,14 @@ private class MemoryStore : ChatStore {
     private var chats = emptyList<StoredChat>()
     private var uploadedAt = 0L
     private var photos = emptyMap<String, StoredPhoto>()
+    private var backup = StoredBackup()
+    var restoring = false
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos)
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup)
+
+    override fun saveBackup(backup: StoredBackup) {
+        this.backup = backup
+    }
 
     override fun savePhotos(photos: Map<String, StoredPhoto>) {
         this.photos = photos
@@ -65,7 +74,7 @@ private class MemoryStore : ChatStore {
         // O SQLite só regrava o fim da lista e o que mudou no lugar; nada pode sumir ou trocar de posição.
         for (chat in before) {
             val now = after.first { it.id == chat.id }.messages
-            check(now.isEmpty() || chat.messages.map { it.key } == now.take(chat.messages.size).map { it.key })
+            check(restoring || now.isEmpty() || chat.messages.map { it.key } == now.take(chat.messages.size).map { it.key })
         }
         val changed = crypto.map { it.key.toList() }.toSet()
         this.crypto = this.crypto.filter { it.key.toList() !in changed } + crypto.filter { it.value != null }
@@ -104,6 +113,7 @@ private class FakeServer {
     val queue = mutableListOf<EnvelopeDto>()
     val everything = mutableListOf<EnvelopeDto>()
     val files = mutableMapOf<String, ByteArray>()
+    val backups = mutableMapOf<String, ByteArray>()
     private val waiting = mutableMapOf<String, MutableSet<String>>()
     private val chats = mutableMapOf(CHAT to FakeChat(CHAT, false, mutableListOf(FakeMember("ana"), FakeMember("beto"))))
     private val devices = mutableMapOf<String, FakeApi>()
@@ -321,6 +331,27 @@ private class FakeServer {
                 val event = EventDto.Receipt(chatId, rest.minOf { it.delivered }, rest.minOf { it.read })
                 devices[other.id]?.deliver(event)
             }
+        }
+
+        override suspend fun backupInfo(): BackupInfoDto? {
+            check()
+            return backups[user]?.let { BackupInfoDto(it.size, 7) }
+        }
+
+        override suspend fun saveBackup(data: ByteArray): BackupInfoDto {
+            check()
+            backups[user] = data
+            return BackupInfoDto(data.size, 7)
+        }
+
+        override suspend fun loadBackup(): ByteArray? {
+            check()
+            return backups[user]
+        }
+
+        override suspend fun deleteBackup() {
+            check()
+            backups -= user
         }
 
         override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {
@@ -1017,5 +1048,107 @@ class RemoteChatRepositoryTest {
         ana.repository.clearChat(id)
         runCurrent()
         assertTrue(ana.repository.chats.value.none { it.contact.id == id })
+    }
+
+    // Backup
+
+    private val password = "cavalo bateria grampo"
+
+    @Test
+    fun `aparelho novo recupera o historico com a senha`() = runTest {
+        val (ana, others, id) = group("beto")
+        val beto = others.getValue("beto")
+        ana.say("texto antigo")
+        ana.say("do grupo", id)
+        beto.say("resposta antiga")
+        ana.repository.sendFile(CHAT, photo("praia"), "Olha")
+        ana.repository.setMyPhoto("rosto".toByteArray())
+        ana.repository.send(ana.repository.openSelfChat(), "recado")
+        advanceTimeBy(30_000)
+        ana.repository.enableBackup(password)
+        assertTrue(ana.repository.backup.value.enabled)
+        val file = String(server.backups.getValue("ana"), Charsets.ISO_8859_1)
+        assertTrue(listOf("antig", "recado", "rosto", "cavalo").none { it in file })
+        beto.say("depois do backup")
+        runCurrent()
+        val code = ana.repository.securityCode(CHAT)
+
+        val novo = Phone(this, server, "ana", "a2")
+        runCurrent()
+        assertTrue(novo.repository.backup.value.offer)
+        beto.say("antes de restaurar")
+        beto.say("no grupo tambem", id)
+        advanceTimeBy(120_000)
+        assertEquals(listOf("antes de restaurar"), novo.texts)
+
+        assertFalse(novo.repository.restoreBackup("cavalo bateria grampa"))
+        assertFalse(novo.repository.backup.value.enabled)
+        novo.store.restoring = true
+        assertTrue(novo.repository.restoreBackup(password))
+        novo.store.restoring = false
+        advanceTimeBy(120_000)
+
+        assertEquals(listOf("texto antigo", "resposta antiga", "Olha", "antes de restaurar"), novo.texts)
+        assertEquals(MediaFile.Gone, novo.file(2))
+        assertEquals("Praia", novo.chat(id).contact.name)
+        assertEquals(listOf("Você criou o grupo “Praia”.", "do grupo", "no grupo tambem"), novo.texts(id))
+        assertTrue(novo.chat(id).group!!.iAmAdmin)
+        assertEquals("recado", novo.repository.chats.value.first { it.contact.isSelf }.messages.single().content.summary())
+        assertEquals("rosto", File(novo.repository.me.value.photo!!).readText())
+        assertTrue(novo.repository.backup.value.enabled)
+        assertFalse(novo.repository.backup.value.offer)
+        assertNotEquals(code, novo.repository.securityCode(CHAT))
+
+        // Nada antigo é mandado de novo, e a conversa segue.
+        assertEquals(1, beto.texts.count { it == "texto antigo" })
+        novo.say("estou de volta")
+        advanceTimeBy(60_000)
+        assertEquals("estou de volta", beto.texts.last())
+        novo.scope.cancel()
+        val reaberto = Phone(this, server, "ana", "a2", novo.store, novo.api)
+        runCurrent()
+        assertEquals(novo.texts, reaberto.texts)
+    }
+
+    @Test
+    fun `backup se repete por dia e nunca troca um antigo por um vazio`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("um")
+        runCurrent()
+        assertFalse(ana.repository.backup.value.offer)
+        ana.repository.enableBackup(password)
+        val first = server.backups.getValue("ana")
+        ana.say("dois")
+        advanceTimeBy(23L * 60 * 60 * 1_000)
+        assertTrue(first === server.backups["ana"])
+        advanceTimeBy(2L * 60 * 60 * 1_000)
+        assertFalse(first === server.backups["ana"])
+
+        ana.repository.changeBackupPassword("outra senha bem longa")
+        val last = server.backups.getValue("ana")
+        val novo = Phone(this, server, "ana", "a2")
+        runCurrent()
+        novo.repository.skipRestore()
+        advanceTimeBy(3L * 24 * 60 * 60 * 1_000)
+        assertTrue(last === server.backups["ana"])
+        assertFalse(novo.repository.backup.value.offer)
+        assertNotNull(novo.repository.backup.value.remoteAt)
+        novo.store.restoring = true
+        assertFalse(novo.repository.restoreBackup(password))
+        assertTrue(novo.repository.restoreBackup("outra senha bem longa"))
+        assertEquals(listOf("um", "dois"), novo.texts)
+
+        server.backups["ana"] = last.copyOf().also { it[it.size - 5]++ }
+        assertTrue(runCatching { novo.repository.restoreBackup("outra senha bem longa") }.exceptionOrNull() is ApiException)
+        novo.repository.disableBackup()
+        assertEquals(null, server.backups["ana"])
+        assertFalse(novo.repository.backup.value.enabled)
+        assertEquals(listOf("um", "dois"), beto.texts)
+    }
+
+    @Test
+    fun `senha fraca de backup e recusada`() {
+        for (weak in listOf("curta", "aaaaaaaaaaaa", "12345678901")) assertNotNull(weak, backupPasswordProblem(weak))
+        assertEquals(null, backupPasswordProblem(password))
     }
 }

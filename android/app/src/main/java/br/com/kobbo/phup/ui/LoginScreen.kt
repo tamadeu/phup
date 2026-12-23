@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.Accounts
@@ -192,6 +194,7 @@ fun PhupField(
     keyboard: KeyboardType = KeyboardType.Text,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
     error: String? = null,
+    secret: Boolean = false,
 ) {
     OutlinedTextField(
         value = value,
@@ -201,6 +204,7 @@ fun PhupField(
         supportingText = error?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
         isError = error != null,
         singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         shape = MaterialTheme.shapes.large,
         keyboardOptions = KeyboardOptions(
             capitalization = capitalization,

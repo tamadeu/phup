@@ -74,6 +74,7 @@ fun HomeScreen(
     onCall: (String) -> Unit,
     scheme: Scheme,
     onAppearance: () -> Unit,
+    onBackup: () -> Unit,
     onNewGroup: () -> Unit,
     onLogout: (() -> Unit)?,
     onOpenMoment: (Int) -> Unit,
@@ -94,7 +95,7 @@ fun HomeScreen(
                 Tab.Chats -> ChatsTab(chats, onOpenChat, onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo })
                 Tab.Moments -> MomentsTab(me, repository.moments, onOpenMoment)
                 Tab.Calls -> CallsTab(repository.calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -602,11 +603,14 @@ private fun YouTab(
     me: Profile,
     scheme: Scheme,
     onAppearance: () -> Unit,
+    repository: ChatRepository,
+    onBackup: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
 ) {
     var changingPhoto by rememberSaveable { mutableStateOf(false) }
     if (onPhoto != null) PortraitSheet(changingPhoto, me.photo != null, onDismiss = { changingPhoto = false }, onPhoto)
+    val backup by repository.backup.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     TabPage(
@@ -629,9 +633,9 @@ private fun YouTab(
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                 if (onPhoto != null) Setting(PhupIcons.Camera, "Foto de perfil") { changingPhoto = true }
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
+                if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
                 Setting(PhupIcons.Bell, "Notificações") { Notifier.openSettings(context) }
                 Setting(PhupIcons.Shield, "Privacidade")
-                Setting(PhupIcons.Storage, "Armazenamento")
                 Setting(PhupIcons.Devices, "Aparelhos conectados")
             }
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
@@ -642,14 +646,43 @@ private fun YouTab(
         }
     }
     if (leaving && onLogout != null) {
-        AlertDialog(
-            onDismissRequest = { leaving = false },
-            title = { Text("Sair do Phup?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("Suas conversas ficam só neste aparelho e serão apagadas. Não dá para recuperar depois.") },
-            confirmButton = { TextButton(onLogout) { Text("Sair e apagar", color = PhupColors.Missed) } },
-            dismissButton = { TextButton({ leaving = false }) { Text("Cancelar") } },
-        )
+        LogoutDialog(backup.enabled, repository::backupNow, onDismiss = { leaving = false }, onLogout)
     }
+}
+
+@Composable
+private fun LogoutDialog(hasBackup: Boolean, backupNow: suspend () -> Unit, onDismiss: () -> Unit, onLogout: () -> Unit) {
+    val request = rememberRequest()
+    val failed = request.error != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sair do Phup?", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Text(
+                when {
+                    failed -> "Não deu para atualizar o backup: ${request.error} Se sair assim, você perde o que chegou depois da última cópia."
+                    hasBackup -> "As conversas serão apagadas deste aparelho. Antes, o Phup atualiza o backup, e você pode restaurar as mensagens de texto ao entrar de novo."
+                    else -> "Suas conversas ficam só neste aparelho e serão apagadas. Não dá para recuperar depois. Para guardá-las, ligue o backup antes de sair."
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (!hasBackup || failed) {
+                        onLogout()
+                    } else {
+                        request.run {
+                            backupNow()
+                            onLogout()
+                        }
+                    }
+                },
+                enabled = !request.busy,
+            ) { Text(if (failed) "Sair mesmo assim" else "Sair e apagar", color = PhupColors.Missed) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
+    )
 }
 
 @Composable

@@ -88,6 +88,9 @@ class PackageDto(val userId: String, val keyPackage: Base64Bytes)
 class ClaimDto(val generation: Int, val members: List<PackageDto>)
 
 @Serializable
+class BackupInfoDto(val size: Int, val savedAt: Long)
+
+@Serializable
 class SentDto(val id: Long, val sentAt: Long)
 
 @Serializable
@@ -134,6 +137,12 @@ interface ChatApi {
     suspend fun downloadFile(chatId: String, fileId: String): ByteArray
     suspend fun deleteFile(chatId: String, fileId: String)
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
+
+    /** `null` se a conta não tem backup. */
+    suspend fun backupInfo(): BackupInfoDto?
+    suspend fun saveBackup(data: ByteArray): BackupInfoDto
+    suspend fun loadBackup(): ByteArray?
+    suspend fun deleteBackup()
 
     /** Fica conectado até a conexão cair. Os eventos esperam [onOpen] terminar e chegam um por vez. */
     suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit)
@@ -264,6 +273,23 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))
+    }
+
+    override suspend fun backupInfo(): BackupInfoDto? = orNull { decode(call("GET", "/backup/info")) }
+
+    override suspend fun saveBackup(data: ByteArray): BackupInfoDto =
+        decode(execute(files, request("/backup").put(data.toRequestBody(BINARY_TYPE)).build()).decodeToString())
+
+    override suspend fun loadBackup(): ByteArray? = orNull { execute(files, request("/backup").build()) }
+
+    override suspend fun deleteBackup() {
+        call("DELETE", "/backup")
+    }
+
+    private inline fun <T> orNull(block: () -> T): T? = try {
+        block()
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
     }
 
     override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {

@@ -34,6 +34,7 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
                 onCall = openCall,
                 scheme = scheme,
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
+                onBackup = { nav.navigate("backup") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onLogout = onLogout,
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
@@ -44,6 +45,10 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
             val id = entry.arguments?.getString("id").orEmpty()
             ChatScreen(repository, id, nav::popBackStack, openCall) { nav.navigate("group/$id") { launchSingleTop = true } }
         }
+        composable("backup") {
+            BackupScreen(repository, nav::popBackStack) { nav.navigate("restore") { launchSingleTop = true } }
+        }
+        composable("restore") { RestoreScreen(repository, nav::popBackStack) }
         composable("group/new") {
             NewGroupScreen(repository, nav::popBackStack) { nav.navigate("chat/$it") { popUpTo("home") } }
         }
@@ -66,6 +71,11 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
         composable("moment/{index}", listOf(navArgument("index") { type = NavType.IntType })) { entry ->
             MomentScreen(repository.moments[entry.arguments?.getInt("index") ?: 0], nav::popBackStack)
         }
+    }
+
+    val backup by repository.backup.collectAsStateWithLifecycle()
+    LaunchedEffect(backup.offer) {
+        if (backup.offer) nav.navigate("restore") { launchSingleTop = true }
     }
 
     // Depois do NavHost, que precisa existir para a navegação funcionar.

@@ -60,4 +60,20 @@ interface ChatRepository {
 
     /** Apaga o histórico deste aparelho. Um grupo de que ainda se participa continua na lista. */
     fun clearChat(chatId: String)
+
+    // Backup
+
+    val backup: StateFlow<BackupStatus>
+
+    /** Cria a cópia no servidor, no lugar da que houver, e passa a repetir todo dia. */
+    suspend fun enableBackup(password: String)
+    suspend fun backupNow()
+    suspend fun changeBackupPassword(password: String)
+    suspend fun disableBackup()
+
+    /** Junta a cópia ao que já existe aqui e deixa o backup ligado. `false` se a senha está errada. */
+    suspend fun restoreBackup(password: String): Boolean
+
+    /** Não oferecer de novo. A cópia continua no servidor. */
+    fun skipRestore()
 }

@@ -323,14 +323,14 @@ class RemoteChatRepository(
         fun add(kind: Kind, text: String) {
             chat = chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, text, clock()))
         }
-        photos.value[user.id]?.let(::versions)?.let {
+        photos.value[user.id]?.let { versions(it) }?.let {
             if (it.any { (id, version) -> photoSent[id] != version }) {
                 add(Kind.Profile, "")
                 chat = chat.copy(photoSent = it)
             }
         }
         if (group && groupPhotoMine) {
-            photos.value[id]?.let(::versions)?.let {
+            photos.value[id]?.let { versions(it) }?.let {
                 if (it.any { (id, version) -> groupPhotoSent[id] != version }) {
                     add(Kind.GroupTitle, title)
                     chat = chat.copy(groupPhotoSent = it)

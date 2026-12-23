@@ -8,4 +8,3 @@ local.properties
 *.keystore
 target/
 .env
-.ci/bind

@@ -43,7 +43,23 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
-            ChatScreen(repository, id, nav::popBackStack, openCall) { nav.navigate("group/$id") { launchSingleTop = true } }
+            ChatScreen(repository, id, nav::popBackStack, openCall) {
+                val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
+                nav.navigate(if (group) "group/$id" else "contact/$id") { launchSingleTop = true }
+            }
+        }
+        composable("contact/{id}") { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            ContactScreen(
+                repository = repository,
+                chatId = id,
+                onBack = nav::popBackStack,
+                onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
+                onClear = {
+                    nav.popBackStack("home", inclusive = false)
+                    repository.clearChat(id)
+                },
+            )
         }
         composable("backup") {
             BackupScreen(repository, nav::popBackStack) { nav.navigate("restore") { launchSingleTop = true } }

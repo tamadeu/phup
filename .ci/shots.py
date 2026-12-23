@@ -96,9 +96,14 @@ tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa
 tap('Mensagem'); typ('historico importante'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); bia.say('Anotado!',False); time.sleep(2); back(2)
 tap('Nova conversa'); tap('Novo grupo'); tap('Nome do grupo'); typ('Praia'); tap('Usuário da pessoa'); typ('caio'); back(); tap('Criar grupo'); time.sleep(4); caio.read(); caio.say('Chego às dez'); time.sleep(2); back(); time.sleep(1); back() if has('Mensagem') else None
 start()
-for i in range(16): bia.say(f'Novidade {i+1} da viagem',False)
-time.sleep(2); shot('1-lista'); tap('Bia Nogueira'); time.sleep(2); shot('2-corte'); print('CORTE',has('16 mensagens novas'))
-bia.say('Ao vivo, sem puxar',False); time.sleep(2); shot('3-ao-vivo'); print('CONTINUA',has('16 mensagens novas')); tap('Ir para a última mensagem'); time.sleep(1); shot('4-fim')
-adb('shell','input','keyevent','3'); time.sleep(3); bia.say('Enquanto voce estava fora',False); bia.say('E mais uma',False); time.sleep(1); start(); shot('5-voltou'); print('VOLTA',has('2 mensagens novas'))
-tap('Mensagem'); typ('Li tudo'); tap('Enviar'); time.sleep(2); back(); shot('6-respondeu'); print('SUMIU',not has('mensagens novas'))
+bf=face('/tmp/b.jpg',(47,111,126),(150,90,60),(30,15,20)); bia.say('',False,event='profile',photo=small(bf,'/tmp/bs.jpg'),photo_at=now())
+cols=[(245,138,107),(143,201,217),(255,182,39),(122,35,80),(47,111,126),(217,203,239),(243,166,184)]
+for i,c in enumerate(cols):
+    im=Image.new('RGB',(900,700),c); d=ImageDraw.Draw(im); d.rectangle([0,450,900,700],fill=cols[(i+3)%7]); d.ellipse([500,140,720,360],fill=(255,243,214)); im.save('/tmp/p.jpg')
+    bia.say(f'Foto {i+1}',False,file=sfile(bia,open('/tmp/p.jpg','rb').read(),False,type='photo',width=900,height=700))
+g=caio.chat(True)['id']
+tap('Praia'); tap('Praia'); tap('Adicionar pessoas'); tap('Bia Nogueira'); tap('Adicionar'); time.sleep(3); back(2); time.sleep(1)
+tap('Bia Nogueira'); time.sleep(3); shot('1-conversa'); tap('Bia Nogueira'); time.sleep(2); shot('2-perfil'); print('EM COMUM',has('1 grupo em comum'),'FOTOS',has('7 fotos'))
+tap('Ver mais fotos'); shot('3-mais'); tap('Ver foto') if has('Ver foto') else tap('Foto 7'); time.sleep(1); shot('4-foto'); tap('Fechar foto'); tap('Código de segurança'); shot('5-codigo'); tap('Fechar')
+tap('Praia'); time.sleep(1); shot('6-grupo-comum'); back(); tap('Bia Nogueira'); tap('Bia Nogueira'); adb('shell','input','swipe','500','1700','500','600','300'); time.sleep(1); tap('Apagar conversa'); shot('7-apagar'); tap('Apagar'); time.sleep(2); shot('8-lista'); print('VOLTOU PARA A LISTA',has('Buscar pessoas e grupos'),not has('Bia Nogueira'))
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

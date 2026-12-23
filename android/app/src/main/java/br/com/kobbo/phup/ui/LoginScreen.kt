@@ -196,6 +196,7 @@ fun PhupField(
     error: String? = null,
     secret: Boolean = false,
 ) {
+    var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -204,7 +205,8 @@ fun PhupField(
         supportingText = error?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
         isError = error != null,
         singleLine = true,
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = if (secret) ({ TextButton({ visible = !visible }) { Text(if (visible) "Ocultar" else "Mostrar") } }) else null,
         shape = MaterialTheme.shapes.large,
         keyboardOptions = KeyboardOptions(
             capitalization = capitalization,

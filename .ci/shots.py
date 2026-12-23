@@ -103,7 +103,7 @@ print('NO SERVIDOR',db("select size from backups"),'TEXTO VISIVEL',db("select po
 bia.say('Chegou depois do backup',False); time.sleep(2); back(); tap('Sair'); shot('6-sair'); tap('Sair e apagar'); time.sleep(8); print('BANCO APAGADO',adb('shell','run-as','br.com.kobbo.phup','ls','databases').decode().split())
 login(); time.sleep(4); shot('7-oferta')
 tap('Senha do backup'); typ('senha errada mesmo'); back() if False else None; tap('Restaurar',True); time.sleep(6); shot('8-errada')
-tap('Senha do backup'); [adb('shell','input','keyevent','67') for _ in range(20)]; typ('cavalo bateria grampo'); tap('Restaurar',True); time.sleep(8); shot('9-lista')
+tap('Senha do backup'); adb('shell','input','keyevent','123'); [adb('shell','input','keyevent','67') for _ in range(24)]; typ('cavalo bateria grampo'); tap('Mostrar'); shot('8b-certa'); tap('Restaurar',True); time.sleep(8); shot('9-lista')
 tap('Bia Nogueira'); print('VOLTOU',has('historico importante'),has('Chegou depois do backup')); shot('10-conversa')
 tap('Mensagem'); typ('de volta'); tap('Enviar'); time.sleep(3); back(); bia_new=bia.read(False); print('BIA',bia_new); shot('11-segue'); back(); tap('Praia'); shot('12-grupo'); back()
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

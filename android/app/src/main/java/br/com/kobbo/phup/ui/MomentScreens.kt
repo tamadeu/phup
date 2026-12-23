@@ -221,22 +221,20 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { away = true }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { away = false }
 
-    fun next() {
-        val following = group.moments.getOrNull(index + 1)
-        val other = groups.find { !it.mine && !it.allSeen && it.contact.id != person }
+    val following = group.moments.getOrNull(index + 1)?.id
+    val before = group.moments.getOrNull(index - 1)?.id
+    val someoneElse = groups.find { !group.mine && !it.mine && !it.allSeen && it.contact.id != person }?.contact?.id
+    val onNext by rememberUpdatedState {
         when {
-            following != null -> momentId = following.id
-            !group.mine && other != null -> person = other.contact.id
+            following != null -> momentId = following
+            someoneElse != null -> person = someoneElse
             else -> onClose()
         }
     }
-
-    fun previous() {
+    val onPrevious by rememberUpdatedState {
         progress = 0f
-        group.moments.getOrNull(index - 1)?.let { momentId = it.id }
+        if (before != null) momentId = before
     }
-    val onNext by rememberUpdatedState(::next)
-    val onPrevious by rememberUpdatedState(::previous)
 
     if (ready && !group.mine) LaunchedEffect(moment.id) { repository.markMomentSeen(moment.id) }
     // Conta o tempo aqui, e não com uma animação, que o Android zera para quem desliga as animações.

@@ -11,6 +11,7 @@ import android.os.Build
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -107,14 +108,17 @@ private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
 /** Abre uma foto guardada no aparelho, com o lado maior perto de [side] pixels. */
 @Composable
 fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
-    val key = "$side/$path"
-    return produceState(cache.get(key), key) {
-        if (value != null) return@produceState
-        value = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
-            val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, side) }
-            BitmapFactory.decodeFile(path, options)?.asImageBitmap()
-        }?.also { cache.put(key, it) }
+    val name = "$side/$path"
+    // Com outro caminho, começa do zero: senão a foto anterior continuaria na tela.
+    return key(name) {
+        produceState(cache.get(name), name) {
+            if (value != null) return@produceState
+            value = withContext(Dispatchers.IO) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, side) }
+                BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+            }?.also { cache.put(name, it) }
+        }
     }
 }

@@ -95,12 +95,31 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         Call(caio, CallDirection.Outgoing, "ontem, 08:40"),
     )
 
-    override val moments = listOf(
-        Moment(bia, R.drawable.scene_praia, "há 12 min", 250),
-        Moment(ines, R.drawable.scene_cafe, "há 40 min", 214),
-        Moment(rafa, R.drawable.scene_vinil, "há 3 h", 214),
-        Moment(caio, R.drawable.scene_serra, "há 5 h", 250),
+    override val moments = MutableStateFlow(
+        listOf(
+            demoMoment(bia, R.drawable.scene_praia, 12),
+            demoMoment(ines, R.drawable.scene_cafe, 40),
+            demoMoment(rafa, R.drawable.scene_vinil, 180),
+            demoMoment(caio, R.drawable.scene_serra, 300),
+        ),
     )
+
+    private fun demoMoment(contact: Contact, image: Int, minutes: Long) = MomentGroup(
+        contact,
+        listOf(Moment(contact.id, MediaFile.Demo(image), "", System.currentTimeMillis() - minutes * 60_000)),
+    )
+
+    override val momentAudience = MutableStateFlow(emptyList<AudienceMember>())
+
+    override fun showMomentsTo(chatId: String, show: Boolean) = Unit
+
+    override fun postMoment(draft: FileDraft, caption: String) = error("indisponível na demonstração")
+
+    override fun deleteMoment(id: String) = error("indisponível na demonstração")
+
+    override fun markMomentSeen(id: String) = moments.update { all ->
+        all.map { group -> group.copy(moments = group.moments.map { if (it.id == id) it.copy(seen = true) else it }) }
+    }
 
     override fun send(chatId: String, text: String) {
         val body = text.trim()

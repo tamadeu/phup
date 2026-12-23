@@ -23,6 +23,7 @@ import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.Snapshot
 import br.com.kobbo.phup.data.StoredBackup
 import br.com.kobbo.phup.data.StoredChat
+import br.com.kobbo.phup.data.StoredMoments
 import br.com.kobbo.phup.data.StoredPhoto
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
@@ -58,9 +59,14 @@ private class MemoryStore : ChatStore {
     private var uploadedAt = 0L
     private var photos = emptyMap<String, StoredPhoto>()
     private var backup = StoredBackup()
+    private var moments = StoredMoments()
     var restoring = false
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup)
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments)
+
+    override fun saveMoments(moments: StoredMoments) {
+        this.moments = moments
+    }
 
     override fun saveBackup(backup: StoredBackup) {
         this.backup = backup
@@ -114,6 +120,10 @@ private class FakeServer {
     val everything = mutableListOf<EnvelopeDto>()
     val files = mutableMapOf<String, ByteArray>()
     val backups = mutableMapOf<String, ByteArray>()
+    val moments = mutableMapOf<String, ByteArray>()
+
+    /** Quantas mensagens acordariam o aparelho de alguém. */
+    var wakes = 0
     private val waiting = mutableMapOf<String, MutableSet<String>>()
     private val chats = mutableMapOf(CHAT to FakeChat(CHAT, false, mutableListOf(FakeMember("ana"), FakeMember("beto"))))
     private val devices = mutableMapOf<String, FakeApi>()
@@ -292,10 +302,11 @@ private class FakeServer {
             return queue.filter { it.chatId == chatId && it.senderId != user && it.id > from }.take(PAGE_SIZE)
         }
 
-        override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray): SentDto {
+        override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto {
             val chat = chat(chatId)
             if (!chat.ready || chat.generation != generation) throw ApiException(409, "group_stale", "")
             queue.removeAll { it.clientId == clientId && it.generation < generation }
+            if (!silent) wakes++
             val envelope = queue.find { it.clientId == clientId } ?: chat.post("message", clientId, payload)
             reply()
             return SentDto(envelope.id, envelope.sentAt)
@@ -331,6 +342,22 @@ private class FakeServer {
                 val event = EventDto.Receipt(chatId, rest.minOf { it.delivered }, rest.minOf { it.read })
                 devices[other.id]?.deliver(event)
             }
+        }
+
+        override suspend fun uploadMoment(id: String, data: ByteArray) {
+            check()
+            moments.putIfAbsent(id, data)
+            reply()
+        }
+
+        override suspend fun downloadMoment(id: String): ByteArray? {
+            check()
+            return moments[id]
+        }
+
+        override suspend fun deleteMoment(id: String) {
+            check()
+            moments -= id
         }
 
         override suspend fun backupInfo(): BackupInfoDto? {
@@ -377,10 +404,10 @@ private class Phone(
     device: String,
     val store: MemoryStore = MemoryStore(),
     val api: FakeServer.FakeApi = server.login(user),
+    val media: File = createTempDirectory("midia").toFile().apply { deleteOnExit() },
 ) {
     var signedOut = false
     val foreground = MutableStateFlow(true)
-    val media = createTempDirectory("midia").toFile().apply { deleteOnExit() }
     val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
     val repository = RemoteChatRepository(
         api, UserDto(user, user, user), device, store, media, foreground, MutableStateFlow("endereco-$device"), scope,
@@ -1155,5 +1182,88 @@ class RemoteChatRepositoryTest {
     fun `senha fraca de backup e recusada`() {
         for (weak in listOf("curta", "aaaaaaaaaaaa", "12345678901")) assertNotNull(weak, backupPasswordProblem(weak))
         assertEquals(null, backupPasswordProblem(password))
+    }
+
+    // Momentos
+
+    private fun Phone.shown() = repository.moments.value
+
+    @Test
+    fun `momento chega cifrado a quem ja conversa e some em um dia`() = runTest {
+        val (ana, beto) = phones()
+        ana.repository.postMoment(photo("cedo demais"), "")
+        runCurrent()
+        assertEquals("sem conversa, ninguém recebe", 0, beto.shown().size)
+        ana.repository.deleteMoment(ana.shown().single().moments.single().id)
+        ana.say("oi")
+        runCurrent()
+        assertEquals(listOf(true), ana.repository.momentAudience.value.map { it.included })
+        val wakes = server.wakes
+
+        ana.api.loseNextReply = true
+        ana.repository.postMoment(photo("praia"), " Olha o mar ")
+        advanceTimeBy(20_000)
+        val group = beto.shown().single()
+        val moment = group.moments.single()
+        assertEquals("Olha o mar", moment.caption)
+        assertEquals("praia", File((moment.photo as MediaFile.Ready).path).readText())
+        assertFalse(group.allSeen)
+        assertEquals("não acorda ninguém", wakes, server.wakes)
+        assertEquals(listOf("oi"), beto.texts)
+        assertEquals(1, beto.chat(CHAT).unread)
+        assertTrue(server.moments.values.none { "praia" in String(it, Charsets.ISO_8859_1) })
+        assertTrue(server.everything.none { "mar" in String(it.payload, Charsets.ISO_8859_1) })
+
+        // Ver não faz quem viu passar a mostrar os próprios momentos a quem publicou.
+        beto.repository.markMomentSeen(moment.id)
+        runCurrent()
+        assertTrue(beto.shown().single().allSeen)
+        assertEquals(1, ana.shown().single().moments.single().viewers.size)
+        assertEquals(0, beto.repository.momentAudience.value.size)
+
+        advanceTimeBy(25L * 60 * 60 * 1_000)
+        assertEquals(0, ana.shown().size)
+        assertEquals(0, beto.shown().size)
+        assertFalse(File((moment.photo as MediaFile.Ready).path).exists())
+    }
+
+    @Test
+    fun `apagar um momento tira de todos e quem foi escondido nao recebe`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.repository.postMoment(photo("um"), "")
+        ana.repository.postMoment(photo("dois"), "")
+        advanceTimeBy(10_000)
+        assertEquals(2, beto.shown().single().moments.size)
+        val first = beto.shown().single().moments.first()
+        // Pedir para apagar o momento de outra pessoa não faz nada.
+        beto.repository.deleteMoment(first.id)
+        runCurrent()
+        assertEquals(2, beto.shown().single().moments.size)
+        ana.repository.deleteMoment(first.id)
+        runCurrent()
+        assertEquals(1, beto.shown().single().moments.size)
+        assertEquals(1, server.moments.size)
+        assertFalse(File((first.photo as MediaFile.Ready).path).exists())
+
+        ana.repository.showMomentsTo(CHAT, false)
+        ana.repository.postMoment(photo("tres"), "")
+        advanceTimeBy(10_000)
+        assertEquals(2, ana.shown().single().moments.size)
+        assertEquals(1, beto.shown().single().moments.size)
+
+        // Sem rede: espera e publica depois, sem perder nada ao fechar o app.
+        ana.repository.showMomentsTo(CHAT, true)
+        ana.api.drop()
+        ana.repository.postMoment(photo("quatro"), "")
+        runCurrent()
+        assertTrue(ana.shown().single().moments.last().sending)
+        ana.scope.cancel()
+        ana.api.online = true
+        val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api, ana.media)
+        advanceTimeBy(60_000)
+        assertFalse(reaberto.shown().single().moments.last().sending)
+        assertEquals(2, beto.shown().single().moments.size)
     }
 }

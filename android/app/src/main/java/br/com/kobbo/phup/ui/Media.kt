@@ -170,7 +170,14 @@ private fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** A foto em tela cheia, antes de enviar, com espaço para a legenda. */
 @Composable
-fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Unit) {
+fun PhotoPreview(
+    photo: FileDraft,
+    onCancel: () -> Unit,
+    sendLabel: String = "Enviar foto",
+    canSend: Boolean = true,
+    above: @Composable () -> Unit = {},
+    onSend: (String) -> Unit,
+) {
     var caption by rememberSaveable { mutableStateOf("") }
     BackHandler(onBack = onCancel)
     LightStatusBarIcons()
@@ -182,6 +189,7 @@ fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Uni
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             image?.let { Image(it, "Foto escolhida", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         }
+        above()
         Row(
             Modifier.navigationBarsPadding().padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -211,8 +219,10 @@ fun PhotoPreview(photo: FileDraft, onCancel: () -> Unit, onSend: (String) -> Uni
                 }
             }
             RoundButton(
-                PhupIcons.Send, "Enviar foto", { onSend(caption) },
-                size = 48.dp, background = PhupColors.Action, tint = PhupColors.OnAction,
+                PhupIcons.Send, sendLabel, { if (canSend) onSend(caption) },
+                size = 48.dp,
+                background = if (canSend) PhupColors.Action else PhupColors.Soft,
+                tint = if (canSend) PhupColors.OnAction else PhupColors.Muted,
             )
         }
     }

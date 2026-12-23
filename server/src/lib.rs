@@ -7,6 +7,7 @@ pub mod files;
 pub mod hub;
 pub mod keys;
 pub mod mail;
+pub mod moments;
 pub mod push;
 pub mod users;
 
@@ -61,6 +62,13 @@ pub fn router(app: App) -> Router {
                 .get(backup::load)
                 .delete(backup::delete)
                 .layer(DefaultBodyLimit::max(backup::MAX_BACKUP)),
+        )
+        .route(
+            "/v1/moments/{id}",
+            put(moments::upload)
+                .get(moments::download)
+                .delete(moments::delete)
+                .layer(DefaultBodyLimit::max(files::MAX_FILE)),
         )
         .route("/v1/backup/info", get(backup::info))
         .route("/v1/groups/{id}", put(chats::create_group))

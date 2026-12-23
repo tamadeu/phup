@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,7 +65,7 @@ import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Delivery
-import br.com.kobbo.phup.data.Moment
+import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.Profile
 import br.com.kobbo.phup.push.Notifier
 
@@ -77,10 +79,14 @@ fun HomeScreen(
     onBackup: () -> Unit,
     onNewGroup: () -> Unit,
     onLogout: (() -> Unit)?,
-    onOpenMoment: (Int) -> Unit,
+    onOpenMoment: (String) -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
+    val moments by repository.moments.collectAsStateWithLifecycle()
+    var attaching by rememberSaveable { mutableStateOf(false) }
+    var newMoment by remember { mutableStateOf<FileDraft?>(null) }
+    PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { newMoment = it })
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -93,7 +99,7 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
             when (tab) {
                 Tab.Chats -> ChatsTab(chats, onOpenChat, onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo })
-                Tab.Moments -> MomentsTab(me, repository.moments, onOpenMoment)
+                Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) context.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(repository.calls, onCall)
                 Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
@@ -102,9 +108,17 @@ fun HomeScreen(
             backdrop = backdrop,
             selected = tab,
             onSelect = { tab = it },
-            onAction = { if (tab == Tab.Chats || tab == Tab.Calls) picking = true else context.notReady() },
+            onAction = {
+                when {
+                    tab == Tab.Chats || tab == Tab.Calls -> picking = true
+                    tab == Tab.Moments && !repository.demo -> attaching = true
+                    else -> context.notReady()
+                }
+            },
+            dots = if (moments.any { !it.allSeen }) setOf(Tab.Moments) else emptySet(),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
+        newMoment?.let { photo -> Box(Modifier.imePadding()) { NewMoment(repository, photo) { newMoment = null } } }
     }
 
     chats.find { it.contact.id == optionsFor }?.let { chat ->
@@ -139,7 +153,7 @@ fun HomeScreen(
 
 /** Espaço para o fim da lista não ficar preso embaixo da barra de vidro. */
 @Composable
-private fun listPadding(top: Int = 0) = PaddingValues(
+fun listPadding(top: Int = 0) = PaddingValues(
     top = top.dp,
     bottom = 78.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
 )
@@ -451,104 +465,6 @@ private fun UsernameField(startChat: suspend (String) -> String, onStarted: (Str
     }
 }
 
-// Momentos
-
-@Composable
-private fun MomentsTab(me: Profile, moments: List<Moment>, onOpen: (Int) -> Unit) {
-    val context = LocalContext.current
-    TabPage(header = { PageTitle("Momentos") }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(listPadding())) {
-            Row(
-                Modifier
-                    .padding(horizontal = 12.dp)
-                    .fillMaxWidth()
-                    .clip(CardShape)
-                    .background(Color.White)
-                    .clickable { context.notReady() }
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MyAvatar(me, 42)
-                Column {
-                    Text("Seu momento", style = MaterialTheme.typography.titleMedium)
-                    Text("Some em 24 horas", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
-                }
-            }
-            if (moments.isEmpty()) {
-                EmptyText("Os momentos dos seus contatos vão aparecer aqui em uma próxima versão.")
-                return@Column
-            }
-            SectionTitle("Novidades", Modifier.padding(start = 12.dp, top = 12.dp))
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(2) { column ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        moments.forEachIndexed { index, moment ->
-                            if (index % 2 == column) MomentCard(moment) { onOpen(index) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MomentCard(moment: Moment, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(moment.height.dp)
-            .clip(CardShape)
-            .clickable(onClickLabel = "Ver momento", onClick = onClick),
-    ) {
-        Image(painterResource(moment.image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(8.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(moment.contact, 28.dp)
-            Column {
-                Text(moment.contact.name.substringBefore(' '), style = MaterialTheme.typography.labelLarge)
-                Text(moment.age, style = MaterialTheme.typography.labelSmall, color = PhupColors.Muted)
-            }
-        }
-    }
-}
-
-@Composable
-fun MomentScreen(moment: Moment, onClose: () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(PhupColors.Ink).clickable(onClickLabel = "Fechar", onClick = onClose),
-    ) {
-        Image(painterResource(moment.image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Row(
-            Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(16.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-                .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(moment.contact, 44.dp)
-            Column {
-                Text(moment.contact.name, style = MaterialTheme.typography.titleMedium)
-                Text(moment.age, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
-            }
-        }
-    }
-}
-
 // Chamadas
 
 @Composable
@@ -597,10 +513,10 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
 // Você
 
 @Composable
-private fun MyAvatar(me: Profile, size: Int) = Avatar(Contact("eu", me.name, me.avatar, photo = me.photo), size.dp)
+fun MyAvatar(me: Profile, size: Int) = Avatar(Contact("eu", me.name, me.avatar, photo = me.photo), size.dp)
 
 @Composable
-private fun EmptyText(text: String) {
+fun EmptyText(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyLarge,

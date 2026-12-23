@@ -160,6 +160,7 @@ fun GlassTabBar(
     selected: Tab,
     onSelect: (Tab) -> Unit,
     onAction: () -> Unit,
+    dots: Set<Tab> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -189,7 +190,7 @@ fun GlassTabBar(
             )
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 Tab.entries.forEach { tab ->
-                    TabItem(tab, tab == selected, { onSelect(tab) }, Modifier.width(tabWidth))
+                    TabItem(tab, tab == selected, tab in dots, { onSelect(tab) }, Modifier.width(tabWidth))
                 }
             }
         }
@@ -213,7 +214,7 @@ fun GlassTabBar(
 }
 
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun TabItem(tab: Tab, selected: Boolean, dot: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val color = if (selected) PhupColors.Accent else PhupColors.Ink
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -228,12 +229,15 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
                 onClick = onClick,
             ),
     ) {
-        Icon(
-            if (selected) tab.selectedIcon else tab.icon,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(20.dp),
-        )
+        Box {
+            Icon(
+                if (selected) tab.selectedIcon else tab.icon,
+                contentDescription = if (dot) "Há novidades" else null,
+                tint = color,
+                modifier = Modifier.size(20.dp),
+            )
+            if (dot) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-1).dp).size(8.dp).clip(CircleShape).background(PhupColors.Badge))
+        }
         Text(
             tab.label,
             style = MaterialTheme.typography.labelSmall,

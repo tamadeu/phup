@@ -15,6 +15,7 @@ class Snapshot(
     /** Por id da pessoa ou do grupo. */
     val photos: Map<String, StoredPhoto>,
     val backup: StoredBackup,
+    val moments: StoredMoments,
 )
 
 /**
@@ -32,6 +33,7 @@ interface ChatStore {
     fun setKeysUploadedAt(time: Long)
     fun savePhotos(photos: Map<String, StoredPhoto>)
     fun saveBackup(backup: StoredBackup)
+    fun saveMoments(moments: StoredMoments)
 }
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
@@ -71,6 +73,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
             keysUploadedAt = meta["keys_uploaded_at"]?.toLong() ?: 0,
             photos = meta["photos"]?.let { ApiJson.decodeFromString<Map<String, StoredPhoto>>(it) }.orEmpty(),
             backup = meta["backup"]?.let { ApiJson.decodeFromString<StoredBackup>(it) } ?: StoredBackup(),
+            moments = meta["moments"]?.let { ApiJson.decodeFromString<StoredMoments>(it) } ?: StoredMoments(),
         )
     }
 
@@ -80,7 +83,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) = transaction { db ->
         db.delete("crypto", null, null)
         db.delete("messages", null, null)
-        db.delete("meta", "key NOT IN ('photos', 'backup')", null)
+        db.delete("meta", "key NOT IN ('photos', 'backup', 'moments')", null)
         write(db, emptyList(), chats, crypto)
         setMeta(db, "device_id", deviceId)
     }
@@ -88,6 +91,8 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun setKeysUploadedAt(time: Long) = transaction { setMeta(it, "keys_uploaded_at", time.toString()) }
 
     override fun saveBackup(backup: StoredBackup) = transaction { setMeta(it, "backup", ApiJson.encodeToString(backup)) }
+
+    override fun saveMoments(moments: StoredMoments) = transaction { setMeta(it, "moments", ApiJson.encodeToString(moments)) }
 
     override fun savePhotos(photos: Map<String, StoredPhoto>) =
         transaction { setMeta(it, "photos", ApiJson.encodeToString(photos)) }

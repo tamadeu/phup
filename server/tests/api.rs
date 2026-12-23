@@ -10,6 +10,7 @@ use phup_server::{
     App, backup, files,
     hub::Hub,
     mail::Mailer,
+    moments,
     push::{Fcm, Outcome, Pusher},
     router,
 };
@@ -509,6 +510,11 @@ async fn avisa_so_quem_nao_recebeu(db: PgPool) {
     // O convite sozinho não vira notificação; a mensagem, sim.
     server.open(&ana, &chat, 1).await;
     assert!(pushed().await.is_empty());
+    let mut quiet = message(1, "foto nova");
+    quiet["silent"] = json!(true);
+    let path = format!("/chats/{chat}/messages");
+    assert_eq!(server.post(&path, &ana.token, quiet).await.0, 200);
+    assert!(pushed().await.is_empty());
     server.say(&ana, &chat, 1, "oi").await;
     assert_eq!(pushed().await, ["celular-do-beto"]);
 
@@ -973,4 +979,43 @@ async fn backup_e_de_cada_pessoa_e_sobrevive_a_troca_de_aparelho(db: PgPool) {
     );
     assert_eq!(ask(Method::DELETE, &token, vec![]).await.0, 204);
     assert_eq!(ask(Method::GET, &token, vec![]).await.0, 404);
+}
+
+#[sqlx::test]
+async fn momentos_somem_em_um_dia(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let ask = async |method: Method, token: &str, id: Uuid, body: Vec<u8>| {
+        let url = format!("http://{}/v1/moments/{id}", server.host);
+        let request = server.http.request(method, url).bearer_auth(token);
+        let response = request.body(body).send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.bytes().await.unwrap().to_vec())
+    };
+    let id = Uuid::new_v4();
+    assert_eq!(ask(Method::PUT, &ana.token, id, vec![]).await.0, 422);
+    assert_eq!(ask(Method::PUT, &ana.token, id, vec![1, 2]).await.0, 204);
+    assert_eq!(ask(Method::PUT, &ana.token, id, vec![9]).await.0, 204);
+    assert_eq!(ask(Method::PUT, &beto.token, id, vec![9]).await.0, 409);
+    assert_eq!(ask(Method::GET, "ninguem", id, vec![]).await.0, 401);
+    assert_eq!(ask(Method::DELETE, &beto.token, id, vec![]).await.0, 204);
+    let got = ask(Method::GET, &beto.token, id, vec![]).await;
+    assert_eq!(got, (200, vec![1, 2]));
+
+    for _ in 1..30 {
+        let id = Uuid::new_v4();
+        assert_eq!(ask(Method::PUT, &ana.token, id, vec![1]).await.0, 204);
+    }
+    let extra = Uuid::new_v4();
+    assert_eq!(ask(Method::PUT, &ana.token, extra, vec![1]).await.0, 429);
+    sqlx::query("UPDATE moments SET created_at = now() - interval '25 hours' WHERE id = $1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(ask(Method::GET, &beto.token, id, vec![]).await.0, 404);
+    assert_eq!(moments::delete_expired(&db).await.unwrap(), 1);
+    assert_eq!(ask(Method::PUT, &ana.token, extra, vec![1]).await.0, 204);
+    assert_eq!(ask(Method::DELETE, &ana.token, extra, vec![]).await.0, 204);
+    assert_eq!(ask(Method::GET, &ana.token, extra, vec![]).await.0, 404);
 }

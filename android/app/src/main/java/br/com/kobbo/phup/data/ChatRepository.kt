@@ -17,7 +17,8 @@ interface ChatRepository {
     val typing: StateFlow<Map<String, String>>
 
     val calls: List<Call>
-    val moments: List<Moment>
+    /** Os meus primeiro, quando houver; depois, quem publicou por último. */
+    val moments: StateFlow<List<MomentGroup>>
 
     fun send(chatId: String, text: String)
     fun sendFile(chatId: String, draft: FileDraft, caption: String)
@@ -76,4 +77,15 @@ interface ChatRepository {
 
     /** Não oferecer de novo. A cópia continua no servidor. */
     fun skipRestore()
+
+    // Momentos
+
+    /** Pessoas para quem já escrevi, e se cada uma vê os meus momentos. */
+    val momentAudience: StateFlow<List<AudienceMember>>
+    fun showMomentsTo(chatId: String, show: Boolean)
+    fun postMoment(draft: FileDraft, caption: String)
+
+    /** Apaga também do servidor e dos aparelhos de quem recebeu. */
+    fun deleteMoment(id: String)
+    fun markMomentSeen(id: String)
 }

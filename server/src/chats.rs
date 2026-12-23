@@ -485,6 +485,9 @@ pub struct NewMessage {
     client_id: Uuid,
     generation: i32,
     payload: Blob,
+    /// Não é algo que a pessoa precise ver logo: espera o app abrir, sem acordar o aparelho.
+    #[serde(default)]
+    silent: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -559,8 +562,10 @@ pub async fn send(
     };
     app.hub
         .send_all(&locked.others, &Event::Envelope { envelope });
-    for user in locked.others {
-        push::notify(&app, user, sent.id);
+    if !body.silent {
+        for user in locked.others {
+            push::notify(&app, user, sent.id);
+        }
     }
     Ok(Json(sent))
 }

@@ -6,11 +6,28 @@ import kotlinx.serialization.Transient
 enum class Kind {
     Text, Notice, Unreadable, Photo, Audio,
 
-    // Viajam cifradas como as outras. O texto é o nome do grupo.
-    GroupCreated, GroupRenamed,
+    // Viajam cifradas como as outras, mas contam algo sobre o grupo ou a pessoa.
+    GroupCreated, GroupRenamed, GroupPhoto,
 
-    /** Só conta o nome do grupo a quem acabou de entrar; não aparece na tela. */
+    /** Conta o nome e a foto do grupo a quem acabou de entrar. */
     GroupTitle,
+
+    /** Leva a foto de perfil de quem envia. */
+    Profile,
+
+    /** Pede para apagar a mensagem cujo id está no texto. */
+    EraseRequest,
+
+    /** Quem enviou apagou para todos. */
+    Erased,
+
+    /** Apagada só neste aparelho. O lugar fica, para ela não voltar em um reenvio. */
+    Hidden;
+
+    val isEvent get() = this in GroupCreated..EraseRequest
+
+    /** Não aparece na conversa. */
+    val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest || this == Hidden
 }
 
 class StoredMessage(
@@ -30,12 +47,14 @@ class StoredMessage(
     /** Id de quem escreveu, só em grupos e só nas mensagens dos outros. */
     val author: String? = null,
 ) {
-    val fromPerson get() = kind == Kind.Text || file != null || isGroupEvent
-    val isGroupEvent get() = kind == Kind.GroupCreated || kind == Kind.GroupRenamed || kind == Kind.GroupTitle
+    val fromPerson get() = kind == Kind.Text || file != null || kind.isEvent
 
     /** Merece contador de não lidas e notificação. */
-    val isNews get() = !mine && kind != Kind.Notice && !isGroupEvent
+    val isNews get() = !mine && (kind == Kind.Text || kind == Kind.Unreadable || file != null)
     val pending get() = mine && fromPerson && serverId == null && !failed
+    /** O mesmo lugar na conversa, sem o conteúdo. */
+    fun erased(kind: Kind) = StoredMessage(key, kind, mine, "", sentAt, serverId, generation = generation, author = author)
+
     val missingFile get() = !mine && file != null && !file.ready && !file.gone
 
     fun with(
@@ -60,6 +79,10 @@ data class StoredFile(
     val ready: Boolean = false,
     val gone: Boolean = false,
 )
+
+/** Foto de uma pessoa ou de um grupo. Sem [file], ela foi removida. */
+@Serializable
+data class StoredPhoto(val file: String, val at: Long)
 
 /** Um grupo que criei e que o servidor ainda não confirmou. */
 @Serializable
@@ -119,13 +142,20 @@ data class StoredChat(
     val left: Boolean = false,
     val title: String = "",
     val titleAt: Long = 0,
+    /** Apagada da lista até alguém escrever de novo. */
+    val hidden: Boolean = false,
+    /** Que versão da minha foto cada pessoa já recebeu nesta conversa. */
+    val photoSent: Map<String, String> = emptyMap(),
+    /** A foto atual do grupo foi posta por esta conta, que a manda a quem ainda não tem. */
+    val groupPhotoMine: Boolean = false,
+    val groupPhotoSent: Map<String, String> = emptyMap(),
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF
 
     val generation get() = groups.keys.maxOrNull() ?: 0
     val unread get() = messages.count { it.isNews && (it.serverId ?: 0) > readId }
-    val lastActivity get() = messages.lastOrNull { it.kind != Kind.GroupTitle }?.sentAt ?: openedAt
+    val lastActivity get() = messages.lastOrNull { !it.kind.isSilent }?.sentAt ?: openedAt
 
     /** Ids das outras pessoas que participam agora. */
     val people get() = if (group) members.filter { it.active }.map { it.id } else listOfNotNull(peer?.id)
@@ -149,8 +179,8 @@ data class StoredChat(
     fun requeueLost(remote: List<MemberDto>): StoredChat {
         val newest = remote.maxOfOrNull { it.joinedId } ?: return this
         fun lost(id: Long) = id > newest && remote.any { id > it.deliveredId && id <= it.skippedId }
-        if (messages.none { it.mine && lost(it.serverId ?: 0) }) return this
-        return copy(messages = messages.map { if (it.mine && lost(it.serverId ?: 0)) it.with(serverId = null, payload = null) else it })
+        if (messages.none { it.mine && it.fromPerson && lost(it.serverId ?: 0) }) return this
+        return copy(messages = messages.map { if (it.mine && it.fromPerson && lost(it.serverId ?: 0)) it.with(serverId = null, payload = null) else it })
     }
 
     companion object {

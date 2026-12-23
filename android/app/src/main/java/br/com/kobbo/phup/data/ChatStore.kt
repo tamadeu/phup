@@ -7,7 +7,14 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import uniffi.phup_crypto.Change
 
-class Snapshot(val deviceId: String?, val crypto: List<Change>, val chats: List<StoredChat>, val keysUploadedAt: Long)
+class Snapshot(
+    val deviceId: String?,
+    val crypto: List<Change>,
+    val chats: List<StoredChat>,
+    val keysUploadedAt: Long,
+    /** Por id da pessoa ou do grupo. */
+    val photos: Map<String, StoredPhoto>,
+)
 
 /**
  * O histórico e as chaves deste aparelho. O servidor apaga o que já entregou, então esta é a única cópia.
@@ -22,6 +29,7 @@ interface ChatStore {
     /** Aparelho novo: troca as chaves e mantém as conversas. */
     fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>)
     fun setKeysUploadedAt(time: Long)
+    fun savePhotos(photos: Map<String, StoredPhoto>)
 }
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
@@ -59,6 +67,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
             chats = db.read("SELECT data FROM chats") { ApiJson.decodeFromString<StoredChat>(getString(0)) }
                 .map { it.copy(messages = messages[it.id].orEmpty()) },
             keysUploadedAt = meta["keys_uploaded_at"]?.toLong() ?: 0,
+            photos = meta["photos"]?.let { ApiJson.decodeFromString<Map<String, StoredPhoto>>(it) }.orEmpty(),
         )
     }
 
@@ -68,12 +77,15 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) = transaction { db ->
         db.delete("crypto", null, null)
         db.delete("messages", null, null)
-        db.delete("meta", null, null)
+        db.delete("meta", "key <> 'photos'", null)
         write(db, emptyList(), chats, crypto)
         setMeta(db, "device_id", deviceId)
     }
 
     override fun setKeysUploadedAt(time: Long) = transaction { setMeta(it, "keys_uploaded_at", time.toString()) }
+
+    override fun savePhotos(photos: Map<String, StoredPhoto>) =
+        transaction { setMeta(it, "photos", ApiJson.encodeToString(photos)) }
 
     private fun write(db: SQLiteDatabase, before: List<StoredChat>, after: List<StoredChat>, crypto: List<Change>) {
         for (change in crypto) {
@@ -93,7 +105,10 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
             if (previous === chat) continue
             val data = ApiJson.encodeToString(chat)
             db.replaceOrThrow("chats", null, ContentValues().apply { put("id", chat.id); put("data", data) })
-            // Mensagens nunca são removidas nem mudam de lugar: só grava as novas e as alteradas.
+            // Mensagens nunca mudam de lugar: só grava as novas e as alteradas. Elas só somem ao apagar a conversa.
+            if (chat.messages.size < (previous?.messages?.size ?: 0)) {
+                db.delete("messages", "chat_id = ? AND seq >= ${chat.messages.size}", arrayOf(chat.id))
+            }
             chat.messages.forEachIndexed { seq, message ->
                 if (previous?.messages?.getOrNull(seq) !== message) {
                     db.replaceOrThrow("messages", null, message.toValues(chat.id, seq))

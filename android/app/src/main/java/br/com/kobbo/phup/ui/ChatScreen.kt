@@ -1,8 +1,12 @@
 package br.com.kobbo.phup.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,11 +68,13 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.GroupInfo
+import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
+import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
 import kotlinx.coroutines.delay
 
@@ -126,6 +134,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var preview by remember { mutableStateOf<FileDraft?>(null) }
+    var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var attaching by rememberSaveable { mutableStateOf(false) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { preview = it })
 
@@ -156,7 +165,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                 val previous = messages.getOrNull(index + 1)
                                 val sameAuthor = previous != null && previous.author == message.author &&
                                     previous.day == message.day && previous.content !is Content.Notice
-                                Bubble(message, showAuthor = !sameAuthor, showTicks = !chat.contact.isSelf, playback) { path, caption ->
+                                Bubble(message, showAuthor = !sameAuthor, showTicks = !chat.contact.isSelf, playback, { optionsFor = message.id }.takeIf { !repository.demo }) { path, caption ->
                                     viewing = path to caption
                                 }
                             }
@@ -214,7 +223,55 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 },
             )
         }
+        chat.messages.find { it.id == optionsFor }?.let { message ->
+            MessageOptions(
+                message,
+                canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && group?.left != true,
+                onDismiss = { optionsFor = null },
+            ) { everyone ->
+                playback.stop()
+                repository.eraseMessage(chatId, message.id, everyone)
+            }
+        }
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
+    }
+}
+
+/** Aparece ao segurar uma mensagem. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageOptions(message: Message, canEraseForAll: Boolean, onDismiss: () -> Unit, onErase: (everyone: Boolean) -> Unit) {
+    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+    val save = rememberSavePhoto()
+    val content = message.content
+    val text = when (content) {
+        is Content.Text -> content.text
+        is Content.Photo -> content.caption
+        else -> ""
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            if (text.isNotBlank()) {
+                ActionRow(PhupIcons.Copy, "Copiar texto") {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Mensagem", text))
+                    onDismiss()
+                }
+            }
+            val file = (content as? Content.Photo)?.file
+            if (file is MediaFile.Ready) {
+                ActionRow(PhupIcons.Download, "Salvar na galeria") { save(file.path) }
+            }
+            ActionRow(PhupIcons.Trash, "Apagar para mim", danger = true) {
+                onErase(false)
+                onDismiss()
+            }
+            if (canEraseForAll) {
+                ActionRow(PhupIcons.Trash, "Apagar para todos", danger = true) {
+                    onErase(true)
+                    onDismiss()
+                }
+            }
+        }
     }
 }
 
@@ -337,12 +394,14 @@ private fun DayChip(day: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(
     message: Message,
     showAuthor: Boolean,
     showTicks: Boolean,
     playback: AudioPlayback,
+    onOptions: (() -> Unit)?,
     onOpenPhoto: (path: String, caption: String) -> Unit,
 ) {
     val mine = message.mine
@@ -353,6 +412,14 @@ private fun Bubble(
                 .widthIn(max = 280.dp)
                 .clip(if (mine) MineShape else TheirShape)
                 .background(if (mine) PhupColors.Mine else Color.White)
+                .combinedClickable(
+                    interactionSource = null,
+                    indication = null,
+                    enabled = onOptions != null,
+                    onLongClickLabel = "Opções",
+                    onLongClick = onOptions,
+                    onClick = {},
+                )
                 .padding(if (content is Content.Photo) PaddingValues(4.dp) else PaddingValues(11.dp, 7.dp, 11.dp, 6.dp)),
         ) {
             message.author?.takeIf { showAuthor }?.let {
@@ -372,15 +439,15 @@ private fun Bubble(
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (mine) PhupColors.OnMine else PhupColors.Ink,
                 )
-                is Content.Unreadable -> Text(
+                is Content.Unreadable, is Content.Erased -> Text(
                     content.summary(),
                     style = MaterialTheme.typography.bodyLarge,
                     fontStyle = FontStyle.Italic,
-                    color = PhupColors.Muted,
+                    color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
                 )
                 is Content.Notice -> Unit // aparece fora do balão
                 is Content.Audio -> AudioContent(content, mine, playback)
-                is Content.Photo -> PhotoContent(content, mine) { onOpenPhoto(it, content.caption) }
+                is Content.Photo -> PhotoContent(content, mine, onOptions) { onOpenPhoto(it, content.caption) }
             }
             Row(
                 Modifier.align(Alignment.End).padding(top = 1.dp, end = if (content is Content.Photo) 7.dp else 0.dp),
@@ -393,7 +460,7 @@ private fun Bubble(
                     fontWeight = FontWeight.Normal,
                     color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
                 )
-                if (mine && showTicks) Ticks(message.delivery, read = PhupColors.MineAccent, delivered = PhupColors.MineMuted)
+                if (mine && showTicks && content !is Content.Erased) Ticks(message.delivery, read = PhupColors.MineAccent, delivered = PhupColors.MineMuted)
             }
         }
     }

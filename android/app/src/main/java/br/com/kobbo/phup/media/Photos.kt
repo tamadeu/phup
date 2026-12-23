@@ -16,15 +16,19 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
+import br.com.kobbo.phup.data.MAX_PORTRAIT
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val MAX_SIDE = 1600
 private const val QUALITY = 82
+private const val PORTRAIT_SIDE = 320
 
 /**
  * Prepara uma foto para enviar: reduz e regrava como JPEG. Regravar também tira os dados
@@ -41,6 +45,18 @@ suspend fun importPhoto(context: Context, uri: Uri): FileDraft? = withContext(Di
     } catch (_: SecurityException) {
         null
     }
+}
+
+/** Recorta o centro da foto em um quadrado pequeno, que cabe dentro de uma mensagem. */
+suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispatchers.IO) {
+    val source = BitmapFactory.decodeFile(photo.source.path) ?: return@withContext null
+    val side = min(source.width, source.height)
+    val scale = PORTRAIT_SIDE.toFloat() / side
+    val matrix = Matrix().apply { postScale(scale, scale) }
+    val square = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side, matrix, true)
+    generateSequence(85) { it - 10 }.takeWhile { it > 0 }
+        .map { quality -> ByteArrayOutputStream().also { square.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray() }
+        .firstOrNull { it.size <= MAX_PORTRAIT }
 }
 
 private fun decode(context: Context, uri: Uri): Bitmap {

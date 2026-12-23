@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -41,11 +42,16 @@ private class Body(
     val text: String,
     val sentAt: Long,
     val file: BodyFile? = null,
-    /** "created", "renamed" ou "title", quando a mensagem é sobre o próprio grupo. */
+    /** Quando não é uma mensagem comum. Um valor desconhecido, de uma versão mais nova, é ignorado. */
     val event: String? = null,
     // Toda mensagem de grupo leva o nome dele, que o servidor não conhece. Vale o mais recente.
     val title: String? = null,
     val titleAt: Long = 0,
+    /** Foto de perfil ou do grupo, em JPEG. Com [photoAt] e sem foto, ela foi removida. */
+    val photo: Base64Bytes? = null,
+    val photoAt: Long = 0,
+    /** Id da mensagem a apagar. */
+    val target: String? = null,
 )
 
 @Serializable
@@ -80,7 +86,6 @@ class RemoteChatRepository(
 ) : ChatRepository {
 
     override val demo = false
-    override val me = Profile(user.name.orEmpty(), user.username)
     override val calls = emptyList<Call>()
     override val moments = emptyList<Moment>()
 
@@ -88,8 +93,12 @@ class RemoteChatRepository(
     private var keysUploadedAt: Long
     private val stored: MutableStateFlow<List<StoredChat>>
 
+    /** Por id da pessoa ou do grupo. */
+    private val photos: MutableStateFlow<Map<String, StoredPhoto>>
+
     init {
         val saved = store.load()
+        photos = MutableStateFlow(saved.photos)
         if (saved.deviceId == deviceId) {
             device = Device.load(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -111,9 +120,12 @@ class RemoteChatRepository(
         }
     }
 
-    override val chats: StateFlow<List<Chat>> = stored
-        .map(::toChats)
-        .stateIn(scope, SharingStarted.Eagerly, toChats(stored.value))
+    override val me: StateFlow<Profile> = photos
+        .map { toProfile() }
+        .stateIn(scope, SharingStarted.Eagerly, toProfile())
+
+    override val chats: StateFlow<List<Chat>> = combine(stored, photos) { all, _ -> toChats(all.filterNot { it.hidden }) }
+        .stateIn(scope, SharingStarted.Eagerly, toChats(stored.value.filterNot { it.hidden }))
 
     private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
@@ -157,7 +169,7 @@ class RemoteChatRepository(
     }
 
     private fun enqueue(chatId: String, message: StoredMessage) = scope.launch {
-        commit(chatId) { it.copy(messages = it.messages + if (it.isSelf) message.with(serverId = 0) else message) }
+        commit(chatId) { it.copy(messages = it.messages + if (it.isSelf) message.with(serverId = 0) else message, hidden = false) }
         outbox.trySend(Unit)
     }
 
@@ -212,7 +224,11 @@ class RemoteChatRepository(
 
     override fun openSelfChat(): String {
         commitAll { all ->
-            if (all.any { it.isSelf }) all else all + StoredChat(StoredChat.SELF, user, openedAt = clock())
+            if (all.any { it.isSelf }) {
+                all.map { if (it.isSelf) it.copy(hidden = false) else it }
+            } else {
+                all + StoredChat(StoredChat.SELF, user, openedAt = clock())
+            }
         }
         return StoredChat.SELF
     }
@@ -221,6 +237,7 @@ class RemoteChatRepository(
         if (username.trim().removePrefix("@").equals(user.username, ignoreCase = true)) return openSelfChat()
         val chat = api.createChat(username)
         addChat(chat)
+        commit(chat.id) { it.copy(hidden = false) }
         return chat.id
     }
 
@@ -255,6 +272,95 @@ class RemoteChatRepository(
     }
 
     override fun renameGroup(chatId: String, title: String) = announce(chatId, Kind.GroupRenamed, title)
+
+    override fun setGroupPhoto(chatId: String, jpeg: ByteArray?) {
+        if (!keepPhoto(chatId, jpeg, nextPhotoAt(chatId))) return
+        val version = photos.value.getValue(chatId)
+        commit(chatId) { it.copy(groupPhotoMine = true, groupPhotoSent = it.versions(version)) }
+        val text = if (jpeg == null) REMOVED else ""
+        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.GroupPhoto, mine = true, text, clock()))
+    }
+
+    override fun setMyPhoto(jpeg: ByteArray?) {
+        if (!keepPhoto(user.id, jpeg, nextPhotoAt(user.id))) return
+        // Quem nunca recebeu nada desta conta não precisa saber como ela é.
+        commitAll { all -> all.map { if (it.messages.any { m -> m.mine && m.serverId != null }) it.introduce() else it } }
+        outbox.trySend(Unit)
+    }
+
+    private fun nextPhotoAt(id: String) = maxOf(clock(), (photos.value[id]?.at ?: 0) + 1)
+
+    /** Guarda a foto se ela for mais nova que a atual. */
+    private fun keepPhoto(id: String, jpeg: ByteArray?, at: Long): Boolean = synchronized(this) {
+        val old = photos.value[id]
+        if (at <= (old?.at ?: 0) || (jpeg != null && jpeg.size > MAX_PORTRAIT)) return false
+        val name = if (jpeg == null) "" else "retrato-${UUID.randomUUID()}"
+        if (jpeg != null) {
+            try {
+                media.mkdirs()
+                File(media, name).writeBytes(jpeg)
+            } catch (_: IOException) {
+                return false // sem espaço no aparelho
+            }
+        }
+        val all = photos.value + (id to StoredPhoto(name, at))
+        store.savePhotos(all)
+        photos.value = all
+        if (!old?.file.isNullOrEmpty()) File(media, old!!.file).delete()
+        true
+    }
+
+    private fun photoPath(id: String) = photos.value[id]?.file?.takeIf { it.isNotEmpty() }?.let { File(media, it).path }
+
+    /** A versão da foto junto com o aparelho: quem troca de aparelho precisa receber de novo. */
+    private fun StoredChat.versions(photo: StoredPhoto) =
+        people.mapNotNull { id -> keyOf(id)?.let { id to "${photo.at}/$it" } }.toMap()
+
+    /** Põe na fila as fotos que alguém da conversa ainda não tem. */
+    private fun StoredChat.introduce(): StoredChat {
+        if (isSelf || left) return this
+        var chat = this
+        fun add(kind: Kind, text: String) {
+            chat = chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, text, clock()))
+        }
+        photos.value[user.id]?.let(::versions)?.let {
+            if (it.any { (id, version) -> photoSent[id] != version }) {
+                add(Kind.Profile, "")
+                chat = chat.copy(photoSent = it)
+            }
+        }
+        if (group && groupPhotoMine) {
+            photos.value[id]?.let(::versions)?.let {
+                if (it.any { (id, version) -> groupPhotoSent[id] != version }) {
+                    add(Kind.GroupTitle, title)
+                    chat = chat.copy(groupPhotoSent = it)
+                }
+            }
+        }
+        return chat
+    }
+
+    override fun eraseMessage(chatId: String, messageId: String, everyone: Boolean) {
+        scope.launch {
+            val chat = find(chatId) ?: return@launch
+            val message = chat.messages.find { it.key == messageId } ?: return@launch
+            val forAll = everyone && message.mine && !chat.isSelf && !chat.left
+            commit(chatId) { c -> c.change(messageId, message.mine) { it.erased(if (forAll) Kind.Erased else Kind.Hidden) } }
+            if (message.file != null) mediaFile(message).delete()
+            // O que nunca saiu daqui não precisa ser apagado em mais nenhum lugar.
+            if (forAll && (message.serverId != null || message.payload != null)) {
+                enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.EraseRequest, mine = true, messageId, clock()))
+            }
+        }
+    }
+
+    override fun clearChat(chatId: String) {
+        scope.launch {
+            val old = find(chatId) ?: return@launch
+            commit(chatId) { it.copy(messages = emptyList(), hidden = !it.group || it.left) }
+            old.messages.forEach { if (it.file != null) mediaFile(it).delete() }
+        }
+    }
 
     /** Muda o nome do grupo aqui e conta aos outros em uma mensagem cifrada. */
     private fun announce(chatId: String, kind: Kind, title: String) {
@@ -393,6 +499,7 @@ class RemoteChatRepository(
             members = now + gone.map { it.copy(active = false, admin = false) },
             admin = remote.members.any { it.id == user.id && it.admin },
             left = false,
+            hidden = hidden && !left,
             messages = messages + notices.map(::notice),
         )
     }
@@ -501,15 +608,14 @@ class RemoteChatRepository(
             key = envelope.clientId,
             kind = when {
                 body == null -> Kind.Unreadable
-                group && body.event == "created" -> Kind.GroupCreated
-                group && body.event == "renamed" -> Kind.GroupRenamed
-                group && body.event == "title" -> Kind.GroupTitle
+                body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
+                    ?.takeIf { group || it == Kind.Profile || it == Kind.EraseRequest } ?: Kind.Hidden
                 file == null -> Kind.Text
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
             },
             mine = false,
-            text = body?.text.orEmpty(),
+            text = if (body?.event == EVENTS[Kind.EraseRequest]) body?.target.orEmpty() else body?.text.orEmpty(),
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
@@ -523,14 +629,29 @@ class RemoteChatRepository(
         )
         // Um horário no futuro impediria qualquer mudança de nome depois desta.
         val titleAt = minOf(body?.titleAt ?: 0, envelope.sentAt)
+        val photoAt = minOf(body?.photoAt ?: 0, envelope.sentAt)
+        val newGroupPhoto = (message.kind == Kind.GroupPhoto || message.kind == Kind.GroupTitle) && keepPhoto(id, body?.photo, photoAt)
+        if (message.kind == Kind.Profile) keepPhoto(envelope.senderId, body?.photo, photoAt)
+        val messages = if (message.kind == Kind.EraseRequest) eraseFor(chat, message) else chat.messages
         val renamed = group && !body?.title.isNullOrBlank() && titleAt > chat.titleAt
         return chat.copy(
             title = if (renamed) body!!.title!!.take(MAX_TITLE) else chat.title,
             titleAt = if (renamed) titleAt else chat.titleAt,
-            messages = chat.messages + message,
+            groupPhotoMine = chat.groupPhotoMine && !newGroupPhoto,
+            hidden = chat.hidden && !message.isNews,
+            messages = messages + message,
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
         )
+    }
+
+    /** Cada pessoa só apaga o que ela mesma escreveu. */
+    private fun eraseFor(chat: StoredChat, request: StoredMessage) = chat.messages.map {
+        val matches = !it.mine && it.key == request.text && it.author == request.author &&
+            (it.kind == Kind.Text || it.kind == Kind.Unreadable || it.file != null)
+        if (!matches) return@map it
+        if (it.file != null) mediaFile(it).delete()
+        it.erased(Kind.Erased)
     }
 
     /** O id entra no endereço do servidor, e a chave precisa ter o tamanho certo. */
@@ -565,6 +686,11 @@ class RemoteChatRepository(
                     } catch (_: IOException) {
                         return false // sem espaço: a cópia do servidor continua lá
                     }
+                }
+                if (find(chat.id)?.messages?.any { !it.mine && it.key == message.key && it.missingFile } != true) {
+                    mediaFile(message).delete() // apagada enquanto baixava
+                    attempt { api.deleteFile(chat.id, file.id) }
+                    continue
                 }
                 commit(chat.id) { c ->
                     c.change(message.key, mine = false) { it.with(file = file.copy(ready = plain != null, gone = plain == null)) }
@@ -705,7 +831,10 @@ class RemoteChatRepository(
             }
             try {
                 val sent = api.send(chatId, message.key, generation, payload)
-                commit(chatId) { c -> c.change(message.key) { it.with(serverId = sent.id, payload = null) } }
+                commit(chatId) { c ->
+                    val done = c.change(message.key) { it.with(serverId = sent.id, payload = null) }
+                    if (message.kind == Kind.Profile || message.kind == Kind.GroupTitle) done else done.introduce()
+                }
             } catch (e: ApiException) {
                 if (e.code == "group_stale") return false
                 failOrRetry(chatId, message, e)
@@ -733,21 +862,26 @@ class RemoteChatRepository(
         commit(chatId) { c -> c.change(message.key) { it.with(failed = true, payload = null) } }
     }
 
-    private fun StoredMessage.toBody(chat: StoredChat) = Body(
-        key, text, sentAt,
-        file?.let {
-            val type = if (kind == Kind.Photo) "photo" else "audio"
-            BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
-        },
-        event = when (kind) {
-            Kind.GroupCreated -> "created"
-            Kind.GroupRenamed -> "renamed"
-            Kind.GroupTitle -> "title"
+    private fun StoredMessage.toBody(chat: StoredChat): Body {
+        val portrait = when (kind) {
+            Kind.Profile -> user.id
+            Kind.GroupPhoto, Kind.GroupTitle -> chat.id
             else -> null
-        },
-        title = chat.title.takeIf { chat.group && it.isNotEmpty() },
-        titleAt = chat.titleAt,
-    )
+        }
+        return Body(
+            key, if (kind == Kind.EraseRequest) "" else text, sentAt,
+            file?.let {
+                val type = if (kind == Kind.Photo) "photo" else "audio"
+                BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
+            },
+            event = EVENTS[kind],
+            title = chat.title.takeIf { chat.group && it.isNotEmpty() },
+            titleAt = chat.titleAt,
+            photo = portrait?.let(::photoPath)?.let(::File)?.takeIf { it.exists() }?.readBytes(),
+            photoAt = portrait?.let { photos.value[it]?.at } ?: 0,
+            target = text.takeIf { kind == Kind.EraseRequest },
+        )
+    }
 
     // Estado
 
@@ -802,10 +936,12 @@ class RemoteChatRepository(
 
     // Mostrar na tela
 
+    private fun toProfile() = Profile(user.name.orEmpty(), user.username, photo = photoPath(user.id))
+
     private fun toChats(all: List<StoredChat>): List<Chat> = all
         .sortedByDescending { it.lastActivity }
         .map { chat ->
-            val messages = chat.messages.filter { it.kind != Kind.GroupTitle }.map { toMessage(chat, it) }
+            val messages = chat.messages.filter { !it.kind.isSilent }.map { toMessage(chat, it) }
             Chat(
                 contact = toContact(chat),
                 messages = messages,
@@ -817,17 +953,20 @@ class RemoteChatRepository(
         }
 
     private fun toContact(chat: StoredChat): Contact = when {
-        chat.isSelf -> Contact(chat.id, "${me.name} (você)", avatar = null, isSelf = true)
+        chat.isSelf -> Contact(chat.id, "${user.name.orEmpty()} (você)", avatar = null, isSelf = true, photo = photoPath(user.id))
         chat.group -> {
             val names = chat.members.filter { it.active }.joinToString { it.label.substringBefore(' ') }
-            Contact(chat.id, chat.title.ifEmpty { names }.ifEmpty { "Grupo" }, avatar = null, isGroup = true)
+            Contact(chat.id, chat.title.ifEmpty { names }.ifEmpty { "Grupo" }, avatar = null, isGroup = true, photo = photoPath(chat.id))
         }
-        else -> Contact(chat.id, chat.peer?.run { name ?: username }.orEmpty(), avatar = null, username = chat.peer?.username)
+        else -> Contact(
+            chat.id, chat.peer?.run { name ?: username }.orEmpty(), avatar = null,
+            username = chat.peer?.username, photo = chat.peer?.id?.let(::photoPath),
+        )
     }
 
     private fun toGroupInfo(chat: StoredChat): GroupInfo {
-        val others = chat.members.filter { it.active }.map { GroupMember(it.id, it.label, it.username, it.admin, isMe = false) }
-        val mine = GroupMember(user.id, me.name, me.username, chat.admin, isMe = true)
+        val others = chat.members.filter { it.active }.map { GroupMember(it.id, it.label, it.username, it.admin, isMe = false, photoPath(it.id)) }
+        val mine = GroupMember(user.id, user.name.orEmpty(), user.username, chat.admin, isMe = true, photoPath(user.id))
         val all = if (chat.left) others else others + mine
         return GroupInfo(
             all.sortedWith(compareByDescending<GroupMember> { it.admin }.thenBy { it.name.lowercase() }),
@@ -837,7 +976,7 @@ class RemoteChatRepository(
     }
 
     private fun toMessage(chat: StoredChat, message: StoredMessage): Message {
-        val event = message.isGroupEvent
+        val event = message.kind.isEvent
         val who = if (message.mine) "Você" else message.author?.let(chat::nameOf)
         return Message(
             id = message.key,
@@ -846,7 +985,9 @@ class RemoteChatRepository(
                 Kind.Notice -> Content.Notice(message.text)
                 Kind.GroupCreated -> Content.Notice("$who criou o grupo “${message.text.take(MAX_TITLE)}”.")
                 Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
-                Kind.GroupTitle, Kind.Unreadable -> Content.Unreadable
+                Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
+                Kind.Erased -> Content.Erased
+                Kind.Unreadable, Kind.GroupTitle, Kind.Profile, Kind.EraseRequest, Kind.Hidden -> Content.Unreadable
                 Kind.Photo -> message.file!!.let {
                     val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
                     Content.Photo(message.text, aspect, message.toMediaFile())
@@ -891,6 +1032,17 @@ class RemoteChatRepository(
     private fun at(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
 
     private companion object {
+        /** Como cada tipo aparece dentro da mensagem cifrada. */
+        val EVENTS = mapOf(
+            Kind.GroupCreated to "created",
+            Kind.GroupRenamed to "renamed",
+            Kind.GroupPhoto to "photo",
+            Kind.GroupTitle to "title",
+            Kind.Profile to "profile",
+            Kind.EraseRequest to "erase",
+        )
+        const val REMOVED = "removida"
+
         const val FIRST_RETRY = 5_000L
         const val LAST_RETRY = 60_000L
         const val MAX_CONFLICTS = 5

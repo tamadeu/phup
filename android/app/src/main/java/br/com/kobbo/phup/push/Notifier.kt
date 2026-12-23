@@ -6,12 +6,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.provider.Settings
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import br.com.kobbo.phup.MainActivity
 import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.Chat
@@ -34,14 +36,17 @@ object Notifier {
 
     /** Uma notificação por conversa, com as mensagens ainda não lidas. */
     fun show(context: Context, chat: Chat) {
-        val person = Person.Builder().setName(chat.contact.name).setKey(chat.contact.id).build()
+        val person = Person.Builder().setName(chat.contact.name).setKey(chat.contact.id).setIcon(icon(chat.contact.photo)).build()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("Você").build())
         if (chat.contact.isGroup) style.setConversationTitle(chat.contact.name).setGroupConversation(true)
         chat.messages
-            .filter { !it.mine && it.content !is Content.Notice }
+            .filter { !it.mine && it.content !is Content.Notice && it.content !is Content.Erased }
             .takeLast(chat.unread.coerceAtMost(6))
             .forEach {
-                val author = it.author?.let { name -> Person.Builder().setName(name).setKey(name).build() }
+                val author = it.author?.let { name -> 
+                    val photo = chat.group?.members?.find { member -> member.name == name }?.photo
+                    Person.Builder().setName(name).setKey(name).setIcon(icon(photo)).build()
+                }
                 style.addMessage(it.content.summary(), it.sentAt, author ?: person)
             }
         val hidden = builder(context, chat.contact.id)
@@ -57,6 +62,8 @@ object Notifier {
         NotificationManagerCompat.from(context).cancel(UNKNOWN, ID)
         post(context, chat.contact.id, notification)
     }
+
+    private fun icon(photo: String?) = photo?.let(BitmapFactory::decodeFile)?.let(IconCompat::createWithBitmap)
 
     /** O aviso chegou, mas não deu para buscar a mensagem. */
     fun showUnknown(context: Context) = post(

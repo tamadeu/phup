@@ -1,9 +1,11 @@
 package br.com.kobbo.phup.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +61,7 @@ import br.com.kobbo.phup.data.CallDirection
 import br.com.kobbo.phup.data.Chat
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
+import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.Moment
 import br.com.kobbo.phup.data.Profile
@@ -76,6 +79,8 @@ fun HomeScreen(
     onOpenMoment: (Int) -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
+    val me by repository.me.collectAsStateWithLifecycle()
+    var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var picking by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -86,10 +91,10 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
             when (tab) {
-                Tab.Chats -> ChatsTab(chats, onOpenChat)
-                Tab.Moments -> MomentsTab(repository.me, repository.moments, onOpenMoment)
+                Tab.Chats -> ChatsTab(chats, onOpenChat, onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo })
+                Tab.Moments -> MomentsTab(me, repository.moments, onOpenMoment)
                 Tab.Calls -> CallsTab(repository.calls, onCall)
-                Tab.You -> YouTab(repository.me, scheme, onAppearance, onLogout)
+                Tab.You -> YouTab(me, scheme, onAppearance, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -101,11 +106,14 @@ fun HomeScreen(
         )
     }
 
+    chats.find { it.contact.id == optionsFor }?.let { chat ->
+        ChatOptions(chat, onDismiss = { optionsFor = null }) { repository.clearChat(chat.contact.id) }
+    }
     if (picking) {
         ContactPicker(
             title = tab.action,
             contacts = chats.map { it.contact }.filterNot { it.isSelf }.sortedBy { it.name },
-            self = if (tab == Tab.Chats && !repository.demo) repository.me else null,
+            self = if (tab == Tab.Chats && !repository.demo) me else null,
             onSelf = {
                 picking = false
                 onOpenChat(repository.openSelfChat())
@@ -158,7 +166,7 @@ private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, conte
 // Conversas
 
 @Composable
-private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit) {
+private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit, onOptions: ((String) -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
     val visible = chats.filter { it.contact.name.contains(query.trim(), ignoreCase = true) }
     val (unread, others) = visible.partition { it.unread > 0 }
@@ -187,7 +195,9 @@ private fun ChatsTab(chats: List<Chat>, onOpenChat: (String) -> Unit) {
                     item(key = title) { SectionTitle(title, Modifier.padding(horizontal = 12.dp).animateItem()) }
                 }
                 itemsIndexed(list, key = { _, chat -> chat.contact.id }) { index, chat ->
-                    CardRow(index, list.size, Modifier.animateItem()) { ChatRow(chat) { onOpenChat(chat.contact.id) } }
+                    CardRow(index, list.size, Modifier.animateItem()) {
+                        ChatRow(chat, onOptions?.let { { it(chat.contact.id) } }) { onOpenChat(chat.contact.id) }
+                    }
                 }
             }
             if (visible.isEmpty()) {
@@ -231,12 +241,54 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     }
 }
 
+/** Aparece ao segurar uma conversa da lista. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatRow(chat: Chat, onClick: () -> Unit) {
+private fun ChatOptions(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) {
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    val inGroup = chat.group?.left == false
+    val label = when {
+        inGroup -> "Limpar mensagens"
+        chat.group != null -> "Apagar grupo"
+        else -> "Apagar conversa"
+    }
+    if (confirming) {
+        ConfirmDialog(
+            title = "$label?",
+            text = "As mensagens, fotos e áudios somem deste aparelho, e não dá para recuperar." +
+                when {
+                    chat.contact.isSelf -> ""
+                    inGroup -> " Você continua no grupo, e as outras pessoas ficam com as cópias delas."
+                    chat.group != null -> " As outras pessoas ficam com as cópias delas."
+                    else -> " A outra pessoa fica com a cópia dela."
+                },
+            action = if (inGroup) "Limpar" else "Apagar",
+            onDismiss = onDismiss,
+        ) { onClear() }
+        return
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        Text(
+            chat.contact.name,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            ActionRow(PhupIcons.Trash, label, danger = true) { confirming = true }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRow(chat: Chat, onOptions: (() -> Unit)?, onClick: () -> Unit) {
     val last = chat.messages.lastOrNull()
     val unread = chat.unread > 0
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onLongClickLabel = "Opções", onLongClick = onOptions, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -261,7 +313,7 @@ private fun ChatRow(chat: Chat, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (last?.mine == true && !chat.contact.isSelf) {
+                if (last?.mine == true && last.content !is Content.Erased && !chat.contact.isSelf) {
                     Ticks(last.delivery, read = PhupColors.Accent, delivered = PhupColors.Muted)
                 }
                 Text(
@@ -532,7 +584,7 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
 // Você
 
 @Composable
-private fun MyAvatar(me: Profile, size: Int) = Avatar(Contact("eu", me.name, me.avatar), size.dp)
+private fun MyAvatar(me: Profile, size: Int) = Avatar(Contact("eu", me.name, me.avatar, photo = me.photo), size.dp)
 
 @Composable
 private fun EmptyText(text: String) {
@@ -546,13 +598,23 @@ private fun EmptyText(text: String) {
 }
 
 @Composable
-private fun YouTab(me: Profile, scheme: Scheme, onAppearance: () -> Unit, onLogout: (() -> Unit)?) {
+private fun YouTab(
+    me: Profile,
+    scheme: Scheme,
+    onAppearance: () -> Unit,
+    onLogout: (() -> Unit)?,
+    onPhoto: ((ByteArray?) -> Unit)?,
+) {
+    var changingPhoto by rememberSaveable { mutableStateOf(false) }
+    if (onPhoto != null) PortraitSheet(changingPhoto, me.photo != null, onDismiss = { changingPhoto = false }, onPhoto)
     var leaving by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     TabPage(
         header = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                MyAvatar(me, 60)
+                Box(Modifier.clip(CircleShape).clickable(enabled = onPhoto != null, onClickLabel = "Mudar a foto") { changingPhoto = true }) {
+                    MyAvatar(me, 60)
+                }
                 Column {
                     PageTitle(me.name)
                     Text(me.username?.let { "@$it" } ?: "Escrevendo, respondo logo", style = MaterialTheme.typography.bodyLarge, color = PhupColors.OnHeaderMuted)
@@ -565,6 +627,7 @@ private fun YouTab(me: Profile, scheme: Scheme, onAppearance: () -> Unit, onLogo
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
+                if (onPhoto != null) Setting(PhupIcons.Camera, "Foto de perfil") { changingPhoto = true }
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 Setting(PhupIcons.Bell, "Notificações") { Notifier.openSettings(context) }
                 Setting(PhupIcons.Shield, "Privacidade")

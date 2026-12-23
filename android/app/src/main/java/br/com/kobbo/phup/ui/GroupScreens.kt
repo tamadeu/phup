@@ -211,6 +211,8 @@ fun GroupInfoScreen(
     val chats by repository.chats.collectAsStateWithLifecycle()
     val chat = chats.find { it.contact.id == chatId } ?: return
     val group = chat.group ?: return
+    var changingPhoto by rememberSaveable { mutableStateOf(false) }
+    PortraitSheet(changingPhoto, chat.contact.photo != null, onDismiss = { changingPhoto = false }) { repository.setGroupPhoto(chatId, it) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var leaving by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -225,7 +227,10 @@ fun GroupInfoScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(chat.contact, 60.dp)
+                Avatar(
+                    chat.contact, 60.dp,
+                    if (group.left) Modifier else Modifier.clickable(onClickLabel = "Mudar a foto") { changingPhoto = true },
+                )
                 Column(Modifier.weight(1f)) {
                     Text(chat.contact.name, style = MaterialTheme.typography.titleLarge, color = PhupColors.OnHeader)
                     Text(
@@ -239,6 +244,11 @@ fun GroupInfoScreen(
                     )
                 }
                 if (!group.left) RoundButton(PhupIcons.Pencil, "Mudar nome", { renaming = true }, background = PhupColors.Field)
+            }
+            if (!group.left) {
+                Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
+                    ActionRow(PhupIcons.Camera, "Foto do grupo") { changingPhoto = true }
+                }
             }
             Column {
                 SectionTitle("Pessoas")
@@ -291,7 +301,7 @@ private fun MemberRow(member: GroupMember, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(Contact(member.id, member.name, avatar = null), 42.dp)
+        Avatar(Contact(member.id, member.name, avatar = null, photo = member.photo), 42.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 if (member.isMe) "${member.name} (você)" else member.name,
@@ -373,7 +383,7 @@ private fun MemberSheet(
 }
 
 @Composable
-private fun ActionRow(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+fun ActionRow(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
     val color = if (danger) PhupColors.Missed else PhupColors.Accent
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
@@ -387,7 +397,7 @@ private fun ActionRow(icon: ImageVector, label: String, danger: Boolean = false,
 
 /** Fecha sozinha quando dá certo; se o servidor recusar, mostra o motivo. */
 @Composable
-private fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: suspend () -> Unit) {
+fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: suspend () -> Unit) {
     val request = rememberRequest()
     AlertDialog(
         onDismissRequest = onDismiss,

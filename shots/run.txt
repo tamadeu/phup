@@ -1,0 +1,15 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+VAI PARA 2 True
+RECEBEU ['moment']
+RECEBEU ['moment']
+NO SERVIDOR 85e79146-648e-48c7-a465-15a199f774ff
+PONTO True
+CHEGOU AO FIM False SEM PONTO True
+BIA SOUBE ['moment_seen', 'moment_seen'] CAIO SOUBE []
+NAO ACHEI Seu momento
+NAO ACHEI 1 pessoa viu
+NAO ACHEI Apagar momento
+NAO ACHEI Apagar
+SERVIDOR DEPOIS 1 CAIO []
+SEM NAO LIDAS True

@@ -95,7 +95,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
 
     var showingCode by rememberSaveable { mutableStateOf(false) }
-    val onSecurity = { showingCode = true }.takeIf { !repository.demo }
+    val onSecurity = { showingCode = true }.takeIf { !repository.demo && !chat.contact.isSelf }
     if (showingCode) {
         SecurityDialog(chat.contact.name, remember(chat.messages.size) { repository.securityCode(chatId) }) { showingCode = false }
     }
@@ -144,13 +144,17 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             // A lista está invertida: o próximo item é a mensagem anterior.
                             if (messages.getOrNull(index + 1)?.day != message.day) DayChip(message.day)
                             val content = message.content
-                            if (content is Content.Notice) SystemNote(content.text, onSecurity) else Bubble(message, playback) { path, caption -> viewing = path to caption }
+                            if (content is Content.Notice) SystemNote(content.text, onSecurity) else Bubble(message, showTicks = !chat.contact.isSelf, playback) { path, caption -> viewing = path to caption }
                         }
                     }
                     if (!repository.demo) {
                         item(key = "criptografia") {
                             SystemNote(
-                                "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler.",
+                                if (chat.contact.isSelf) {
+                                    "Guarde aqui recados, fotos e áudios. Eles ficam só neste aparelho e não passam pelo servidor."
+                                } else {
+                                    "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler."
+                                },
                                 onSecurity,
                             )
                         }
@@ -192,6 +196,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, onCall: (String) -> Unit, onSecurity: (() -> Unit)?) {
     val status = when {
         typing -> "digitando…"
+        contact.isSelf -> "recados para você"
         contact.isGroup -> "grupo"
         contact.username != null -> "@${contact.username}"
         else -> "online agora"
@@ -223,8 +228,10 @@ private fun ChatHeader(contact: Contact, typing: Boolean, onBack: () -> Unit, on
             )
             Text(status, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnWineMuted)
         }
-        RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
-        RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+        if (!contact.isSelf) {
+            RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
+            RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+        }
     }
 }
 
@@ -288,7 +295,7 @@ private fun DayChip(day: String) {
 }
 
 @Composable
-private fun Bubble(message: Message, playback: AudioPlayback, onOpenPhoto: (path: String, caption: String) -> Unit) {
+private fun Bubble(message: Message, showTicks: Boolean, playback: AudioPlayback, onOpenPhoto: (path: String, caption: String) -> Unit) {
     val mine = message.mine
     val content = message.content
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -330,7 +337,7 @@ private fun Bubble(message: Message, playback: AudioPlayback, onOpenPhoto: (path
                     fontWeight = FontWeight.Normal,
                     color = if (mine) PhupColors.OnWineMuted else PhupColors.Muted,
                 )
-                if (mine) Ticks(message.delivery, read = PhupColors.MangoSoft, delivered = PhupColors.OnWineMuted)
+                if (mine && showTicks) Ticks(message.delivery, read = PhupColors.MangoSoft, delivered = PhupColors.OnWineMuted)
             }
         }
     }

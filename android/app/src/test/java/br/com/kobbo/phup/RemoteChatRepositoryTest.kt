@@ -538,6 +538,41 @@ class RemoteChatRepositoryTest {
     }
 
     @Test
+    fun `conversa consigo funciona sem rede e nao passa pelo servidor`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        val before = server.everything.size
+        ana.api.drop()
+
+        // Escrever o próprio usuário também leva para cá.
+        val id = ana.repository.startChat(" @Ana ")
+        assertEquals(id, ana.repository.openSelfChat())
+        ana.repository.send(id, "comprar pão")
+        ana.repository.sendFile(id, photo("lista"), "")
+        ana.repository.onTyping(id)
+        ana.repository.markRead(id)
+        runCurrent()
+        ana.api.online = true
+        advanceTimeBy(120_000)
+
+        ana.scope.cancel()
+        val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api)
+        runCurrent()
+        for (phone in listOf(ana, reaberto)) {
+            val self = phone.repository.chats.value.first { it.contact.isSelf }
+            assertEquals(listOf("comprar pão", "Foto"), self.messages.map { it.content.summary() })
+            assertEquals(0, self.unread)
+        }
+        assertEquals(before, server.everything.size)
+        assertEquals(emptyMap<String, ByteArray>(), server.files)
+        assertEquals(null, ana.repository.securityCode(id))
+        beto.say("e aí?")
+        runCurrent()
+        assertEquals("e aí?", reaberto.repository.chats.value.first { !it.contact.isSelf }.messages.last().content.summary())
+    }
+
+    @Test
     fun `troca as chaves depois de uma semana`() = runTest {
         val (ana, beto) = phones()
         ana.say("oi")

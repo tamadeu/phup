@@ -10,6 +10,8 @@ data class Contact(
     @param:DrawableRes val avatar: Int?,
     val isGroup: Boolean = false,
     val username: String? = null,
+    /** A conversa da pessoa com ela mesma. */
+    val isSelf: Boolean = false,
 )
 
 sealed interface Content {

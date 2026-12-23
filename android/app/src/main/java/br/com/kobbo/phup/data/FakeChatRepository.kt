@@ -128,6 +128,8 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun securityCode(chatId: String): String? = null
 
+    override fun openSelfChat(): String = error("indisponível na demonstração")
+
     override suspend fun startChat(username: String): String = error("indisponível na demonstração")
 
     override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0) }

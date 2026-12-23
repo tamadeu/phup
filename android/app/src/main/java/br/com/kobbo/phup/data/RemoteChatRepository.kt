@@ -1084,6 +1084,7 @@ class RemoteChatRepository(
                 listTime = messages.lastOrNull()?.sentAt
                     ?.let { if (day(it) == "Hoje") time(it) else day(it) }.orEmpty(),
                 unread = chat.unread,
+                firstUnread = chat.firstUnread,
                 group = if (chat.group) toGroupInfo(chat) else null,
             )
         }

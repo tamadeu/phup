@@ -419,8 +419,10 @@ class RemoteChatRepositoryTest {
         for (phone in listOf(ana, beto)) assertEquals(listOf("o segredo do bolo", "anotado"), phone.texts)
         assertEquals(Delivery.Delivered, ana.messages.first().delivery)
         assertEquals(1, beto.repository.chats.value.single().unread)
+        assertEquals(beto.messages.first().id, beto.chat(CHAT).firstUnread)
         beto.repository.markRead(CHAT)
         runCurrent()
+        assertEquals(null, beto.chat(CHAT).firstUnread)
         assertEquals(Delivery.Read, ana.messages.first().delivery)
         assertEquals(0, beto.repository.chats.value.single().unread)
 

@@ -95,8 +95,10 @@ login(); tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começ
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
 tap('Mensagem'); typ('historico importante'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); bia.say('Anotado!',False); time.sleep(2); back(2)
 tap('Nova conversa'); tap('Novo grupo'); tap('Nome do grupo'); typ('Praia'); tap('Usuário da pessoa'); typ('caio'); back(); tap('Criar grupo'); time.sleep(4); caio.read(); caio.say('Chego às dez'); time.sleep(2); back(); time.sleep(1); back() if has('Mensagem') else None
-bia.say('Bora marcar',False); start(); shot('1-ceu')
-tap('Você'); tap('Aparência')
-for n,l in enumerate(['Algodão','Manga','Vinho']):
-    tap(l); tap('Voltar'); tap('Conversas'); shot(f'{n+2}-lista'); tap('Você'); tap('Aparência')
+start()
+for i in range(16): bia.say(f'Novidade {i+1} da viagem',False)
+time.sleep(2); shot('1-lista'); tap('Bia Nogueira'); time.sleep(2); shot('2-corte'); print('CORTE',has('16 mensagens novas'))
+bia.say('Ao vivo, sem puxar',False); time.sleep(2); shot('3-ao-vivo'); print('CONTINUA',has('16 mensagens novas')); tap('Ir para a última mensagem'); time.sleep(1); shot('4-fim')
+adb('shell','input','keyevent','3'); time.sleep(3); bia.say('Enquanto voce estava fora',False); bia.say('E mais uma',False); time.sleep(1); start(); shot('5-voltou'); print('VOLTA',has('2 mensagens novas'))
+tap('Mensagem'); typ('Li tudo'); tap('Enviar'); time.sleep(2); back(); shot('6-respondeu'); print('SUMIU',not has('mensagens novas'))
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

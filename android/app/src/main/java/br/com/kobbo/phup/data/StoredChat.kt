@@ -154,8 +154,11 @@ data class StoredChat(
     val isSelf get() = id == SELF
 
     val generation get() = groups.keys.maxOrNull() ?: 0
-    val unread get() = messages.count { it.isNews && (it.serverId ?: 0) > readId }
+    val unread get() = messages.count(::isUnread)
+    val firstUnread get() = messages.firstOrNull(::isUnread)?.key
     val lastActivity get() = messages.lastOrNull { !it.kind.isSilent }?.sentAt ?: openedAt
+
+    private fun isUnread(message: StoredMessage) = message.isNews && (message.serverId ?: 0) > readId
 
     /** Ids das outras pessoas que participam agora. */
     val people get() = if (group) members.filter { it.active }.map { it.id } else listOfNotNull(peer?.id)

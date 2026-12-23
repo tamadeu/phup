@@ -26,6 +26,7 @@ object PhupIcons {
     val Camera = icon("M3 8h4l2-3h6l2 3h4v11H3zM8.500 13a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0")
     val Search = icon("M4.500 11a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0M16 16l4.500 4.500")
     val Back = icon("M15 5l-7 7 7 7")
+    val Down = icon("M5 9l7 7 7-7")
     val Chevron = icon("M9 5l7 7-7 7")
     val Plus = icon("M12 5v14M5 12h14")
     val Mic = icon("M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21")

@@ -1150,6 +1150,7 @@ class RemoteChatRepository(
     }
 
     private fun toCalls(): List<Call> = stored.value.flatMap { chat -> chat.messages.filter { it.kind == Kind.Call }.map { chat to it } }
+        .asReversed() // no empate, a última registrada
         .sortedByDescending { it.second.sentAt }
         .take(MAX_CALLS)
         .mapNotNull { (chat, message) ->

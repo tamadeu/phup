@@ -1,0 +1,12 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA A DOIS [(None, 'segredo do bolo', None)]
+NOME NO SERVIDOR 0
+BIA [('created', 'Trilha de domingo', 'Trilha de domingo')]
+CAIO [('created', 'Trilha de domingo', 'Trilha de domingo')]
+BIA [(None, 'Alguem tem bastao sobrando', 'Trilha de domingo')]
+CAIO [(None, 'Alguem tem bastao sobrando', 'Trilha de domingo')]
+RAFA [('title', 'Trilha de domingo', 'Trilha de domingo')]
+BIA [(None, 'Saímos às 6h da praça', None), ('title', 'Trilha de domingo', 'Trilha de domingo'), (None, 'Cheguei!', None)]
+CAIO FORA True
+BIA [('renamed', 'Trilha de domingo na serra', 'Trilha de domingo na serra'), (None, 'Boa!', None)]
+ADMIN AGORA bia

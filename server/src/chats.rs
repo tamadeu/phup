@@ -16,7 +16,7 @@ use crate::{
     files,
     hub::Event,
     keys::Blob,
-    push,
+    push, safety,
     users::{User, normalize_username},
 };
 
@@ -519,6 +519,23 @@ pub async fn post(app: &App, session: &Session, chat: Uuid, body: NewMessage) ->
     if locked.others.is_empty() {
         return Err(Error::conflict("group_empty", "Só você está no grupo."));
     }
+    let (i_blocked, blocked_me) = safety::between(&mut tx, chat, session.user_id).await?;
+    if i_blocked {
+        return Err(Error::conflict(
+            "blocked",
+            "Você bloqueou essa pessoa. Desbloqueie para escrever.",
+        ));
+    }
+    if blocked_me {
+        // Quem está bloqueado não fica sabendo: a mensagem sai, mas nunca aparece como entregue.
+        let (id, sent_at) = sqlx::query_as(
+            "SELECT nextval(pg_get_serial_sequence('envelopes', 'id')),
+                    (extract(epoch FROM now()) * 1000)::bigint",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        return Ok(Sent { id, sent_at });
+    }
     // Quem trocou de aparelho precisa da mensagem cifrada de novo, e a cópia nova substitui
     // a antiga para quem ainda não recebeu nenhuma das duas.
     sqlx::query(
@@ -771,6 +788,7 @@ pub async fn create_group(
         .execute(&mut *tx)
         .await?;
     let users = find_users(&mut tx, &body.usernames).await?;
+    safety::check_invites(&mut tx, session.user_id, &users).await?;
     if insert_members(&mut tx, chat, &users).await? == 0 {
         return Err(Error::invalid(
             "group_without_people",
@@ -823,6 +841,7 @@ pub async fn add_members(
     let mut tx = app.db.begin().await?;
     lock_group(&mut tx, chat, &session, true).await?;
     let users = find_users(&mut tx, &body.usernames).await?;
+    safety::check_invites(&mut tx, session.user_id, &users).await?;
     let added = insert_members(&mut tx, chat, &users).await?;
     if added > 0 {
         expire_groups(&mut tx, &[chat]).await?;
@@ -838,6 +857,31 @@ pub async fn add_members(
 
 fn member_not_found() -> Error {
     Error::not_found("member_not_found", "Essa pessoa não está no grupo.")
+}
+
+/// Depois que alguém sai: apaga o grupo vazio e devolve `false`; sem ninguém administrando,
+/// assume quem está há mais tempo.
+pub async fn settle_group(db: &mut PgConnection, chat: Uuid) -> Result<bool> {
+    let empty = sqlx::query(
+        "DELETE FROM chats WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1)",
+    )
+    .bind(chat)
+    .execute(&mut *db)
+    .await?
+    .rows_affected();
+    if empty > 0 {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE chat_members SET admin = true WHERE chat_id = $1 AND user_id = (
+             SELECT user_id FROM chat_members WHERE chat_id = $1 ORDER BY joined_at, user_id LIMIT 1
+         ) AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1 AND admin)",
+    )
+    .bind(chat)
+    .execute(db)
+    .await?;
+    Ok(true)
 }
 
 /// Tira alguém do grupo, ou sai dele quando o id é o de quem pede.
@@ -857,23 +901,10 @@ pub async fn remove_member(
     if removed == 0 {
         return Err(member_not_found());
     }
-    if others.is_empty() {
-        sqlx::query("DELETE FROM chats WHERE id = $1")
-            .bind(chat)
-            .execute(&mut *tx)
-            .await?;
+    if !settle_group(&mut tx, chat).await? {
         tx.commit().await?;
         return Ok(StatusCode::NO_CONTENT);
     }
-    // Sem ninguém administrando, assume quem está há mais tempo.
-    sqlx::query(
-        "UPDATE chat_members SET admin = true WHERE chat_id = $1 AND user_id = (
-             SELECT user_id FROM chat_members WHERE chat_id = $1 ORDER BY joined_at, user_id LIMIT 1
-         ) AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1 AND admin)",
-    )
-    .bind(chat)
-    .execute(&mut *tx)
-    .await?;
     expire_groups(&mut tx, &[chat]).await?;
     purge(&mut tx, &[chat]).await?;
     files::forget_member(&mut tx, chat, user).await?;

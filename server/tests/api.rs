@@ -7,7 +7,7 @@ use std::{
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{
-    App, backup,
+    App, accounts, backup,
     calls::Turn,
     files,
     hub::Hub,
@@ -52,6 +52,7 @@ impl Server {
                 host: "turn.exemplo.com".into(),
                 secret: "segredo".into(),
             }),
+            review: Some(("revisor@exemplo.com".into(), "246810".into())),
             trust_proxy: false,
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1078,4 +1079,276 @@ async fn credencial_de_chamada_exige_sessao_e_nao_mostra_a_conta(db: PgPool) {
     };
     assert_eq!(alias(&ana).await, alias(&ana).await);
     assert_ne!(alias(&ana).await, alias(&beto).await);
+}
+
+#[sqlx::test]
+async fn excluir_a_conta_apaga_tudo_e_preserva_as_conversas_dos_outros(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let _caio = server.person("caio").await;
+    for person in [&ana, &beto] {
+        server.publish(person, &["p1", "p2"]).await;
+    }
+    let pair = server.chat(&ana, "beto").await;
+    assert_eq!(server.open(&ana, &pair, 1).await.0, 204);
+    server.say(&ana, &pair, 1, "ainda não chegou").await;
+    let (group, alone) = (Uuid::new_v4(), Uuid::new_v4());
+    for (id, people) in [(group, json!(["beto", "caio"])), (alone, json!(["beto"]))] {
+        let body = json!({ "usernames": people });
+        let (status, body) = server
+            .call(Method::PUT, &format!("/groups/{id}"), &ana.token, body)
+            .await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let path = format!("/groups/{alone}/members/{}", beto.id);
+    server
+        .call(Method::DELETE, &path, &beto.token, Value::Null)
+        .await;
+    let mut socket = server.socket(&beto).await;
+
+    let (status, _) = server
+        .call(Method::DELETE, "/account", &ana.token, Value::Null)
+        .await;
+    assert_eq!(status, 204);
+    assert_eq!(
+        server
+            .call(Method::GET, "/me", &ana.token, Value::Null)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(socket.next().await.unwrap()["type"], "members");
+
+    let chats = server.get("/chats?groups=true", &beto.token).await;
+    let find = |id: &str| {
+        chats
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == *id)
+            .cloned()
+    };
+    let peer = &find(&pair).unwrap()["peer"];
+    assert_eq!(
+        (&peer["name"], &peer["username"]),
+        (&json!("Conta excluída"), &Value::Null)
+    );
+    let members = find(&group.to_string()).unwrap()["members"].clone();
+    assert_eq!(members.as_array().unwrap().len(), 2);
+    assert!(
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["admin"] == true)
+    );
+    let waiting = server
+        .get(&format!("/chats/{pair}/messages"), &beto.token)
+        .await;
+    assert_eq!(waiting, json!([]));
+    let gone: i64 = sqlx::query_scalar("SELECT count(*) FROM chats WHERE id = $1")
+        .bind(alone)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(gone, 0);
+
+    // O e-mail e o usuário ficam livres, e a conta nova não herda nada.
+    let again = server.person("ana").await;
+    assert_ne!(again.id, ana.id);
+    assert_eq!(
+        server.get("/chats?groups=true", &again.token).await,
+        json!([])
+    );
+}
+
+#[sqlx::test]
+async fn excluir_pelo_site_exige_o_codigo_do_email(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    sqlx::query("DELETE FROM login_requests")
+        .execute(&db)
+        .await
+        .unwrap();
+    let code = server.code_for("ana@exemplo.com").await;
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    let body = |code: &str| json!({ "email": "Ana@exemplo.com", "code": code });
+    assert_eq!(server.post("/account/delete", "", body(wrong)).await.0, 422);
+    server.get("/me", &ana.token).await;
+    assert_eq!(server.post("/account/delete", "", body(&code)).await.0, 204);
+    assert_eq!(
+        server
+            .call(Method::GET, "/me", &ana.token, Value::Null)
+            .await
+            .0,
+        401
+    );
+
+    let code = server.code_for("ninguem@exemplo.com").await;
+    let body = json!({ "email": "ninguem@exemplo.com", "code": code });
+    assert_eq!(server.post("/account/delete", "", body).await.0, 404);
+}
+
+#[sqlx::test]
+async fn bloquear_segura_as_mensagens_sem_avisar(db: PgPool) {
+    let server = Server::start(db).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    for person in [&ana, &beto] {
+        server.publish(person, &["p1", "p2"]).await;
+    }
+    let chat = server.chat(&ana, "beto").await;
+    assert_eq!(server.open(&ana, &chat, 1).await.0, 204);
+    let block = format!("/blocks/{}", ana.id);
+    for _ in 0..2 {
+        assert_eq!(
+            server
+                .call(Method::PUT, &block, &beto.token, Value::Null)
+                .await
+                .0,
+            204
+        );
+    }
+    let listed = server.get("/blocks", &beto.token).await;
+    assert_eq!(listed[0]["username"], "ana");
+    assert_eq!(server.get("/blocks", &ana.token).await, json!([]));
+
+    let mut socket = server.socket(&beto).await;
+    let first = server.say(&ana, &chat, 1, "oi?").await;
+    let second = server.say(&ana, &chat, 1, "me responde").await;
+    assert!(second["id"].as_i64() > first["id"].as_i64());
+    let path = format!("/chats/{chat}/messages");
+    let queue = server.get(&path, &beto.token).await;
+    assert!(
+        queue
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["kind"] == "welcome")
+    );
+    let (status, body) = server.post(&path, &beto.token, message(1, "não")).await;
+    assert_eq!((status.as_u16(), &body["code"]), (409, &json!("blocked")));
+    let group = json!({ "usernames": ["beto"] });
+    let (status, body) = server
+        .call(
+            Method::PUT,
+            &format!("/groups/{}", Uuid::new_v4()),
+            &ana.token,
+            group,
+        )
+        .await;
+    assert_eq!(
+        (status.as_u16(), &body["code"]),
+        (409, &json!("user_unavailable"))
+    );
+
+    assert_eq!(
+        server
+            .call(Method::DELETE, &block, &beto.token, Value::Null)
+            .await
+            .0,
+        204
+    );
+    server.say(&ana, &chat, 1, "voltei").await;
+    // A primeira coisa que chega é a de depois do desbloqueio.
+    let event = socket.next().await.unwrap();
+    assert_eq!(event["envelope"]["payload"], b64("voltei"));
+    server.say(&beto, &chat, 1, "oi").await;
+}
+
+#[sqlx::test]
+async fn denuncia_chega_por_email_so_com_o_que_a_pessoa_mostrou(db: PgPool) {
+    let server = Server::start(db).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let caio = server.person("caio").await;
+    let chat = server.chat(&ana, "beto").await;
+    let body = json!({
+        "user_id": beto.id, "chat_id": chat, "reason": "harassment", "details": "não para",
+        "messages": [{ "text": "ofensa", "sent_at": 1 }],
+    });
+    assert_eq!(
+        server.post("/reports", &caio.token, body.clone()).await.0,
+        404
+    );
+    assert_eq!(server.post("/reports", &ana.token, body).await.0, 204);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (subject, text) = server.mails.lock().unwrap().last().unwrap().clone();
+    assert_eq!(subject, "Denúncia no Phup: Assédio ou ofensa");
+    for part in [
+        "@beto",
+        "@ana",
+        "não para",
+        "- ofensa",
+        "phup-server suspender beto",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[sqlx::test]
+async fn conta_suspensa_nao_entra_nem_volta_se_excluindo(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    accounts::moderate(&db, "suspender", "@Ana").await.unwrap();
+    assert_eq!(
+        server
+            .call(Method::GET, "/me", &ana.token, Value::Null)
+            .await
+            .0,
+        401
+    );
+    let old = "UPDATE login_requests SET created_at = now() - interval '2 hours'";
+    let enter = async || {
+        sqlx::query(old).execute(&db).await.unwrap();
+        let code = server.code_for("ana@exemplo.com").await;
+        let body = json!({ "email": "ana@exemplo.com", "code": code, "terms": "2026-12" });
+        server.post("/auth/verify", "", body).await.0.as_u16()
+    };
+    assert_eq!(enter().await, 403);
+    accounts::moderate(&db, "reativar", "ana").await.unwrap();
+    assert_eq!(enter().await, 200);
+    let terms: Option<String> =
+        sqlx::query_scalar("SELECT terms FROM users WHERE username = 'ana'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(terms.as_deref(), Some("2026-12"));
+
+    accounts::moderate(&db, "suspender", "ana").await.unwrap();
+    sqlx::query(old).execute(&db).await.unwrap();
+    let code = server.code_for("ana@exemplo.com").await;
+    let body = json!({ "email": "ana@exemplo.com", "code": code });
+    assert_eq!(server.post("/account/delete", "", body).await.0, 204);
+    assert_eq!(enter().await, 403);
+}
+
+#[sqlx::test]
+async fn revisor_entra_com_codigo_fixo_sem_email(db: PgPool) {
+    let server = Server::start(db).await;
+    let email = json!({ "email": "revisor@exemplo.com" });
+    assert_eq!(server.post("/auth/code", "", email).await.0, 204);
+    assert!(server.mails.lock().unwrap().is_empty());
+    let body = json!({ "email": "revisor@exemplo.com", "code": "246810" });
+    assert_eq!(server.post("/auth/verify", "", body).await.0, 200);
+    // O código fixo não serve para mais ninguém.
+    server.code_for("ana@exemplo.com").await;
+    let body = json!({ "email": "ana@exemplo.com", "code": "246810" });
+    assert_eq!(server.post("/auth/verify", "", body).await.0, 422);
+}
+
+#[sqlx::test]
+async fn paginas_publicas_abrem(db: PgPool) {
+    let server = Server::start(db).await;
+    for path in [
+        "",
+        "privacidade",
+        "termos",
+        "seguranca-infantil",
+        "excluir-conta",
+        "estilo.css",
+    ] {
+        let url = format!("http://{}/{path}", server.host);
+        let response = server.http.get(url).send().await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+        assert!(response.headers().contains_key("content-security-policy"));
+    }
 }

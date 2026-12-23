@@ -14,12 +14,15 @@ pub struct Config {
     pub fcm: Option<String>,
     /// Serviço que liga os aparelhos nas chamadas.
     pub turn: Option<Turn>,
+    /// `email:codigo` da conta de demonstração para a revisão da loja.
+    pub review: Option<(String, String)>,
 }
 
 pub enum MailConfig {
     Smtp {
         url: String,
         from: String,
+        reports: String,
     },
     /// Só para desenvolvimento: o código aparece no log.
     Log,
@@ -37,6 +40,7 @@ impl Config {
             MailConfig::Smtp {
                 url: required("SMTP_URL")?,
                 from: required("MAIL_FROM")?,
+                reports: optional("REPORT_EMAIL").unwrap_or("contato@kobbo.com.br".into()),
             }
         };
         Ok(Self {
@@ -51,8 +55,19 @@ impl Config {
             turn: optional("TURN_HOST")
                 .zip(optional("TURN_SECRET"))
                 .map(|(host, secret)| Turn { host, secret }),
+            review: optional("REVIEW_LOGIN").map(|v| review(&v)).transpose()?,
         })
     }
+}
+
+fn review(value: &str) -> anyhow::Result<(String, String)> {
+    let (email, code) = value
+        .split_once(':')
+        .context("REVIEW_LOGIN: use email:codigo")?;
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        bail!("REVIEW_LOGIN: o código precisa de 6 números");
+    }
+    Ok((email.trim().to_lowercase(), code.to_owned()))
 }
 
 fn required(name: &str) -> anyhow::Result<String> {

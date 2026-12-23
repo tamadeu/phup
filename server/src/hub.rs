@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::mpsc, time};
 use uuid::Uuid;
 
-use crate::{App, auth::Session, chats, chats::Envelope};
+use crate::{App, auth::Session, chats, chats::Envelope, safety};
 
 /// Eventos perdidos não são guardados: ao reconectar, o app busca o que faltou pela API.
 #[derive(Serialize)]
@@ -181,7 +181,10 @@ async fn handle(app: &App, session: &Session, text: &str) -> Option<Reply> {
     match serde_json::from_str(text).ok()? {
         Command::Typing { chat_id } => {
             let user_id = session.user_id;
-            if let Ok(others) = chats::others(&app.db, chat_id, user_id).await {
+            if let Ok(others) = chats::others(&app.db, chat_id, user_id).await
+                && let Ok(mut db) = app.db.acquire().await
+                && let Ok((false, false)) = safety::between(&mut db, chat_id, user_id).await
+            {
                 app.hub
                     .send_all(&others, &Event::Typing { chat_id, user_id });
             }

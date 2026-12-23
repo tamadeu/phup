@@ -1,7 +1,9 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use phup_server::{App, config::Config, files, hub::Hub, mail::Mailer, moments, push, router};
+use phup_server::{
+    App, accounts, config::Config, files, hub::Hub, mail::Mailer, moments, push, router, safety,
+};
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
 use tracing_subscriber::EnvFilter;
@@ -18,6 +20,11 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("não foi possível conectar ao PostgreSQL")?;
     sqlx::migrate!().run(&db).await?;
+    if let [_, command, username] = &std::env::args().collect::<Vec<_>>()[..] {
+        accounts::moderate(&db, command, username).await?;
+        println!("feito: {command} {username}");
+        return Ok(());
+    }
 
     let pusher = match config.fcm {
         Some(account) => push::Pusher::Fcm(Arc::new(push::Fcm::new(&account)?)),
@@ -37,6 +44,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(error) = files::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar arquivos vencidos: {error:?}");
             }
+            if let Err(error) = safety::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar denúncias antigas: {error:?}");
+            }
             if let Err(error) = moments::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar momentos vencidos: {error:?}");
             }
@@ -50,6 +60,7 @@ async fn main() -> anyhow::Result<()> {
         push_grace: Duration::from_secs(5),
         secret: config.secret.into(),
         turn: config.turn,
+        review: config.review,
         trust_proxy: config.trust_proxy,
     };
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;

@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod auth;
 pub mod backup;
 pub mod calls;
@@ -10,7 +11,9 @@ pub mod keys;
 pub mod mail;
 pub mod moments;
 pub mod push;
+pub mod safety;
 pub mod users;
+pub mod web;
 
 use std::{sync::Arc, time::Duration};
 
@@ -32,12 +35,29 @@ pub struct App {
     pub secret: Arc<str>,
     /// Sem ele, não há chamadas.
     pub turn: Option<calls::Turn>,
+    /// Conta de demonstração para a equipe que revisa o app na loja: e-mail e código fixos.
+    pub review: Option<(String, String)>,
     pub trust_proxy: bool,
 }
 
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/", get(web::home))
+        .route("/privacidade", get(web::privacy))
+        .route("/termos", get(web::terms))
+        .route("/seguranca-infantil", get(web::child_safety))
+        .route("/excluir-conta", get(web::delete_account))
+        .route("/excluir-conta.js", get(web::delete_script))
+        .route("/estilo.css", get(web::style))
+        .route("/v1/account", delete(accounts::delete))
+        .route("/v1/account/delete", post(accounts::delete_by_email))
+        .route("/v1/blocks", get(safety::blocked))
+        .route(
+            "/v1/blocks/{user}",
+            put(safety::block).delete(safety::unblock),
+        )
+        .route("/v1/reports", post(safety::report))
         .route("/v1/auth/code", post(auth::request_code))
         .route("/v1/auth/verify", post(auth::verify))
         .route("/v1/auth/logout", post(auth::logout))

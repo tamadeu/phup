@@ -470,34 +470,36 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
             itemsIndexed(calls) { index, call ->
                 val missed = call.direction == CallDirection.Missed
                 val kind = if (call.video) "Vídeo" else call.direction.label
-                CardRow(index, calls.size) { Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(call.contact, 42.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            call.contact.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (missed) PhupColors.Missed else PhupColors.Ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "$kind, ${call.time}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (missed) PhupColors.Missed else PhupColors.Muted,
+                CardRow(index, calls.size) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(call.contact, 42.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                call.contact.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (missed) PhupColors.Missed else PhupColors.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "$kind, ${call.time}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (missed) PhupColors.Missed else PhupColors.Muted,
+                            )
+                        }
+                        RoundButton(
+                            icon = if (call.video) PhupIcons.Video else PhupIcons.Phone,
+                            label = "Ligar para ${call.contact.name}",
+                            onClick = { onCall(call.contact.id) },
+                            background = PhupColors.Soft,
+                            tint = PhupColors.Accent,
                         )
                     }
-                    RoundButton(
-                        icon = if (call.video) PhupIcons.Video else PhupIcons.Phone,
-                        label = "Ligar para ${call.contact.name}",
-                        onClick = { onCall(call.contact.id) },
-                        background = PhupColors.Soft,
-                        tint = PhupColors.Accent,
-                    )
-                } }
+                }
             }
         }
     }

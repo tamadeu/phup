@@ -158,6 +158,12 @@ def sound():
         if v and max(v)>-60: best.append((name,l.strip()[:14],max(v)))
     return best[-3:]
 def grow(c): f=c.frames; time.sleep(2); return c.frames-f
+def color(rgb):
+    import io
+    im=Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB').crop((0,0,1080,700)); px=im.load()
+    m=[(x,y) for y in range(0,700,6) for x in range(0,1080,6) if all(abs(a-b)<14 for a,b in zip(px[x,y],rgb))]
+    if len(m)<100: print('SEM BOTAO',len(m)); return
+    at(sum(x for x,_ in m)//len(m),sum(y for _,y in m)//len(m))
 def at(x,y): adb('shell','input','tap',str(x),str(y)); time.sleep(1.2)
 def mode(): return re.findall(r'mode.*COMMUNICATION|mMode.*',adb('shell','dumpsys','audio').decode(errors='replace'))[:2]
 def svc(): return re.findall(r'types=0x[0-9a-f]+',adb('shell','dumpsys','activity','services','br.com.kobbo.phup').decode(errors='replace'))[:2]
@@ -172,7 +178,10 @@ c=Rtc(bia); a=c.answer(o['call']['sdp']); t0=time.time(); sig(bia,'call_answer',
 while 'connected' not in c.states and time.time()-t0<25: time.sleep(.2)
 print('CONECTOU em %.1fs'%(time.time()-t0),c.states); time.sleep(6); print('AUDIO do app',c.frames,'SOM no app',sound(),mode(),svc()); shot('4-em-chamada')
 tap('Viva-voz'); print('viva-voz',grow(c),sound()); tap('Mudo'); time.sleep(1); print('mudo',grow(c)); tap('Mudo'); time.sleep(1); print('sem mudo',grow(c))
-adb('shell','svc','wifi','disable'); time.sleep(12); print('sem wifi',grow(c),c.states); shot('5-sem-wifi'); adb('shell','svc','wifi','enable'); time.sleep(6); print('com wifi',grow(c),c.states)
+c1=c; adb('shell','svc','wifi','disable'); t0=time.time(); o2=wait(bia,'call_offer',30)
+if o2:
+    print('REFAZ em %.1fs'%(time.time()-t0),o2['call']['id']==o['call']['id'],re.findall(r'typ (\w+)',o2['call']['sdp'])); shot('5-sem-wifi'); c=Rtc(bia); sig(bia,'call_answer',o['call']['id'],sdp=c.answer(o2['call']['sdp'])); time.sleep(8); print('VOLTOU',c.states,grow(c),sound()); shot('6-voltou')
+adb('shell','svc','wifi','enable'); time.sleep(8); print('com wifi',grow(c))
 adb('shell','input','keyevent','3'); time.sleep(2); print('fora da tela',grow(c),svc())
 sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); print('servico parou',svc()); start(); tap('Bia Nogueira')
 
@@ -182,14 +191,14 @@ def ring(p=bia):
 c,i=ring(); time.sleep(2.5); shot('10-tocando-no-app'); print('toque',svc()); tap('Atender'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); time.sleep(6); print('ATENDIDA',c.states,c.frames); shot('11-atendida'); tap('Encerrar'); e=wait(bia,'call_end'); print('FIM',e and e['call']); c.close(); time.sleep(3)
 
 # 3. App fechado
-adb('shell','input','keyevent','3'); time.sleep(2); c,i=ring(); wake(); time.sleep(4); shot('12-tocando-fora'); print('fora',svc(),'vibrando',b'isVibrating=true' in adb('shell','dumpsys','vibrator_manager') or adb('shell','dumpsys','vibrator_manager').decode(errors='replace').count('RINGTONE')); at(309,362); e=wait(bia,'call_end'); print('RECUSA',e and e['call']); c.close(); time.sleep(4)
+adb('shell','input','keyevent','3'); time.sleep(2); c,i=ring(); wake(); time.sleep(4); shot('12-tocando-fora'); print('fora',svc(),'vibrando',b'isVibrating=true' in adb('shell','dumpsys','vibrator_manager') or adb('shell','dumpsys','vibrator_manager').decode(errors='replace').count('RINGTONE')); color((217,48,37)); e=wait(bia,'call_end'); print('RECUSA',e and e['call']); c.close(); time.sleep(4)
 # 4. Tela bloqueada
 adb('shell','locksettings','set-pin','1234')
 adb('shell','input','keyevent','223'); time.sleep(8); c,i=ring(); wake(); time.sleep(5); shot('13-tela-bloqueada'); print('tela',re.findall(r'mWakefulness=\w+',adb('shell','dumpsys','power').decode())[:1]); tap('Atender'); a=wait(bia,'call_answer'); 
 if a: c.accept(a['call']['sdp']); time.sleep(5); print('BLOQUEADA ATENDIDA',c.states,c.frames,svc()); shot('14-bloqueada-em-chamada')
 sig(bia,'call_end',i,reason='hangup'); time.sleep(5); shot('15-volta-ao-bloqueio'); c.close(); adb('shell','input','keyevent','224'); adb('shell','wm','dismiss-keyguard'); time.sleep(1); adb('shell','input','keyevent','3')
 # 5. Processo morto e perdida
-time.sleep(2); adb('shell','locksettings','clear','--old','1234'); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','input','swipe','540','1900','540','500','300'); time.sleep(2); adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1); print('pid',adb('shell','pidof','br.com.kobbo.phup')); c,i=ring(); wake(); time.sleep(6); shot('16-processo-morto'); at(800,362); a=wait(bia,'call_answer'); a and c.accept(a['call']['sdp']); time.sleep(6); print('MORTO ATENDIDA',c.states,c.frames,svc()); shot('17-atendida-do-morto'); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); adb('shell','cmd','statusbar','expand-notifications'); shot('18-aviso'); adb('shell','cmd','statusbar','collapse'); c.close()
+time.sleep(2); adb('shell','locksettings','clear','--old','1234'); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','input','swipe','540','1900','540','500','300'); time.sleep(2); adb('shell','input','keyevent','3'); time.sleep(1); adb('shell','am','kill','br.com.kobbo.phup'); time.sleep(1); print('pid',adb('shell','pidof','br.com.kobbo.phup')); c,i=ring(); wake(); time.sleep(6); shot('16-processo-morto'); color((31,137,61)); a=wait(bia,'call_answer'); a and c.accept(a['call']['sdp']); time.sleep(6); print('MORTO ATENDIDA',c.states,c.frames,svc()); shot('17-atendida-do-morto'); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); adb('shell','cmd','statusbar','expand-notifications'); shot('18-aviso'); adb('shell','cmd','statusbar','collapse'); c.close()
 start(); shot('18-lista'); tap('Chamadas'); shot('19-aba'); tap('Conversas'); tap('Bia Nogueira'); time.sleep(1); shot('20-historico')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))
 print(s.run('docker ps -q --filter ancestor=coturn/coturn:4.6 | xargs docker logs 2>&1 | grep -ciE "allocation count incremented"',shell=True,capture_output=True,text=True).stdout)

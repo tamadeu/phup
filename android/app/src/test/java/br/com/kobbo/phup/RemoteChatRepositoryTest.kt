@@ -1571,7 +1571,7 @@ class RemoteChatRepositoryTest {
         assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
 
         ana.peers.last().onConnected(false)
-        advanceTimeBy(CallCenter.SHORT_LOSS + CallCenter.RETRIES * CallCenter.RETRY + 1)
+        advanceTimeBy(CallCenter.RECOVERY + 1)
         runCurrent()
         assertEquals(CallOutcome.Answered to CallOutcome.Answered, ana.outcome to beto.outcome)
     }

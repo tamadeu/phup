@@ -89,6 +89,8 @@ class RemoteChatRepository(
     private val pushToken: StateFlow<String?>,
     private val scope: CoroutineScope,
     private val onUnauthorized: () -> Unit,
+    /** Muda quando o aparelho passa para outra rede. */
+    private val network: StateFlow<Long> = MutableStateFlow(0),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatRepository {
 
@@ -175,7 +177,8 @@ class RemoteChatRepository(
 
     init {
         scope.launch { pushToken.collect { attempt { registerPush() } } }
-        scope.launch { foreground.collectLatest { if (it) stayConnected() } }
+        // Em uma rede nova, a conexão antiga já morreu: refaz na hora, sem esperar ela dar sinal disso.
+        scope.launch { combine(foreground, network) { on, id -> on to id }.collectLatest { (on, _) -> if (on) stayConnected() } }
         scope.launch { foreground.collectLatest { if (it) repeatBackup() } }
         scope.launch { work(outbox, ::flush) }
         scope.launch { work(downloads, ::downloadAll) }

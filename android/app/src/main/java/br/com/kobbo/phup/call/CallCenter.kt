@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Phase { Calling, Incoming, Connecting, Active, Reconnecting, Ended }
 
@@ -205,11 +206,13 @@ class CallCenter(
             _state.value = call.copy(phase = Phase.Reconnecting)
             timer?.cancel()
             timer = scope.launch {
-                // Uma falha curta se resolve sozinha. Depois, só quem ligou refaz o caminho, para os dois não se cruzarem.
-                delay(SHORT_LOSS)
-                repeat(RETRIES) {
-                    if (call.outgoing) attempt { peer?.offer(restart = true)?.let { send(CallStep.Offer, sdp = it) } }
-                    delay(RETRY)
+                withTimeoutOrNull(RECOVERY) {
+                    // Uma falha curta se resolve sozinha. Depois, só quem ligou refaz o caminho, para os dois não se cruzarem.
+                    delay(SHORT_LOSS)
+                    while (true) {
+                        if (call.outgoing) attempt { peer?.offer(restart = true)?.let { send(CallStep.Offer, sdp = it) } }
+                        delay(RETRY)
+                    }
                 }
                 timer = null
                 finish(CallOutcome.Answered, tell = "hangup")
@@ -279,8 +282,8 @@ class CallCenter(
         const val NO_ANSWER = 45_000L
         const val CONNECT = 30_000L
         const val SHORT_LOSS = 2_000L
-        const val RETRY = 9_000L
-        const val RETRIES = 3
+        const val RETRY = 7_000L
+        const val RECOVERY = 40_000L
         const val GOODBYE = 2_000L
     }
 }

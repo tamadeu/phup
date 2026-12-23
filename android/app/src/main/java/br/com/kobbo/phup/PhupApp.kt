@@ -1,6 +1,8 @@
 package br.com.kobbo.phup
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -42,6 +44,18 @@ class PhupApp : Application() {
 
     val pushToken = MutableStateFlow<String?>(null)
 
+    /** Rede em uso, por onde a conexão com o servidor passa. */
+    private val network by lazy {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val current = MutableStateFlow(manager.activeNetwork?.networkHandle ?: 0)
+        manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                current.value = network.networkHandle
+            }
+        })
+        current
+    }
+
     val theme by lazy { ThemeSettings(this) }
 
     /** Usado quando o app é compilado sem endereço de servidor. */
@@ -49,7 +63,7 @@ class PhupApp : Application() {
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(this, HttpApi(url, HttpApi.client()), connected, pushToken, scope)
+            Accounts(this, HttpApi(url, HttpApi.client()), connected, pushToken, network, scope)
         }
     }
 

@@ -1,0 +1,64 @@
+Task exception was never retrieved
+future: <Task finished name='Task-5' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-4094' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-4618' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:128> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 130, in eat
+    await t.recv(); c.frames+=1
+    ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CONVITE em 0.0s 1661 candidatos ['host', 'host', 'srflx', 'relay']
+CONECTOU em 0.2s ['connecting', 'connected']
+AUDIO do app 297 SOM no app [('AudioOut_D,', '12-23 19:57:46', -26.6), ('AudioOut_D,', '12-23 19:57:46', -26.6), ('AudioOut_D,', '12-23 19:57:47', -26.6)] ['mode = MODE_IN_COMMUNICATION', 'mode = MODE_IN_COMMUNICATION'] ['types=0x00000084']
+viva-voz 100 [('AudioOut_D,', '12-23 19:57:53', -26.6), ('AudioOut_D,', '12-23 19:57:53', -26.6), ('AudioOut_D,', '12-23 19:57:54', -26.6)]
+mudo 0
+sem mudo 100
+NAO CHEGOU call_offer
+com wifi 0
+fora da tela 0 ['types=0x00000084']
+servico parou ['types=0x00000084']
+toque ['types=0x00000004']
+ATENDIDA ['connecting', 'connected'] 294
+FIM {'id': '7aab7034-a298-4d03-bcd3-cf4e50a0ba50', 'reason': 'hangup'}
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+fora ['types=0x00000004'] vibrando 7
+RECUSA {'id': '6e7cc624-0303-49a3-9782-29140a52534e', 'reason': 'declined'}
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+tela ['mWakefulness=Awake']
+BLOQUEADA ATENDIDA ['connecting', 'connected'] 241 ['types=0x00000084']
+pid b'2562\n'
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+SEM BOTAO 0
+NAO CHEGOU call_answer
+MORTO ATENDIDA [] 0 ['types=0x00000004']
+NAO ACHEI Chamadas
+NAO ACHEI Conversas
+NAO ACHEI Bia Nogueira
+15
+

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Excluir a conta do Phup</title>
+<meta name="description" content="Como excluir sua conta do Phup e os dados dela.">
+<link rel="stylesheet" href="/estilo.css">
+<script src="/excluir-conta.js" defer></script>
+</head>
+<body>
+<header><a href="/">Phup</a></header>
+<main>
+<h1>Excluir a conta do Phup</h1>
+<p>Pelo app: abra a aba Você, toque em Privacidade e depois em Excluir conta. Se você não tem mais o app, faça por aqui.</p>
+<div class="card">
+<form id="ask">
+<label for="email">E-mail da conta</label>
+<input id="email" type="email" autocomplete="email" required maxlength="254">
+<button>Receber código</button>
+</form>
+<form id="confirm" hidden>
+<label for="code">Código de 6 números que enviamos para o seu e-mail</label>
+<input id="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6">
+<button class="danger">Excluir minha conta para sempre</button>
+</form>
+<p id="status" role="status"></p>
+<noscript>Esta página precisa de JavaScript. Você também pode pedir a exclusão por contato@kobbo.com.br, escrevendo do e-mail da conta.</noscript>
+</div>
+<h2>O que é apagado</h2>
+<p>Na hora: e-mail, nome, usuário, aparelho conectado, mensagens e arquivos ainda não entregues, momentos, backup, bloqueios e sua participação nos grupos. Não dá para desfazer.</p>
+<h2>O que fica</h2>
+<ul>
+<li>As mensagens que você já enviou, nos aparelhos de quem recebeu.</li>
+<li>Denúncias, por até 1 ano, para proteger as outras pessoas.</li>
+<li>Um identificador sem nome nem e-mail, para as conversas dos outros não se quebrarem.</li>
+<li>Se a conta estava suspensa, um código derivado do e-mail, para impedir a volta.</li>
+</ul>
+<p>As conversas guardadas no seu aparelho somem quando você exclui a conta pelo app ou desinstala o Phup.</p>
+</main>
+<footer>
+<nav><a href="/privacidade">Privacidade</a> <a href="/termos">Termos de uso</a> <a href="/seguranca-infantil">Segurança infantil</a> <a href="/excluir-conta">Excluir conta</a></nav>
+<p>Phup é um aplicativo da Kobbo. <a href="mailto:contato@kobbo.com.br">contato@kobbo.com.br</a></p>
+</footer>
+</body>
+</html>

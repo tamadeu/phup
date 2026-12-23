@@ -88,7 +88,7 @@ O app usa o servidor de `phup.apiUrl`, em `android/gradle.properties`. Para outr
 - `-Pphup.apiUrl=http://10.0.2.2:8080`: servidor neste computador, visto pelo emulador
 - `-Pphup.apiUrl=`: sem servidor, com dados fictícios
 
-Fora do emulador, o endereço precisa ser HTTPS. A cada mudança em `android/` ou `crypto/` na `main`, os testes rodam e o APK sai no artefato `phup-debug`.
+Fora do emulador, o endereço precisa ser HTTPS. A cada mudança em `android/` ou `crypto/` na `main`, os testes rodam e o APK sai no artefato `phup-apk`, e o pacote para o Google Play, em `phup-play-store`.
 
 ### Assinatura
 

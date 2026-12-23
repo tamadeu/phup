@@ -7,12 +7,14 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface AccountState {
     data class SignedOut(val notice: String? = null) : AccountState
@@ -56,15 +58,30 @@ class Accounts(
         }
     }
 
-    /** Sai de propósito: apaga também as conversas, que só existem neste aparelho. */
-    fun logout() {
-        val old = token ?: return
+    /** Apaga a conta no servidor e, só se der certo, tudo o que há dela neste aparelho. */
+    suspend fun deleteAccount() {
+        val token = token ?: return
+        // Sair da tela no meio não pode deixar a conta excluída com as conversas ainda aqui.
+        withContext(NonCancellable) {
+            api.withToken(token).deleteAccount()
+            forget("Sua conta foi excluída.")
+        }
+    }
+
+    /** Sai e apaga as conversas, que só existem neste aparelho. */
+    private fun forget(notice: String?) {
         val user = savedUser()
-        signOut(notice = null)
+        signOut(notice)
         if (user != null) {
             context.deleteDatabase(SqliteChatStore.fileName(user.id))
             scope.launch { mediaFolder(user).deleteRecursively() }
         }
+    }
+
+    /** Sai de propósito. */
+    fun logout() {
+        val old = token ?: return
+        forget(notice = null)
         scope.launch {
             try {
                 api.withToken(old).logout()

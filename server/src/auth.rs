@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    App, chats,
+    App, accounts, chats,
     error::{Error, Result},
     users::User,
 };
@@ -99,7 +99,14 @@ pub async fn request_code(
         ));
     }
 
-    let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
+    let review = app
+        .review
+        .as_ref()
+        .filter(|(reviewer, _)| *reviewer == email);
+    let code = match review {
+        Some((_, code)) => code.clone(),
+        None => format!("{:06}", rand::rng().random_range(0..1_000_000)),
+    };
     sqlx::query("INSERT INTO login_requests (email, ip) VALUES ($1, $2)")
         .bind(&email)
         .bind(&ip)
@@ -116,6 +123,9 @@ pub async fn request_code(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if review.is_some() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
 
     if let Err(error) = app.mailer.send_code(&email, &code).await {
         tracing::error!("falha ao enviar o código: {error:?}");
@@ -134,6 +144,8 @@ pub struct VerifyRequest {
     code: String,
     #[serde(default)]
     device: String,
+    /// Versão dos termos que a pessoa aceitou.
+    terms: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -144,14 +156,12 @@ pub struct LoginResponse {
     user: User,
 }
 
-pub async fn verify(
-    State(app): State<App>,
-    Json(body): Json<VerifyRequest>,
-) -> Result<Json<LoginResponse>> {
+/// Confere o código e o gasta. Devolve o e-mail normalizado.
+pub async fn spend_code(app: &App, email: &str, code: &str) -> Result<String> {
     let wrong = || Error::invalid("code_wrong", "Código errado ou vencido.");
-    let email = normalize_email(&body.email)?;
+    let email = normalize_email(email)?;
 
-    // Conta a tentativa antes de comparar, e fora de transação, para valer mesmo com erro.
+    // Conta a tentativa antes de comparar, para valer mesmo com erro.
     let stored = sqlx::query_scalar::<_, String>(
         "UPDATE login_codes SET attempts = attempts + 1
          WHERE email = $1 AND attempts < $2 AND expires_at > now()
@@ -162,26 +172,37 @@ pub async fn verify(
     .fetch_optional(&app.db)
     .await?
     .ok_or_else(wrong)?;
-    if !code_matches(&app, &email, body.code.trim(), &stored) {
+    if !code_matches(app, &email, code.trim(), &stored) {
         return Err(wrong());
     }
-
-    let mut tx = app.db.begin().await?;
     // O código serve uma vez só, mesmo com dois pedidos ao mesmo tempo.
     let used = sqlx::query("DELETE FROM login_codes WHERE email = $1 AND code_hash = $2")
         .bind(&email)
         .bind(&stored)
-        .execute(&mut *tx)
+        .execute(&app.db)
         .await?;
     if used.rows_affected() == 0 {
         return Err(wrong());
     }
+    Ok(email)
+}
+
+pub async fn verify(
+    State(app): State<App>,
+    Json(body): Json<VerifyRequest>,
+) -> Result<Json<LoginResponse>> {
+    let email = spend_code(&app, &body.email, &body.code).await?;
+    let mut tx = app.db.begin().await?;
+    accounts::check_suspended(&mut tx, &app.secret, &email).await?;
+    let terms = body.terms.map(|t| t.chars().take(20).collect::<String>());
     let user = sqlx::query_as::<_, User>(
-        "INSERT INTO users (email) VALUES ($1)
-         ON CONFLICT (email) DO UPDATE SET email = excluded.email
+        "INSERT INTO users (email, terms, terms_at) VALUES ($1, $2, CASE WHEN $2 IS NOT NULL THEN now() END)
+         ON CONFLICT (email) DO UPDATE SET terms = coalesce(excluded.terms, users.terms),
+             terms_at = coalesce(excluded.terms_at, users.terms_at)
          RETURNING id, username, name",
     )
     .bind(&email)
+    .bind(terms)
     .fetch_one(&mut *tx)
     .await?;
     let token = hex::encode(rand::rng().random::<[u8; 32]>());

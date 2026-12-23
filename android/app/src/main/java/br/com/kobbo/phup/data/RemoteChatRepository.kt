@@ -510,7 +510,16 @@ class RemoteChatRepository(
     private suspend fun sync() = syncing.withLock {
         val known = stored.value.filter { it.group && !it.left }.map { it.id }
         val remote = api.chats()
-        for (chat in remote) sync(chat)
+        val blocked = try {
+            api.blocks().map { it.id }.toSet()
+        } catch (e: ApiException) {
+            if (e.status != 404) throw e
+            null // servidor de antes do bloqueio
+        }
+        for (chat in remote) {
+            sync(chat)
+            if (blocked != null && !chat.group) commit(chat.id) { it.copy(blocked = it.peer?.id in blocked) }
+        }
         for (id in known - remote.map { it.id }.toSet()) {
             commit(id) { if (it.left) it else it.leave("Você não está mais no grupo.") }
         }
@@ -1016,7 +1025,7 @@ class RemoteChatRepository(
         }
     }
 
-    private fun audience() = stored.value.filter { !it.group && !it.isSelf && it.hasMyWords }
+    private fun audience() = stored.value.filter { !it.group && !it.isSelf && !it.blocked && !it.gone && it.hasMyWords }
 
     override fun showMomentsTo(chatId: String, show: Boolean) =
         keepMoments { it.copy(hiddenFrom = if (show) it.hiddenFrom - chatId else it.hiddenFrom + chatId) }
@@ -1108,6 +1117,39 @@ class RemoteChatRepository(
         val reply = StoredReply(id, moment.author, moment.caption.take(MAX_QUOTE), moment = true)
         enqueue(chat.id, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply))
     }
+
+    // Segurança
+
+    override suspend fun setBlocked(chatId: String, blocked: Boolean) = inScope {
+        val peer = find(chatId)?.peer?.id
+        if (peer != null) {
+            if (blocked) api.block(peer) else api.unblock(peer)
+            commit(chatId) { it.copy(blocked = blocked) }
+        }
+    }
+
+    override suspend fun report(report: ReportDraft) = inScope {
+        val chat = find(report.chatId)
+        val target = chat?.messages?.find { it.key == report.messageId }
+        val userId = report.userId ?: target?.author ?: chat?.peer?.id
+        if (chat != null && userId != null) {
+            val shown = when {
+                target != null -> listOf(target)
+                report.recent -> chat.messages
+                    .filter { !it.mine && (it.author ?: chat.peer?.id) == userId && (it.kind == Kind.Text || it.file != null) }
+                    .takeLast(5)
+                else -> emptyList()
+            }
+            api.report(ReportBody(userId, chat.id, report.reason, report.details, shown.map { ReportedMessage(it.evidence(), it.sentAt) }))
+        }
+    }
+
+    /** Fotos e áudios não vão junto, para ninguém espalhar uma imagem de abuso ao denunciar. */
+    private fun StoredMessage.evidence() = when (kind) {
+        Kind.Photo -> "[foto] $text"
+        Kind.Audio -> "[áudio]"
+        else -> text
+    }.take(MAX_EVIDENCE)
 
     // Chamadas
 
@@ -1266,7 +1308,7 @@ class RemoteChatRepository(
         .sortedBy { it.contact.name.lowercase() }
 
     private fun toMoments(): List<MomentGroup> {
-        val contacts = stored.value.filter { !it.group && !it.isSelf }.associate { it.peer?.id to toContact(it) }
+        val contacts = stored.value.filter { !it.group && !it.isSelf && !it.blocked && !it.gone }.associate { it.peer?.id to toContact(it) }
         val groups = storedMoments.value.all.groupBy { it.author }.mapNotNull { (author, list) ->
             val mine = author == user.id
             val contact = if (mine) {
@@ -1497,7 +1539,8 @@ class RemoteChatRepository(
         }
         else -> Contact(
             chat.id, chat.peer?.run { name ?: username }.orEmpty(), avatar = null,
-            username = chat.peer?.username, photo = chat.peer?.id?.let(::photoPath),
+            username = chat.peer?.username, photo = chat.peer?.id?.takeIf { !chat.gone }?.let(::photoPath),
+            blocked = chat.blocked, gone = chat.gone,
         )
     }
 
@@ -1623,6 +1666,7 @@ class RemoteChatRepository(
         const val MY_MOMENTS = "meus"
         const val MAX_MOMENTS = 30
         const val MAX_CALLS = 100
+        const val MAX_EVIDENCE = 4_000
 
         /** Mais velho que isso, quem ligou já desistiu. */
         const val CALL_FRESH = 60_000L

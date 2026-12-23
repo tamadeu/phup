@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,11 +41,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.Accounts
@@ -93,6 +103,7 @@ fun LoginScreen(accounts: Accounts, notice: String?) {
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var codeSent by rememberSaveable { mutableStateOf(false) }
+    var agreed by rememberSaveable { mutableStateOf(false) }
     val request = rememberRequest()
     val verify = { request.run { accounts.verify(email, code) } }
 
@@ -106,7 +117,8 @@ fun LoginScreen(accounts: Accounts, notice: String?) {
     if (!codeSent) {
         EntryPage("Oi! Qual é o seu e-mail?", notice ?: "Vamos mandar um código para você entrar. Não precisa de senha.") {
             PhupField(email, { email = it }, "E-mail", keyboard = KeyboardType.Email, error = request.error)
-            PhupButton("Receber código", enabled = email.isNotBlank(), busy = request.busy) {
+            Agreement(agreed) { agreed = it }
+            PhupButton("Receber código", enabled = email.isNotBlank() && agreed, busy = request.busy) {
                 request.run {
                     accounts.requestCode(email)
                     codeSent = true
@@ -137,6 +149,27 @@ fun LoginScreen(accounts: Accounts, notice: String?) {
                 ) { Text("Reenviar código") }
             }
         }
+    }
+}
+
+@Composable
+private fun Agreement(agreed: Boolean, onChange: (Boolean) -> Unit) {
+    val link = TextLinkStyles(SpanStyle(color = PhupColors.Accent, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(
+            agreed, onChange,
+            Modifier.semantics { contentDescription = "Tenho 13 anos ou mais e aceito os termos de uso e a política de privacidade" },
+        )
+        Text(
+            buildAnnotatedString {
+                append("Tenho 13 anos ou mais e aceito os ")
+                withLink(LinkAnnotation.Url("$SITE/termos", link)) { append("termos de uso") }
+                append(" e a ")
+                withLink(LinkAnnotation.Url("$SITE/privacidade", link)) { append("política de privacidade") }
+                append(".")
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

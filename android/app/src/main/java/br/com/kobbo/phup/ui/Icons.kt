@@ -22,7 +22,6 @@ object PhupIcons {
     val PhoneFilled = icon(PHONE, filled = true)
     val Person = icon(PERSON)
     val PersonFilled = icon(PERSON, filled = true)
-    val Video = icon("M3 7h12v10H3zM15 11l6-3.500v9L15 13z")
     val Camera = icon("M3 8h4l2-3h6l2 3h4v11H3zM8.500 13a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0")
     val Search = icon("M4.500 11a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0M16 16l4.500 4.500")
     val Back = icon("M15 5l-7 7 7 7")
@@ -52,7 +51,6 @@ object PhupIcons {
     val Bell = icon("M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4")
     val Palette = icon("M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.6-1.500 .5-2.500 2-2.500H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11.500v.1M10.500 7.500v.1M15 8v.1")
     val Storage = icon("M4 7c0-4 16-4 16 0v10c0 4-16 4-16 0zM4 7c0 4 16 4 16 0M4 12c0 4 16 4 16 0")
-    val Devices = icon("M3 5h18v11H3zM8 20h8M12 16v4")
     val Help = icon("M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7 .3-1 .9-1 1.700M12 16.500v.1M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z")
 
     private fun icon(path: String, filled: Boolean = false): ImageVector =

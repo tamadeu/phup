@@ -237,11 +237,16 @@ data class StoredChat(
     /** A foto atual do grupo foi posta por esta conta, que a manda a quem ainda não tem. */
     val groupPhotoMine: Boolean = false,
     val groupPhotoSent: Map<String, String> = emptyMap(),
+    /** Eu bloqueei a outra pessoa. */
+    val blocked: Boolean = false,
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF
 
     val generation get() = groups.keys.maxOrNull() ?: 0
+    /** A outra pessoa excluiu a conta: o servidor só manda de volta quem não tem mais usuário. */
+    val gone get() = !group && !isSelf && peer != null && peer.username == null
+
     val unread get() = messages.count(::isUnread)
     val firstUnread get() = messages.firstOrNull(::isUnread)?.key
     val lastActivity get() = messages.lastOrNull { !it.kind.isSilent }?.sentAt ?: openedAt

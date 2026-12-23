@@ -332,6 +332,7 @@ private fun MemberSheet(
     val request = rememberRequest()
     var showingCode by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf(false) }
+    var reporting by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
         Text(member.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         request.error?.let {
@@ -367,11 +368,18 @@ private fun MemberSheet(
                     }
                 }
                 if (canManage) ActionRow(PhupIcons.Trash, "Remover do grupo", danger = true) { removing = true }
+                ActionRow(PhupIcons.Alert, "Denunciar", danger = true) { reporting = true }
             }
         }
     }
     if (showingCode) {
         SecurityDialog(member.name, repository.securityCode(chatId, member.id)) { showingCode = false }
+    }
+    if (reporting) {
+        ReportSheet(repository, chatId, member.name, userId = member.id) {
+            reporting = false
+            onDismiss()
+        }
     }
     if (removing) {
         ConfirmDialog(

@@ -13,7 +13,13 @@ import br.com.kobbo.phup.data.ChatRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
-fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requestedChat: MutableStateFlow<String?>, onLogout: (() -> Unit)?) {
+fun PhupNavigation(
+    repository: ChatRepository,
+    settings: ThemeSettings,
+    requestedChat: MutableStateFlow<String?>,
+    onLogout: (() -> Unit)?,
+    onDeleteAccount: (suspend () -> Unit)?,
+) {
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val context = LocalContext.current
@@ -33,11 +39,13 @@ fun PhupNavigation(repository: ChatRepository, settings: ThemeSettings, requeste
                 scheme = scheme,
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
                 onBackup = { nav.navigate("backup") { launchSingleTop = true } },
+                onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onLogout = onLogout,
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
             )
         }
+        composable("privacy") { PrivacyScreen(repository, nav::popBackStack, onDeleteAccount) }
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()

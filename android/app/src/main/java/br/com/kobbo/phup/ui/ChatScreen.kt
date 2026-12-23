@@ -161,6 +161,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 
     var showingCode by rememberSaveable { mutableStateOf(false) }
     val group = chat.group
+    val canWrite = group?.left != true && chat.contact.reachable
     val onHeader = onDetails.takeIf { !repository.demo }
     val onNote = when {
         repository.demo || chat.contact.isSelf -> null
@@ -199,6 +200,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val scheduled = repository.scheduled.collectAsStateWithLifecycle().value[chatId].orEmpty()
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var attaching by rememberSaveable { mutableStateOf(false) }
+    var unblocking by rememberSaveable { mutableStateOf(false) }
+    var reporting by rememberSaveable { mutableStateOf<String?>(null) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { preview = it })
 
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
@@ -233,7 +236,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                     previous.day == message.day && previous.content !is Content.Notice && previous.content !is Content.Call
                                 Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback,
                                     onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
-                                    onReply = { replyingTo = message.id }.takeIf { !repository.demo && group?.left != true && message.canQuote },
+                                    onReply = { replyingTo = message.id }.takeIf { !repository.demo && canWrite && message.canQuote },
                                     onReactions = { reactionsOf = message.id },
                                     onQuote = { id ->
                                         val position = messages.indexOfFirst { it.id == id }
@@ -269,6 +272,20 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     .navigationBarsPadding()
                     .padding(10.dp),
             ) { SystemNote("Você não está mais neste grupo e não pode escrever aqui.", onClick = null) }
+        } else if (!chat.contact.reachable) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { composerHeight = it.height }
+                    .navigationBarsPadding()
+                    .padding(10.dp),
+            ) {
+                if (chat.contact.gone) {
+                    SystemNote("Esta pessoa excluiu a conta. O histórico continua só com você.", onClick = null)
+                } else {
+                    SystemNote("Você bloqueou ${chat.contact.name}. Toque para desbloquear.") { unblocking = true }
+                }
+            }
         } else {
             Composer(
                 backdrop = backdrop,
@@ -327,10 +344,11 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         chat.messages.find { it.id == optionsFor }?.let { message ->
             MessageOptions(
                 message,
-                canAnswer = message.canQuote && group?.left != true,
+                canAnswer = message.canQuote && canWrite,
                 onReply = { replyingTo = message.id },
                 onReact = { repository.react(chatId, message.id, it) },
-                canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && group?.left != true,
+                canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && canWrite,
+                onReport = { reporting = message.id }.takeIf { !message.mine && message.content.isReportable },
                 onDismiss = { optionsFor = null },
             ) { everyone ->
                 playback.stop()
@@ -356,7 +374,16 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         }
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
     }
+    if (unblocking) BlockDialog(chat.contact, repository) { unblocking = false }
+    chat.messages.find { it.id == reporting }?.let { message ->
+        ReportSheet(
+            repository, chatId, message.author ?: chat.contact.name,
+            messageId = message.id, canBlock = group == null && chat.contact.reachable,
+        ) { reporting = null }
+    }
 }
+
+private val Content.isReportable get() = this is Content.Text || this is Content.Photo || this is Content.Audio
 
 /** Já chegou ao servidor e ainda tem conteúdo: dá para citar e reagir. */
 private val Message.canQuote
@@ -392,6 +419,7 @@ private fun MessageOptions(
     onReply: () -> Unit,
     onReact: (String?) -> Unit,
     canEraseForAll: Boolean,
+    onReport: (() -> Unit)?,
     onDismiss: () -> Unit,
     onErase: (everyone: Boolean) -> Unit,
 ) {
@@ -425,6 +453,12 @@ private fun MessageOptions(
             if (file is MediaFile.Ready) {
                 ActionRow(PhupIcons.Download, "Salvar na galeria") { save(file.path) }
             }
+            if (onReport != null) {
+                ActionRow(PhupIcons.Alert, "Denunciar", danger = true) {
+                    onReport()
+                    onDismiss()
+                }
+            }
             ActionRow(PhupIcons.Trash, "Apagar para mim", danger = true) {
                 onErase(false)
                 onDismiss()
@@ -454,8 +488,10 @@ private fun ChatHeader(
         group != null -> group.members.sortedBy { it.isMe }.joinToString { if (it.isMe) "você" else it.name.substringBefore(' ') }
         contact.isSelf -> "recados para você"
         contact.isGroup -> "grupo"
+        contact.blocked -> "bloqueado"
+        contact.gone -> "não está mais no Phup"
         contact.username != null -> "@${contact.username}"
-        else -> "online agora"
+        else -> ""
     }
     Row(
         Modifier
@@ -494,9 +530,8 @@ private fun ChatHeader(
             )
         }
         if (!contact.isSelf) {
-            if (demo) RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id) })
             // Por enquanto, só entre duas pessoas.
-            if (demo || !contact.isGroup) RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+            if (demo || (!contact.isGroup && contact.reachable)) RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
         }
     }
 }

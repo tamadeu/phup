@@ -160,12 +160,21 @@ interface ChatApi {
     suspend fun deleteBackup()
     suspend fun relay(): RelayDto
 
+    /** Quem eu bloqueei. */
+    suspend fun blocks(): List<UserDto>
+    suspend fun block(userId: String)
+    suspend fun unblock(userId: String)
+    suspend fun report(report: ReportBody)
+
     /** Fica conectado até a conexão cair. Os eventos esperam [onOpen] terminar e chegam um por vez. */
     suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit)
     fun sendTyping(chatId: String)
 }
 
 const val PAGE_SIZE = 50
+
+/** Versão dos termos que a tela de entrada pede para aceitar. */
+private const val TERMS = "2026-12"
 
 @OptIn(ExperimentalSerializationApi::class)
 val ApiJson = Json {
@@ -180,7 +189,13 @@ private class ErrorBody(val code: String, val message: String)
 private class CodeBody(val email: String)
 
 @Serializable
-private class VerifyBody(val email: String, val code: String, val device: String)
+private class VerifyBody(val email: String, val code: String, val device: String, val terms: String)
+
+@Serializable
+class ReportBody(val userId: String, val chatId: String, val reason: ReportReason, val details: String, val messages: List<ReportedMessage>)
+
+@Serializable
+class ReportedMessage(val text: String, val sentAt: Long)
 
 @Serializable
 private class ProfileBody(val name: String, val username: String)
@@ -256,13 +271,31 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     suspend fun verify(email: String, code: String, device: String): LoginDto =
-        decode(call("POST", "/auth/verify", encode(VerifyBody(email, code, device))))
+        decode(call("POST", "/auth/verify", encode(VerifyBody(email, code, device, TERMS))))
 
     suspend fun updateProfile(name: String, username: String): UserDto =
         decode(call("PUT", "/me", encode(ProfileBody(name, username))))
 
     suspend fun logout() {
         call("POST", "/auth/logout", "{}")
+    }
+
+    suspend fun deleteAccount() {
+        call("DELETE", "/account")
+    }
+
+    override suspend fun blocks(): List<UserDto> = decode(call("GET", "/blocks"))
+
+    override suspend fun block(userId: String) {
+        call("PUT", "/blocks/$userId", "{}")
+    }
+
+    override suspend fun unblock(userId: String) {
+        call("DELETE", "/blocks/$userId")
+    }
+
+    override suspend fun report(report: ReportBody) {
+        call("POST", "/reports", encode(report))
     }
 
     override suspend fun chats(): List<ChatDto> = decode(call("GET", "/chats?groups=true"))

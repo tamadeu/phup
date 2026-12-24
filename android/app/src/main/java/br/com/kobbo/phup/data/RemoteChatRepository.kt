@@ -63,6 +63,7 @@ private class Body(
     // Fora de [file] pelo mesmo motivo. O texto conta às versões até a 1.0 o que elas não sabem mostrar.
     val attachment: BodyFile? = null,
     val location: StoredPlace? = null,
+    val gif: RemoteGif? = null,
 )
 
 @Serializable
@@ -248,6 +249,7 @@ class RemoteChatRepository(
     }
 
     override fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String?) {
+        val attached = draft.type != FileType.Photo && draft.type != FileType.Audio
         val message = StoredMessage(
             reply = replyTo?.let { quote(chatId, it) },
             key = UUID.randomUUID().toString(),
@@ -255,6 +257,8 @@ class RemoteChatRepository(
                 FileType.Photo -> Kind.Photo
                 FileType.Audio -> Kind.Audio
                 FileType.File -> Kind.File
+                FileType.Sticker -> Kind.Sticker
+                FileType.Gif -> Kind.Gif
             },
             mine = true,
             text = caption.trim(),
@@ -268,8 +272,8 @@ class RemoteChatRepository(
                 waveform = draft.waveform,
                 ready = true,
                 name = draft.name,
-                size = if (draft.type == FileType.File) draft.source.length() else 0,
-                parts = if (draft.type == FileType.File) partsOf(draft.source.length()) else 1,
+                size = if (attached) draft.source.length() else 0,
+                parts = if (attached) partsOf(draft.source.length()) else 1,
             ),
         )
         scope.launch {
@@ -315,6 +319,16 @@ class RemoteChatRepository(
     private suspend fun release(chatId: String, file: StoredFile) = attempt {
         repeat(file.parts) { api.deleteFile(chatId, file.partId(it)) }
     }
+
+    override val stickers = StickerBox(File(media, "stickers"))
+
+    override fun sendGif(chatId: String, gif: RemoteGif, replyTo: String?) {
+        if (!gif.isValid) return
+        val reply = replyTo?.let { quote(chatId, it) }
+        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Gif, mine = true, ApiJson.encodeToString(gif), clock(), reply = reply))
+    }
+
+    override suspend fun gifSearch() = inScope { api.gifKey() }?.let { GifSearch(it.url, it.key) }
 
     override fun download(chatId: String, messageId: String) {
         scope.launch {
@@ -857,9 +871,10 @@ class RemoteChatRepository(
             ?.takeIf { it.sender == envelope.senderId }
             ?.let { runCatching { ApiJson.decodeFromString<Body>(it.plaintext.decodeToString()) }.getOrNull() }
             ?.takeIf { it.id == envelope.clientId && it.file?.isValid() != false }
-        val attachment = body?.attachment?.takeIf { body.event == null && body.file == null && it.isValid("file") }
+        val attachment = body?.attachment?.takeIf { body.event == null && body.file == null && it.isValid("file", "sticker", "gif") && (it.type == "file" || it.size <= MAX_AUTO_DOWNLOAD) }
         val file = body?.file ?: attachment
         val location = body?.location?.takeIf { body.event == null && file == null && it.isValid(envelope.sentAt) }
+        val gif = body?.gif?.takeIf { body.event == null && file == null && location == null && it.isValid }
         if (file != null) downloads.trySend(Unit)
         val message = StoredMessage(
             key = envelope.clientId,
@@ -868,13 +883,18 @@ class RemoteChatRepository(
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
                     ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment || it.isCallNote } ?: Kind.Hidden
                 location != null -> Kind.Location
+                gif != null -> Kind.Gif
                 file == null -> Kind.Text
-                attachment != null -> Kind.File
+                attachment != null -> when (attachment.type) {
+                    "sticker" -> Kind.Sticker
+                    "gif" -> Kind.Gif
+                    else -> Kind.File
+                }
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
@@ -995,7 +1015,7 @@ class RemoteChatRepository(
                     }
                 }
                 val whole = next.done == next.parts
-                if (message.kind == Kind.File && (next.received > next.size || (whole && next.received != next.size))) {
+                if (message.kind.isAttachment && (next.received > next.size || (whole && next.received != next.size))) {
                     next = file.copy(gone = true)
                 } else if (whole) {
                     if (!partial.renameTo(mediaFile(message))) return false
@@ -1103,7 +1123,7 @@ class RemoteChatRepository(
         }
     }
 
-    private val StoredMessage.uploading get() = pending && kind == Kind.File && file?.uploaded == false
+    private val StoredMessage.uploading get() = pending && (kind == Kind.File || kind == Kind.Gif) && file?.uploaded == false
 
     private fun StoredChat.nextUpload() = if (left || people.isEmpty()) null else messages.firstOrNull { it.uploading }
 
@@ -1236,10 +1256,22 @@ class RemoteChatRepository(
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
-        if (kind == Kind.File && file != null) {
+        val gif = gif
+        if (gif != null) {
             return Body(
-                key, "Arquivo: ${file.name}\nAtualize o Phup para abrir.", sentAt, reply = reply,
-                attachment = BodyFile("file", file.id, file.key, name = file.name, size = file.size, parts = file.parts),
+                key, "GIF: ${gif.url}", sentAt, gif = gif, reply = reply,
+                title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
+            )
+        }
+        if (kind.isAttachment && file != null) {
+            val (type, label) = when (kind) {
+                Kind.Sticker -> "sticker" to "Sticker"
+                Kind.Gif -> "gif" to "GIF"
+                else -> "file" to "Arquivo: ${file.name}"
+            }
+            return Body(
+                key, "$label\nAtualize o Phup para abrir.", sentAt, reply = reply,
+                attachment = BodyFile(type, file.id, file.key, file.width, file.height, name = file.name, size = file.size, parts = file.parts),
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
@@ -1416,6 +1448,8 @@ class RemoteChatRepository(
         Kind.Audio -> "[áudio]"
         Kind.File -> "[arquivo] ${file?.name}"
         Kind.Location -> "[localização]"
+        Kind.Sticker -> "[sticker]"
+        Kind.Gif -> "[GIF] ${gif?.url.orEmpty()}"
         else -> text
     }.take(MAX_EVIDENCE)
 
@@ -1842,6 +1876,10 @@ class RemoteChatRepository(
                 val moving = it.parts > 1 && (if (message.mine) message.pending && !it.uploaded else message.missingFile)
                 Content.File(it.name, it.size, message.toMediaFile(), if (moving) it.done.toFloat() / it.parts else null)
             }
+            Kind.Sticker -> Content.Sticker(message.toMediaFile())
+            Kind.Gif -> message.gif?.let { Content.Gif(MediaFile.Remote(it.url), it.aspect) }
+                ?: message.file?.let { Content.Gif(message.toMediaFile(), aspectOf(it.width, it.height)) }
+                ?: Content.Unreadable
             Kind.Location -> message.place?.let { Content.Location(it.place.copy(at = minOf(it.place.at, clock())), it.until, it.ended) }
                 ?: Content.Unreadable
             else -> Content.Unreadable

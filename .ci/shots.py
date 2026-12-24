@@ -131,42 +131,43 @@ def inchat():
     if not has('Anexar'): start()
     if not has('Anexar'): tap('Bia Nogueira'); time.sleep(2)
 def left(): return db('select count(*) from files')
-print('MANIFESTO',s.run("$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2 dump badging release.apk | grep -E 'uses-|native|sdk'; ls -la release.apk",shell=True,capture_output=True,text=True).stdout)
 
-# Arquivos
+# Klipy de mentira, com imagens de verdade
+import threading,http.server
+K='https://static.klipy.com/ii/'; ims=[K+'935d7ab9d8c6202580a668421940ec81/14/af/eUbp2uNc.webp',K+'ffd4ac143e6335ac68951b787d3c1902/e8/3a/ymgvNqpC.webp',K+'935d7ab9d8c6202580a668421940ec81/14/af/um0L4dFH.gif']; pedidos=[]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(h):
+        pedidos.append(h.path); f=lambda x:{('gif' if x.endswith('gif') else 'webp'):{'url':x,'width':498,'height':400}}
+        b=json.dumps({'result':True,'data':{'data':[{'file':{'md':f(x),'sm':f(x)}} for x in ims],'has_next':False}}).encode(); h.send_response(200); h.send_header('content-type','application/json'); h.end_headers(); h.wfile.write(b)
+    def log_message(*a): pass
+threading.Thread(target=http.server.HTTPServer(('0.0.0.0',9000),H).serve_forever,daemon=True).start()
+for x in ims:
+    try: r=u.urlopen(u.Request(x,headers={'user-agent':'okhttp/4'})); d=r.read(); print('KLIPY',r.status,len(d),d[:12])
+    except Exception as e: print('KLIPY',e)
 from io import BytesIO
-pdf=BytesIO(); Image.new('RGB',(600,800),'white').save(pdf,'PDF'); pdf=pdf.getvalue()
-big=os.urandom(12*1024*1024+77); open('/tmp/video da praia.mp4','wb').write(big); open('/tmp/orcamento.pdf','wb').write(pdf)
-for f in ('video da praia.mp4','orcamento.pdf'): adb('push','/tmp/'+f,'/sdcard/Download/'+f)
-tap('Bia Nogueira'); time.sleep(3)
-attach(bia,pdf,'Contrato de aluguel assinado 2027.pdf'); attach(bia,big,'video.mp4'); attach(bia,b'MZ','app.apk'); time.sleep(5); shot('01-recebidos'); print('RESTAM (6 do video)',left())
-tap('Baixar arquivo') if False else tap('video.mp4'); time.sleep(6); shot('02-baixado'); print('RESTAM (0)',left())
-tap('app.apk'); shot('03-apk-nao-abre'); tap('Contrato de aluguel assinado 2027.pdf'); time.sleep(4); shot('04-pdf-aberto'); print('TOPO',adb('shell',"dumpsys activity activities | grep -m1 topResumed").decode()); inchat()
-hold('video.mp4'); shot('05-opcoes'); tap('Salvar no celular'); time.sleep(3); shot('06-salvar'); tap('SAVE'); time.sleep(3); shot('07-voltou'); print('SALVO',adb('shell','ls -la /sdcard/Download/').decode()); inchat()
-tap('Anexar'); shot('08-anexar'); tap('Arquivo'); time.sleep(4); shot('09-seletor'); tap('video da praia.mp4'); time.sleep(4); shot('10-confirmar'); tap('Enviar',True); time.sleep(.7); shot('11-subindo'); time.sleep(8); shot('12-subiu')
-m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('ENVIADO',a and (a[-1]['name'],a[-1]['size'],a[-1]['parts'],fetch(bia,a[-1])==big))
-
-# Localização da Bia
-l=dict(id=str(uuid.uuid4()),key=b64(os.urandom(32))); la,lo=-23.5614,-46.6560
-bia.say('Localização: x',False,location=dict(place=place(la,lo))); bia.say('Localização: x',False,location=dict(place=place(la,lo),until=now()+800000,**l)); time.sleep(25); shot('20-mapas-na-conversa')
-tap('Ver no mapa') if False else tap('Localização em tempo real'); time.sleep(15); shot('21-mapa'); print('GL',adb('shell','dumpsys SurfaceFlinger | grep GLES').decode()[:300]); print('MAPA',adb('shell',"logcat -d | grep -iE 'mbgl|maplibre' | tail -25").decode()[-3500:])
-for i in range(1,5): pos(bia,l,place(la+i*.0012,lo+i*.0012)); time.sleep(3)
-shot('22-andou'); adb('shell','input','swipe','800','1500','300','1000','400'); time.sleep(2); shot('23-arrastou'); tap('Ir para a pessoa'); time.sleep(3); shot('24-centralizou')
-pos(bia,l,place(la+.006,lo+.006),True); time.sleep(3); shot('25-encerrou'); back(); time.sleep(4); shot('26-conversa')
-
-# A minha
-geo(-23.5870,-46.6576); tap('Anexar'); tap('Localização'); time.sleep(2); shot('30-pede'); tap('Permitir a localização'); time.sleep(2); shot('31-android'); tap('While using the app'); geo(-23.5870,-46.6576); time.sleep(15); shot('32-escolher'); tap('15 minutos'); time.sleep(12); shot('33-mostrando')
-m=raw(bia); print('CORPO',[ (x['text'],{k:v for k,v in x['location'].items() if k!='key'}) for x in m if x.get('location')]); mine=[x['location'] for x in m if x.get('location')][-1]
-print('EM USO',seen(bia,mine)); geo(-23.5890,-46.6590); time.sleep(14); print('ANDOU (-23.589)',seen(bia,mine)); tap('Localização em tempo real',True); time.sleep(10); shot('34-meu-mapa'); back()
-adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('35-aviso'); adb('shell','cmd','statusbar','collapse')
-geo(-23.5920,-46.6610); time.sleep(75); print('APP FECHADO (-23.592)',seen(bia,mine))
-adb('shell','input','keyevent','223'); time.sleep(5); geo(-23.5950,-46.6630); time.sleep(75); print('TELA APAGADA (-23.595)',seen(bia,mine)); adb('shell','input','keyevent','224'); adb('shell','wm','dismiss-keyguard'); time.sleep(2)
-adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); tap('Parar') if has('Parar') else tap('PARAR'); time.sleep(3); adb('shell','cmd','statusbar','collapse'); print('PAROU',seen(bia,mine)); print('SERVICO',adb('shell','dumpsys activity services br.com.kobbo.phup | grep -c LocationService').decode())
-start(); inchat(); shot('36-encerrada')
-# O Android encerra o app: na volta, continua de onde parou
-tap('Anexar'); tap('Localização'); time.sleep(8); tap('1 hora'); time.sleep(5); m2=[x['location'] for x in raw(bia) if x.get('location')][-1]; adb('shell','am','force-stop','br.com.kobbo.phup'); time.sleep(2); geo(-23.6000,-46.6700); start(); time.sleep(15); print('VOLTOU (-23.6)',seen(bia,m2)); shot('37-voltou')
-inchat()
-tap('Parar'); time.sleep(3); print('PAROU PELA CONVERSA',seen(bia,m2)); shot('38-fim'); back(2); shot('39-lista')
+def gifbytes():
+    fs=[]
+    for a in range(12):
+        im=Image.new('RGB',(320,240),(255,194,74)); d=ImageDraw.Draw(im); d.ellipse([20+a*18,90,80+a*18,150],fill=(200,67,28)); fs.append(im)
+    b=BytesIO(); fs[0].save(b,'GIF',save_all=True,append_images=fs[1:],duration=90,loop=0); return b.getvalue()
+def attach2(p,data,t,w,h):
+    k=os.urandom(32); i=str(uuid.uuid4()); c=p.chat(False)['id']; x=os.urandom(12)
+    u.urlopen(u.Request(API+f"/chats/{c}/files/{i}",method='PUT',data=x+AESGCM(k).encrypt(x,data,i.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
+    p.say(t+'\nAtualize',False,attachment=dict(type=t,id=i,key=b64(k),width=w,height=h,size=len(data),parts=1))
+g=gifbytes(); open('/tmp/bola.gif','wb').write(g); face('/tmp/rosto.jpg',(255,194,74),(240,190,150),(60,30,20)); adb('push','/tmp/bola.gif','/sdcard/Pictures/bola.gif'); adb('push','/tmp/rosto.jpg','/sdcard/Pictures/rosto.jpg')
+for f in ('bola.gif','rosto.jpg'): adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Pictures/'+f)
+inchat(); attach2(bia,open('android/app/src/main/assets/stickers/01-oi.webp','rb').read(),'sticker',512,512); attach2(bia,g,'gif',320,240)
+bia.say('😂',False); bia.say('Oi 😂 gente',False); time.sleep(4); shot('01-recebidos'); shot('02-gif-se-mexe')
+tap('Emojis, stickers e GIFs'); time.sleep(3); shot('03-painel-emojis'); tap('😍'); tap('❤️',True) if False else tap('😘'); shot('04-digitou'); tap('Apagar letra'); shot('05-apagou'); tap('Buscar emoji'); typ('bolo'); time.sleep(1); shot('06-busca-emoji'); tap('🎂'); shot('07-escolheu'); tap('Limpar busca'); back(); time.sleep(1); shot('08-sem-teclado'); hold('👋') if has('👋') else None; tap('Enviar'); time.sleep(2); shot('09-enviou'); print('BIA',[x['text'] for x in raw(bia)])
+if not has('Stickers'): tap('Emojis, stickers e GIFs')
+tap('Pessoas'); time.sleep(1); shot('10-pessoas'); hold('👋'); shot('11-cores-de-pele'); tap('👋🏽'); shot('12-pele'); tap('Enviar'); time.sleep(1)
+tap('Stickers'); time.sleep(2); shot('13-stickers'); tap('Sticker te amo') if has('Sticker te amo') else tap('Sticker obrigado'); time.sleep(3); shot('14-enviou-sticker')
+m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('STICKER',a and {k:v for k,v in a[-1].items() if k!='key'},a and fetch(bia,a[-1])[8:12])
+tap('Criar'); pick(); time.sleep(3); shot('15-recorte'); tap('Quadrado'); shot('16-quadrado'); tap('Círculo'); tap('Guardar'); time.sleep(2); shot('17-criado'); tap('Meu sticker'); time.sleep(3); shot('18-enviou-o-meu')
+tap('GIFs'); time.sleep(6); shot('19-gifs'); print('PEDIDOS',pedidos); tap('Search KLIPY'); typ('gato'); time.sleep(4); shot('20-busca-gif'); print('PEDIDOS',pedidos[1:]); back(); time.sleep(1); ns=[e for e in nodes() if e.get('content-desc')=='GIF' ]; print('GIFS NA TELA',len(ns)); tap('GIF',True); time.sleep(5); shot('21-enviou-gif'); print('GIF REMOTO',[x.get('gif') for x in raw(bia) if x.get('gif')])
+tap('GIF da galeria'); time.sleep(3); shot('22-seletor'); pick(); time.sleep(5); shot('23-gif-da-galeria'); a=[x['attachment'] for x in raw(bia) if x.get('attachment')]; print('GIF ARQUIVO',a and a[-1]['type'],a and fetch(bia,a[-1])==g)
+back(); time.sleep(1); shot('24-painel-fechado'); tap('Mensagem'); time.sleep(2); shot('25-teclado'); tap('Emojis, stickers e GIFs'); time.sleep(2); shot('26-troca'); tap('Voltar ao teclado'); time.sleep(2); shot('27-volta'); typ('com teclado'); tap('Enviar'); time.sleep(1); shot('28-texto'); print('BIA',[x['text'] for x in raw(bia)][-1:]); back()
+attach2(bia,open('android/app/src/main/assets/stickers/11-affe.webp','rb').read(),'sticker',512,512); time.sleep(3); hold('Sticker'); shot('29-opcoes'); tap('Guardar nos meus stickers'); time.sleep(1); tap('Emojis, stickers e GIFs'); tap('Stickers'); time.sleep(2); shot('30-guardado'); back(); hold('Oi 😂 gente') if has('Oi 😂 gente') else hold('com teclado'); tap('Mais emojis'); time.sleep(2); shot('31-reagir'); back(); back(); shot('32-lista')
 # Versão da loja: só abre, contra o servidor de verdade
-adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); shot('90-versao-da-loja')
+adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); time.sleep(8); shot('90-versao-da-loja'); print('TOPO',adb('shell','dumpsys activity activities | grep -m1 topResumed').decode(),adb('logcat','-d','-b','crash').decode()[-1500:],adb('shell','logcat -d | grep -E "kobbo.phup|dlopen|linker" | tail -25').decode()[-3000:])
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E')); print('Success FIM')

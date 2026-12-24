@@ -105,6 +105,9 @@ class PositionDto(val id: String, val chatId: String, val payload: Base64Bytes)
 private class PositionBody(val payload: Base64Bytes, val seconds: Long)
 
 @Serializable
+class GifKeyDto(val url: String, val key: String)
+
+@Serializable
 class SentDto(val id: Long, val sentAt: Long)
 
 @Serializable
@@ -160,6 +163,9 @@ interface ChatApi {
     /** Só a última posição fica no servidor, por [seconds]. */
     suspend fun updatePosition(chatId: String, id: String, payload: ByteArray, seconds: Long)
     suspend fun positions(): List<PositionDto>
+
+    /** `null` se a busca de GIFs não está ligada. */
+    suspend fun gifKey(): GifKeyDto?
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
 
     suspend fun uploadMoment(id: String, data: ByteArray)
@@ -408,6 +414,8 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     override suspend fun positions(): List<PositionDto> = decode(call("GET", "/positions"))
+
+    override suspend fun gifKey(): GifKeyDto? = orNull { decode(call("GET", "/gifs")) }
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))

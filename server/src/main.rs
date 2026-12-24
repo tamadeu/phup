@@ -65,6 +65,7 @@ async fn main() -> anyhow::Result<()> {
         secret: config.secret.into(),
         turn: config.turn,
         review: config.review,
+        gifs: config.gifs,
         trust_proxy: config.trust_proxy,
     };
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;

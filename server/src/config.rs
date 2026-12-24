@@ -1,6 +1,6 @@
 use anyhow::{Context, bail};
 
-use crate::calls::Turn;
+use crate::{calls::Turn, gifs::Search};
 
 pub struct Config {
     pub database_url: String,
@@ -16,6 +16,8 @@ pub struct Config {
     pub turn: Option<Turn>,
     /// `email:codigo` da conta de demonstração para a revisão da loja.
     pub review: Option<(String, String)>,
+    /// Busca de GIFs no Klipy.
+    pub gifs: Option<Search>,
 }
 
 pub enum MailConfig {
@@ -56,6 +58,10 @@ impl Config {
                 .zip(optional("TURN_SECRET"))
                 .map(|(host, secret)| Turn { host, secret }),
             review: optional("REVIEW_LOGIN").map(|v| review(&v)).transpose()?,
+            gifs: optional("KLIPY_KEY").map(|key| Search {
+                url: optional("KLIPY_URL").unwrap_or("https://api.klipy.com/api/v1".into()),
+                key,
+            }),
         })
     }
 }

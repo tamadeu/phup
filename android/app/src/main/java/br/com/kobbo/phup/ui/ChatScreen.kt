@@ -3,10 +3,17 @@ package br.com.kobbo.phup.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.TransferableContent
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -16,11 +23,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -35,6 +45,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,11 +77,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -83,19 +104,24 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.GroupInfo
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Message
+import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
+import br.com.kobbo.phup.media.importPicture
 import br.com.kobbo.phup.media.openFile
 import br.com.kobbo.phup.media.rememberSaveFile
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
+import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -222,6 +248,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 locating = true
             }
         },
+        gifs = true,
         onPhoto = { preview = it },
     )
     if (locating) {
@@ -339,6 +366,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             }
         } else {
             Composer(
+                repository = repository,
                 backdrop = backdrop,
                 recorder = recorder,
                 onType = { repository.onTyping(chatId) },
@@ -358,10 +386,15 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 onAttach = { if (repository.demo) context.notReady() else attaching = true },
                 onRecord = rememberStartRecording(recorder, onStart = playback::pause)
                     .let { start -> { if (repository.demo) context.notReady() else start() } },
-                onSendAudio = {
+                onSendFile = {
                     repository.sendFile(chatId, it, caption = "", replyingTo)
                     replyingTo = null
                 },
+                onGif = {
+                    repository.sendGif(chatId, it, replyingTo)
+                    replyingTo = null
+                },
+                onPhoto = { preview = it },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { composerHeight = it.height },
@@ -401,6 +434,12 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 onReact = { repository.react(chatId, message.id, it) },
                 canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && canWrite,
                 onSaveFile = saveFile,
+                onKeepSticker = { path ->
+                    scope.launch {
+                        val kept = repository.stickers.keep(File(path))
+                        Toast.makeText(context, if (kept) "Guardado nos seus stickers" else "Não foi possível guardar o sticker", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onReport = { reporting = message.id }.takeIf { !message.mine && message.content.isReportable },
                 onDismiss = { optionsFor = null },
             ) { everyone ->
@@ -437,7 +476,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 }
 
 private val Content.isReportable
-    get() = this is Content.Text || this is Content.Photo || this is Content.Audio || this is Content.File || this is Content.Location
+    get() = this is Content.Text || this is Content.Photo || this is Content.Audio || this is Content.File || this is Content.Location ||
+        this is Content.Sticker || this is Content.Gif
 
 /** Já chegou ao servidor e ainda tem conteúdo: dá para citar e reagir. */
 private val Message.canQuote
@@ -474,6 +514,7 @@ private fun MessageOptions(
     onReact: (String?) -> Unit,
     canEraseForAll: Boolean,
     onSaveFile: (path: String, name: String) -> Unit,
+    onKeepSticker: (path: String) -> Unit,
     onReport: (() -> Unit)?,
     onDismiss: () -> Unit,
     onErase: (everyone: Boolean) -> Unit,
@@ -512,6 +553,13 @@ private fun MessageOptions(
             if (content is Content.File && attachment is MediaFile.Ready) {
                 ActionRow(PhupIcons.Download, "Salvar no celular") {
                     onSaveFile(attachment.path, content.name)
+                    onDismiss()
+                }
+            }
+            val moving = (content as? Content.Sticker)?.file ?: (content as? Content.Gif)?.file
+            if (moving is MediaFile.Ready) {
+                ActionRow(PhupIcons.Download, if (content is Content.Sticker) "Guardar nos meus stickers" else "Salvar no celular") {
+                    if (content is Content.Sticker) onKeepSticker(moving.path) else onSaveFile(moving.path, "Phup.gif")
                     onDismiss()
                 }
             }
@@ -697,7 +745,10 @@ private fun Bubble(
 ) {
     val mine = message.mine
     val content = message.content
-    val framed = content is Content.Photo || content is Content.Location
+    val framed = content is Content.Photo || content is Content.Location || content is Content.Gif
+    val loose = content is Content.Sticker
+    val emojis = rememberEmojis()
+    val big = remember(content, emojis) { if (content is Content.Text) Emojis.countOnly(content.text) in 1..3 else false }
     val reach = with(LocalDensity.current) { 56.dp.toPx() }
     var pulled by remember { mutableFloatStateOf(0f) }
     val dragging = rememberDraggableState { pulled = (pulled + it).coerceIn(0f, reach * 1.2f) }
@@ -719,7 +770,7 @@ private fun Bubble(
                 .offset { IntOffset(pulled.roundToInt(), 0) }
                 .widthIn(max = 280.dp)
                 .clip(if (mine) MineShape else TheirShape)
-                .background(if (mine) PhupColors.Mine else Color.White)
+                .background(if (loose) Color.Transparent else if (mine) PhupColors.Mine else Color.White)
                 .combinedClickable(
                     interactionSource = null,
                     indication = null,
@@ -744,7 +795,7 @@ private fun Bubble(
             when (content) {
                 is Content.Text -> Text(
                     content.text,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (big) MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 50.sp) else MaterialTheme.typography.bodyLarge,
                     color = if (mine) PhupColors.OnMine else PhupColors.Ink,
                 )
                 is Content.Unreadable, is Content.Erased -> Text(
@@ -757,6 +808,8 @@ private fun Bubble(
                 is Content.Audio -> AudioContent(content, mine, playback)
                 is Content.Photo -> PhotoContent(content, mine, onOptions) { onOpenPhoto(it, content.caption) }
                 is Content.File -> FileContent(content, mine, onOptions, onOpen)
+                is Content.Sticker -> StickerContent(content, onOptions)
+                is Content.Gif -> GifContent(content, onOptions)
                 is Content.Location -> LocationContent(content, mine, marker, onOptions, onOpen, onStop)
             }
             Row(
@@ -819,8 +872,10 @@ private fun Quote(reply: Reply, mine: Boolean, onOpen: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Composer(
+    repository: ChatRepository,
     backdrop: Backdrop,
     recorder: AudioRecorder,
     onType: () -> Unit,
@@ -830,18 +885,54 @@ private fun Composer(
     above: @Composable ColumnScope.() -> Unit,
     onAttach: () -> Unit,
     onRecord: () -> Unit,
-    onSendAudio: (FileDraft) -> Unit,
+    /** Áudio, sticker ou GIF. */
+    onSendFile: (FileDraft) -> Unit,
+    onGif: (RemoteGif) -> Unit,
+    /** Uma foto colada ou mandada pelo teclado. */
+    onPhoto: (FileDraft) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var draft by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(clearWhen) { if (clearWhen > 0) draft = "" }
+    val state = rememberTextFieldState()
+    val draft = state.text
+    LaunchedEffect(clearWhen) { if (clearWhen > 0) state.clearText() }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.drop(1).collect { if (it.isNotBlank()) onType() }
+    }
     val recording = recorder.active
     val canSend = recording || draft.isNotBlank()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var panel by rememberSaveable { mutableStateOf(false) }
+    // O painel fica do tamanho do teclado, para a conversa não pular na troca.
+    val density = LocalDensity.current
+    val ime = with(density) { (WindowInsets.ime.getBottom(this) - WindowInsets.navigationBars.getBottom(this)).toDp() }
+    var panelHeight by rememberSaveable { mutableFloatStateOf(300f) }
+    if (!panel && ime.value > panelHeight) panelHeight = ime.value.coerceAtMost(360f)
+    BackHandler(panel) { panel = false }
+    LaunchedEffect(recording) { if (recording) panel = false }
+    val receiver = remember {
+        object : ReceiveContentListener {
+            override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
+                if (!transferableContent.hasMediaType(MediaType.Image)) return transferableContent
+                return transferableContent.consume { item ->
+                    val uri = item.uri ?: return@consume false
+                    scope.launch {
+                        importPicture(context, uri, stickers = true)
+                            .onSuccess { if (it.type == FileType.Photo) onPhoto(it) else onSendFile(it) }
+                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                    }
+                    true
+                }
+            }
+        }
+    }
     val glass = Modifier
         .heightIn(min = 48.dp)
         .liquidGlass(backdrop, cornerRadius = 24.dp, tint = Color.White.copy(alpha = 0.70f))
-        .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
+        .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
 
     Column(
         modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp),
@@ -857,30 +948,48 @@ private fun Composer(
                 Row(Modifier.weight(1f).then(glass), verticalAlignment = Alignment.CenterVertically) { RecordingBar(recorder) }
             } else {
                 BasicTextField(
-                    value = draft,
-                    onValueChange = {
-                        if (it.isNotBlank() && it != draft) onType()
-                        draft = it.take(MAX_TEXT)
-                    },
-                    maxLines = 5,
+                    state,
+                    inputTransformation = InputTransformation.maxLength(MAX_TEXT),
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
                     cursorBrush = SolidColor(PhupColors.Accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.weight(1f),
-                ) { field ->
-                    Row(glass, verticalAlignment = Alignment.CenterVertically) {
-                        RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
-                        Box(Modifier.weight(1f)) {
-                            if (draft.isEmpty()) {
-                                Text("Mensagem", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
+                    modifier = Modifier
+                        .weight(1f)
+                        .contentReceiver(receiver)
+                        .focusRequester(field)
+                        .onFocusChanged { if (it.isFocused) panel = false },
+                    decorator = { inner ->
+                        Row(glass, verticalAlignment = Alignment.CenterVertically) {
+                            RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
+                            Box(Modifier.weight(1f)) {
+                                if (draft.isEmpty()) {
+                                    Text("Mensagem", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
+                                }
+                                inner()
                             }
-                            field()
+                            if (onSchedule != null && draft.isNotBlank()) {
+                                RoundButton(PhupIcons.Clock, "Agendar", { onSchedule(draft.toString()) }, tint = PhupColors.Accent)
+                            }
+                            RoundButton(
+                                if (panel) PhupIcons.Keyboard else PhupIcons.Smile,
+                                if (panel) "Voltar ao teclado" else "Emojis, stickers e GIFs",
+                                {
+                                    if (panel) {
+                                        field.requestFocus()
+                                        keyboard?.show()
+                                    } else if (repository.demo) {
+                                        context.notReady()
+                                    } else {
+                                        focus.clearFocus()
+                                        panel = true
+                                    }
+                                },
+                                tint = PhupColors.Accent,
+                            )
                         }
-                        if (onSchedule != null && draft.isNotBlank()) {
-                            RoundButton(PhupIcons.Clock, "Agendar", { onSchedule(draft) }, tint = PhupColors.Accent)
-                        }
-                    }
-                }
+                    },
+                )
             }
             Box(
                 contentAlignment = Alignment.Center,
@@ -896,11 +1005,11 @@ private fun Composer(
                     .clip(CircleShape)
                     .clickable(role = Role.Button) {
                         when {
-                            recording -> recorder.finish()?.let(onSendAudio)
+                            recording -> recorder.finish()?.let(onSendFile)
                                 ?: Toast.makeText(context, "Gravação muito curta", Toast.LENGTH_SHORT).show()
                             canSend -> {
-                                onSend(draft)
-                                draft = ""
+                                onSend(state.text.toString())
+                                state.clearText()
                             }
                             else -> onRecord()
                         }
@@ -913,6 +1022,30 @@ private fun Composer(
                     modifier = Modifier.size(21.dp),
                 )
             }
+        }
+        if (panel) {
+            FunPanel(
+                repository, panelHeight.dp,
+                onEmoji = { emoji ->
+                    state.edit {
+                        if (length - selection.length + emoji.length <= MAX_TEXT) {
+                            val at = selection.min
+                            replace(selection.min, selection.max, emoji)
+                            placeCursorBeforeCharAt(at + emoji.length)
+                        }
+                    }
+                },
+                onErase = {
+                    state.edit {
+                        val end = selection.max
+                        val start = if (selection.collapsed) end - (Emojis.pieces(asCharSequence().substring(0, end)).lastOrNull()?.length ?: 0) else selection.min
+                        delete(start, end)
+                        placeCursorBeforeCharAt(start)
+                    }
+                },
+                onSend = onSendFile,
+                onGif = onGif,
+            )
         }
     }
 }

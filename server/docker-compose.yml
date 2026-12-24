@@ -17,6 +17,7 @@ services:
       TURN_SECRET: ${TURN_SECRET:-}
       REPORT_EMAIL: ${REPORT_EMAIL:-contato@kobbo.com.br}
       REVIEW_LOGIN: ${REVIEW_LOGIN:-}
+      KLIPY_KEY: ${KLIPY_KEY:-}
       TRUST_PROXY: "true"
     expose:
       - "8080"

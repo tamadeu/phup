@@ -52,6 +52,10 @@ impl Server {
                 host: "turn.exemplo.com".into(),
                 secret: "segredo".into(),
             }),
+            gifs: Some(phup_server::gifs::Search {
+                url: "https://exemplo.com".into(),
+                key: "chave".into(),
+            }),
             review: Some(("revisor@exemplo.com".into(), "246810".into())),
             trust_proxy: false,
         };
@@ -1428,4 +1432,14 @@ async fn posicao_fica_so_a_ultima_e_so_para_a_conversa(db: PgPool) {
         server.get("/positions", &beto.token).await[0]["payload"],
         b64("e")
     );
+}
+
+#[sqlx::test]
+async fn chave_dos_gifs_so_para_quem_entrou(db: PgPool) {
+    let server = Server::start(db).await;
+    let ana = server.person("ana").await;
+    let search = json!({ "url": "https://exemplo.com", "key": "chave" });
+    assert_eq!(server.get("/gifs", &ana.token).await, search);
+    let (status, _) = server.call(Method::GET, "/gifs", "", Value::Null).await;
+    assert_eq!(status, 401);
 }

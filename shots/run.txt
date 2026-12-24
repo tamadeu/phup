@@ -1,0 +1,32 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+KLIPY 200 285228 b'RIFF$Z\x04\x00WEBP'
+KLIPY 200 16260 b'RIFF|?\x00\x00WEBP'
+KLIPY 200 4001918 b'GIF89a\xf2\x01\xf2\x01\xf7\x00'
+BIA ['😍🎂']
+STICKER {'type': 'sticker', 'id': '79f49703-72cd-492e-858e-4123a881cd6d', 'width': 512, 'height': 512, 'size': 29858} b'WEBP'
+PEDIDOS ['/chave/gifs/trending?page=1&per_page=24&locale=br&content_filter=high']
+PEDIDOS ['/chave/gifs/search?page=1&per_page=24&locale=br&content_filter=high&q=g', '/chave/gifs/search?page=1&per_page=24&locale=br&content_filter=high&q=gat', '/chave/gifs/search?page=1&per_page=24&locale=br&content_filter=high&q=gato']
+GIFS NA TELA 3
+GIF REMOTO [{'url': 'https://static.klipy.com/ii/935d7ab9d8c6202580a668421940ec81/14/af/um0L4dFH.gif', 'width': 498, 'height': 400, 'preview': 'https://static.klipy.com/ii/935d7ab9d8c6202580a668421940ec81/14/af/um0L4dFH.gif'}]
+SELETOR ['GIF taken on Dec 24, 2026, 2:47:09\u202fAM', 'Cancel', 'Photos', 'Albums', 'More options']
+GIF ARQUIVO gif True
+BIA ['com teclado']
+LOJA b'Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 3388 ms\n'
+TOPO     topResumedActivity=ActivityRecord{d9d024c u0 br.com.kobbo.phup/.MainActivity t9}
+  t NetworkRequest [ REQUEST id=162, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10210 RequestorUid: 10210 RequestorPkg: br.com.kobbo.phup UnderlyingNetworks: Null] ]
+12-24 02:53:17.293  6312  6312 V ActivityThread: getPackageInfo() caused update to cached ApplicationInfo for package br.com.kobbo.phup
+12-24 02:53:17.706   556  1778 D CoreBackPreview: Window{d8a8602 u0 br.com.kobbo.phup/br.com.kobbo.phup.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@46ed35a, mPriority=0, mIsAnimationCallback=false}
+12-24 02:53:18.037   556   581 W ziparchive: Unable to open '/data/app/~~sN5oxONG_SKA7_hfWeEZ1g==/br.com.kobbo.phup-6iiY5vspWIMaFuafcFD9IA==/base.dm': No such file or directory
+12-24 02:53:18.040   556   581 I ActivityTaskManager: Displayed br.com.kobbo.phup/.MainActivity for user 0: +3s14ms
+12-24 02:53:18.094   556  1526 D CoreBackPreview: Window{9399aba u0 Splash Screen br.com.kobbo.phup EXITING}: Setting back callback null
+12-24 02:53:18.098   556  1630 W InputManager-JNI: Input channel object '9399aba Splash Screen br.com.kobbo.phup (client)' was disposed without first being removed with the input manager!
+12-24 02:53:18.167   556   686 I ImeTracker: br.com.kobbo.phup:17c38564: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false
+12-24 02:53:18.167   556   686 I ImeTracker: br.com.kobbo.phup:17c38564: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-24 02:53:18.301  1333  1333 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=br.com.kobbo.phup, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[]}}, false)
+12-24 02:53:18.307   556  1067 W PackageConfigPersister: App-specific configuration not found for packageName: br.com.kobbo.phup and userId: 0
+12-24 02:53:18.429  6312  6340 W .com.kobbo.phup: Long monitor contention with owner TAG (6343) at com.google.android.gms.tasks.Task com.google.firebase.messaging.RequestDeduplicator.getOrStartGetTokenRequest(java.lang.String, com.google.firebase.messaging.RequestDeduplicator$GetTokenRequest)(RequestDeduplicator.java:77) waiters=0 in com.google.android.gms.tasks.Task com.google.firebase.messaging.RequestDeduplicator.getOrStartGetTokenRequest(java.lang.String, com.google.firebase.messaging.RequestDeduplicator$GetTokenRequest) for 1.057s
+12-24 02:53:23.174  6312  6379 D ProfileInstaller: Installing profile for br.com.kobbo.phup
+12-24 02:53:23.422  1402  1411 W gle.android.gms: ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~sN5oxONG_SKA7_hfWeEZ1g==/br.com.kobbo.phup-6iiY5vspWIMaFuafcFD9IA==/base.apk' with 1 weak references
+
+Success FIM

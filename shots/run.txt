@@ -1,0 +1,54 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+MANIFESTO uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='android.permission.RECORD_AUDIO'
+uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.VIBRATE'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_PHONE_CALL'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_MICROPHONE'
+uses-permission: name='android.permission.MANAGE_OWN_CALLS'
+uses-permission: name='android.permission.BLUETOOTH' maxSdkVersion='30'
+uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'
+uses-permission: name='android.permission.ACCESS_FINE_LOCATION'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_LOCATION'
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='com.google.android.c2dm.permission.RECEIVE'
+uses-permission: name='br.com.kobbo.phup.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+  uses-feature-not-required: name='android.hardware.bluetooth'
+  uses-feature-not-required: name='android.hardware.location'
+  uses-feature-not-required: name='android.hardware.location.gps'
+  uses-feature-not-required: name='android.hardware.location.network'
+  uses-feature-not-required: name='android.hardware.microphone'
+  uses-feature-not-required: name='android.hardware.wifi'
+  uses-feature: name='android.hardware.faketouch'
+  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
+-rw-r--r-- 1 runner runner 96604441 Dec 24 01:08 release.apk
+
+RESTAM (6 do video) 7
+RESTAM (0) 0
+TOPO     topResumedActivity=ActivityRecord{b3858f0 u0 com.google.android.apps.docs/com.google.android.apps.viewer.PdfViewerActivity t9}
+
+SALVO total 24608
+-rw-rw---- 1 u0_a201 media_rw     9091 2026-12-24 01:12 orcamento.pdf
+-rw-rw---- 1 u0_a201 media_rw 12582989 2026-12-24 01:12 video da praia.mp4
+-rw-rw---- 1 u0_a201 media_rw 12582989 2026-12-24 01:13 video.mp4
+
+ENVIADO ('video da praia.mp4', 12582989, 7, True)
+NAO ACHEI Centralizar
+CORPO [('Localização: https://www.openstreetmap.org/?mlat=-23.5869983&mlon=-46.6576#map=16/-23.5869983/-46.6576', {'place': {'latitude': -23.5869983, 'longitude': -46.6576, 'accuracy': 5.0, 'at': 1798075034065}, 'until': 1798075936044, 'id': '3d602334-5a58-4b3d-bff2-96ee80f1fea0'})]
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 160, in <module>
+    print('EM USO',seen(bia,mine)); geo(-23.5890,-46.6590); time.sleep(14); print('ANDOU (-23.589)',seen(bia,mine)); tap('Localização em tempo real',True); time.sleep(10); shot('34-meu-mapa'); back()
+                   ~~~~^^^^^^^^^^
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 128, in seen
+    if q['id']==l['id']: r=un(q['payload']); o=json.loads(AESGCM(un(l['key'])).decrypt(r[:12],r[12:],l['id'].encode())); return round(o['place']['latitude'],4),round(o['place']['longitude'],4),o['ended'],round((now()-o['place']['at'])/1000)
+                                                                                                                                                                                                 ~^^^^^^^^^
+KeyError: 'ended'

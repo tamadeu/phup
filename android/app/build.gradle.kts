@@ -68,8 +68,8 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.1.0"
+        versionCode = 16
+        versionName = "1.2.0"
         // Os mesmos processadores da criptografia.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")

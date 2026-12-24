@@ -47,6 +47,8 @@ object PhupIcons {
     val Keyboard = icon("M3 6h18v12H3zM7 10v.1M11 10v.1M15 10v.1M8 14.500h8")
     val Erase = icon("M9 5h12v14H9l-6-7zM12.500 9.500l5 5M17.500 9.500l-5 5")
     val Pin = icon("M12 21c-4-4.500-7-7.500-7-11a7 7 0 0 1 14 0c0 3.500-3 6.500-7 11zM9.500 10a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0")
+    val Thumbtack = icon("M9 4h6l-.8 6 3.300 3.500h-11L9.800 10zM12 13.500V21")
+    val Lists = icon("M9 6h11M9 12h11M9 18h11M4.500 6v.1M4.500 12v.1M4.500 18v.1")
     val Target = icon("M6 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0M12 2.500v3.500M12 18v3.500M2.500 12h3.500M18 12h3.500M12 12v.1")
     val Gallery = icon("M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M14.500 9v.1")
     val Tick = icon("M5 13l4.500 4.500L19 7")

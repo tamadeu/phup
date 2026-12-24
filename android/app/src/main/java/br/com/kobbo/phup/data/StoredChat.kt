@@ -266,6 +266,10 @@ data class StoredChat(
     val groupPhotoSent: Map<String, String> = emptyMap(),
     /** Eu bloqueei a outra pessoa. */
     val blocked: Boolean = false,
+    /** Quando foi fixada no topo. Zero se não está. */
+    val pinnedAt: Long = 0,
+    /** Só em conversas a dois. */
+    val phone: PhoneContact? = null,
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF

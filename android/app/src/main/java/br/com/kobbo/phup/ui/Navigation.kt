@@ -42,7 +42,16 @@ fun PhupNavigation(
                 onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onLogout = onLogout,
+                onEditList = { id, chat -> nav.navigate("list/${id ?: "nova"}?chat=${chat ?: "-"}") { launchSingleTop = true } },
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
+            )
+        }
+        composable("list/{id}?chat={chat}") { entry ->
+            ListScreen(
+                repository,
+                entry.arguments?.getString("id")?.takeIf { it != "nova" },
+                entry.arguments?.getString("chat")?.takeIf { it != "-" },
+                nav::popBackStack,
             )
         }
         composable("privacy") { PrivacyScreen(repository, nav::popBackStack, onDeleteAccount) }

@@ -36,6 +36,7 @@ class BackupContent(
     val createdAt: Long,
     val chats: List<BackupChat>,
     val photos: Map<String, BackupPhoto> = emptyMap(),
+    val lists: List<ChatList> = emptyList(),
 )
 
 @Serializable

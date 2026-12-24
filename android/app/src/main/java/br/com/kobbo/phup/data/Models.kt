@@ -20,7 +20,14 @@ data class Contact(
     val blocked: Boolean = false,
     /** A pessoa excluiu a conta. */
     val gone: Boolean = false,
+    /** O contato da agenda do celular a que esta pessoa foi vinculada. Com ele, [name] é o nome da agenda. */
+    val phone: PhoneContact? = null,
+    /** O nome que a própria pessoa escolheu no Phup. */
+    val ownName: String? = null,
 ) {
+    /** Acha tanto pelo nome da agenda quanto pelo do Phup. */
+    fun matches(query: String) = listOfNotNull(name, ownName, username?.let { "@$it" }).any { it.contains(query.trim(), ignoreCase = true) }
+
     /** Dá para mandar mensagem e ligar. */
     val reachable get() = !blocked && !gone
 }
@@ -164,6 +171,7 @@ data class Chat(
     val firstUnread: String? = null,
     /** Só em grupos de verdade; os da demonstração não têm participantes. */
     val group: GroupInfo? = null,
+    val pinned: Boolean = false,
 ) {
     val preview: String
         get() {

@@ -1,0 +1,13 @@
+b'Performing Streamed Install\nSuccess\n'
+NAO ACHEI Código
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 94, in <module>
+    login(); tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começar a conversar'); time.sleep(3); tap('Allow')
+    ~~~~~^^
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 93, in login
+    db('delete from login_requests'); tap('E-mail'); typ('talles@exemplo.com'); back(); shot('01-entrar'); tap('Tenho 13 anos ou mais e aceito os termos de uso e a política de privacidade'); tap('Receber código'); time.sleep(2); tap('Código'); typ(code('talles@exemplo.com')); time.sleep(4)
+                                                                                                                                                                                                                                                    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 16, in typ
+    def typ(t): adb('shell','input','text',t.replace(' ','%s')); time.sleep(.8)
+                                           ^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'replace'

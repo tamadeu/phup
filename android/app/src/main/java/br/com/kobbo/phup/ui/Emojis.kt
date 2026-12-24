@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.core.content.edit
 import br.com.kobbo.phup.data.ApiJson
 import java.text.BreakIterator
@@ -245,7 +246,8 @@ private fun EmojiCell(item: EmojiItem, onPick: (String) -> Unit) {
     ) {
         Text(item.emoji, fontSize = 25.sp)
         if (choosing) {
-            Popup(Alignment.TopCenter, onDismissRequest = { choosing = false }) {
+            // Com foco, o leitor de tela entra na lista e o botão voltar a fecha.
+            Popup(Alignment.TopCenter, onDismissRequest = { choosing = false }, properties = PopupProperties(focusable = true)) {
                 Row(Modifier.padding(6.dp).shadow(6.dp, CircleShape).background(Color.White, CircleShape).padding(horizontal = 6.dp)) {
                     (listOf(item.emoji) + item.skins).forEach { emoji ->
                         Box(

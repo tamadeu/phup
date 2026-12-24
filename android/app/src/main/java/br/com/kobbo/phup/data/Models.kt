@@ -70,6 +70,15 @@ sealed interface Content {
     data class Audio(val durationMs: Long, val waveform: List<Int>, val file: MediaFile) : Content
     data class Photo(val caption: String, val aspect: Float, val file: MediaFile) : Content
     data class Call(val outgoing: Boolean, val outcome: CallOutcome, val durationMs: Long) : Content
+
+    /** [progress] vai de 0 a 1 enquanto um arquivo grande sobe ou desce. */
+    data class File(val name: String, val size: Long, val file: MediaFile, val progress: Float? = null) : Content
+
+    /** Com [until], ela se atualiza até essa hora, a não ser que a pessoa pare antes. */
+    data class Location(val place: Place, val until: Long = 0, val ended: Boolean = false) : Content {
+        val shared get() = until > 0
+        fun isLive(now: Long) = shared && !ended && until > now
+    }
 }
 
 /** Onde está o arquivo de uma foto ou áudio. */
@@ -77,12 +86,15 @@ sealed interface MediaFile {
     data class Ready(val path: String) : MediaFile
     data object Loading : MediaFile
 
+    /** Grande demais para baixar sem perguntar. */
+    data object Waiting : MediaFile
+
     /** Venceu no servidor ou chegou estragado. */
     data object Gone : MediaFile
     data class Demo(@param:DrawableRes val image: Int? = null) : MediaFile
 }
 
-enum class FileType { Photo, Audio }
+enum class FileType { Photo, Audio, File }
 
 /** Um arquivo pronto para enviar. Quem recebe passa a ser dono de [source]. */
 class FileDraft(
@@ -93,6 +105,8 @@ class FileDraft(
     val durationMs: Long = 0,
     /** Volume ao longo do áudio, de 0 a 100. */
     val waveform: List<Int> = emptyList(),
+    /** Só em arquivos. */
+    val name: String = "",
 )
 
 fun formatDuration(millis: Long): String = "%d:%02d".format(millis / 60_000, millis / 1_000 % 60)
@@ -160,6 +174,8 @@ fun Content.summary(): String = when (this) {
     is Content.Erased -> "Mensagem apagada"
     is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"
     is Content.Photo -> caption.ifBlank { "Foto" }
+    is Content.File -> name
+    is Content.Location -> if (shared) "Localização em tempo real" else "Localização"
     is Content.Call -> when (outcome) {
         CallOutcome.Answered -> "Chamada de voz, ${formatDuration(durationMs)}"
         CallOutcome.Missed -> if (outgoing) "Chamada de voz sem resposta" else "Chamada de voz perdida"

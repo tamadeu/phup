@@ -105,21 +105,66 @@ def raw(p):
     return out
 
 
-# Digitando
-import socket
-def ws(p):
-    k=socket.create_connection(('localhost',8080)); k.sendall(f"GET /v1/ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {b64(os.urandom(16))}\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {p.t}\r\n\r\n".encode()); k.recv(2000); return k
-def digita(k,cid):
-    d=json.dumps({'type':'typing','chat_id':cid}).encode(); m=os.urandom(4); k.sendall(bytes([0x81,0x80|len(d)])+m+bytes(x^m[i%4] for i,x in enumerate(d)))
-adb('shell','settings','put','global','animator_duration_scale','1'); k=ws(bia); cid=bia.chat(False)['id']; digita(k,cid); time.sleep(.6); [open(f'shots/00-lista-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(6)]
-tap('Bia Nogueira'); time.sleep(5); digita(k,cid); time.sleep(.6); [open(f'shots/00-conversa-{i}.png','wb').write(adb('exec-out','screencap','-p')) for i in range(6)]; time.sleep(5); shot('00-parou'); digita(k,cid); time.sleep(1); bia.say('Pronto, escrevi',False); time.sleep(1); shot('00-chegou'); back(); k.close()
-# Versão da loja: só abre, contra o servidor de verdade
-adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); shot('15-versao-da-loja'); print('TRAVOU',adb('logcat','-d','-s','AndroidRuntime:E').decode()[-600:])
 
-# Imagens da loja, com dados fictícios
-adb('uninstall','br.com.kobbo.phup'); print(adb('install','demo.apk'))
-adb('shell','settings','put','global','sysui_demo_allowed','1')
-for c in ('enter','clock -e hhmm 0941','battery -e level 100 -e plugged false','network -e wifi show -e level 4 -e fully true','network -e mobile hide','notifications -e visible false'): adb('shell','am broadcast -a com.android.systemui.demo -e command '+c)
-adb('shell','cmd','locale','set-app-locales','br.com.kobbo.phup','--locales','pt-BR'); start(); tap('Allow') if has('Allow') else None
-shot('loja-1'); tap('Bia Nogueira'); time.sleep(2); shot('loja-2'); back(); tap('Trilha de domingo'); time.sleep(2); shot('loja-3'); back(); tap('Momentos'); shot('loja-4'); tap('Chamadas'); shot('loja-5'); tap('Você'); tap('Aparência'); shot('loja-6'); back(); tap('Conversas'); tap('Bia Nogueira'); tap('Chamada de voz'); time.sleep(4); shot('loja-7')
-open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))
+import hashlib
+def part(i,j): return i if j==0 else str(uuid.UUID(bytes=hashlib.md5(f"{i}/{j}".encode()).digest(),version=3))
+PART=2*1024*1024
+def attach(p,data,name,group=False):
+    k=os.urandom(32); i=str(uuid.uuid4()); c=p.chat(group)['id']; n=max(1,-(-len(data)//PART))
+    for j in range(n):
+        d=data[j*PART:(j+1)*PART]; q=part(i,j); x=os.urandom(12)
+        u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",method='PUT',data=x+AESGCM(k).encrypt(x,d,q.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
+    p.say('Arquivo: '+name,group,attachment=dict(type='file',id=i,key=b64(k),name=name,size=len(data),parts=n))
+def fetch(p,a):
+    c=p.chat(False)['id']; out=b''
+    for j in range(a['parts']):
+        q=part(a['id'],j); r=u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",headers={'authorization':'Bearer '+p.t})).read(); out+=AESGCM(un(a['key'])).decrypt(r[:12],r[12:],q.encode())
+    return out
+def place(la,lo): return dict(latitude=la,longitude=lo,accuracy=9.0,at=now())
+def pos(p,l,pl,ended=False):
+    x=os.urandom(12); c=p.chat(False)['id']; call('PUT',f"/chats/{c}/positions/{l['id']}",p.t,{'payload':b64(x+AESGCM(un(l['key'])).encrypt(x,json.dumps({'place':pl,'ended':ended}).encode(),l['id'].encode())),'seconds':800})
+def seen(p,l):
+    for q in call('GET','/positions',p.t):
+        if q['id']==l['id']: r=un(q['payload']); o=json.loads(AESGCM(un(l['key'])).decrypt(r[:12],r[12:],l['id'].encode())); return round(o['place']['latitude'],4),round(o['place']['longitude'],4),o['ended'],round((now()-o['place']['at'])/1000)
+def geo(la,lo): adb('emu','geo','fix',str(lo),str(la))
+def left(): return db('select count(*) from files')
+print('MANIFESTO',s.run("$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2 dump badging release.apk | grep -E 'uses-|native|sdk'; ls -la release.apk",shell=True,capture_output=True,text=True).stdout)
+
+# Arquivos
+from io import BytesIO
+pdf=BytesIO(); Image.new('RGB',(600,800),'white').save(pdf,'PDF'); pdf=pdf.getvalue()
+big=os.urandom(12*1024*1024+77); open('/tmp/video da praia.mp4','wb').write(big); open('/tmp/orcamento.pdf','wb').write(pdf)
+for f in ('video da praia.mp4','orcamento.pdf'): adb('push','/tmp/'+f,'/sdcard/Download/'+f)
+tap('Bia Nogueira'); time.sleep(3)
+attach(bia,pdf,'Contrato de aluguel assinado 2027.pdf'); attach(bia,big,'video.mp4'); attach(bia,b'MZ','app.apk'); time.sleep(5); shot('01-recebidos'); print('RESTAM (6 do video)',left())
+tap('Baixar arquivo') if False else tap('video.mp4'); time.sleep(6); shot('02-baixado'); print('RESTAM (0)',left())
+tap('app.apk'); shot('03-apk-nao-abre'); tap('Contrato de aluguel assinado 2027.pdf'); time.sleep(4); shot('04-pdf-aberto'); print('TOPO',adb('shell',"dumpsys activity activities | grep -m1 topResumed").decode()); start()
+tap('Bia Nogueira') if has('Nova conversa') else None
+hold('video.mp4'); shot('05-opcoes'); tap('Salvar no celular'); time.sleep(3); shot('06-salvar'); back(2 if has('SAVE') or has('Save') else 1); time.sleep(1); shot('07-voltou')
+tap('Anexar'); shot('08-anexar'); tap('Arquivo'); time.sleep(4); shot('09-seletor'); tap('video da praia.mp4'); time.sleep(4); shot('10-confirmar'); tap('Enviar',True); time.sleep(.7); shot('11-subindo'); time.sleep(8); shot('12-subiu')
+m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('ENVIADO',a and (a[-1]['name'],a[-1]['size'],a[-1]['parts'],fetch(bia,a[-1])==big))
+
+# Localização da Bia
+l=dict(id=str(uuid.uuid4()),key=b64(os.urandom(32))); la,lo=-23.5614,-46.6560
+bia.say('Localização: x',False,location=dict(place=place(la,lo))); bia.say('Localização: x',False,location=dict(place=place(la,lo),until=now()+800000,**l)); time.sleep(25); shot('20-mapas-na-conversa')
+tap('Ver no mapa') if False else tap('Localização em tempo real'); time.sleep(15); shot('21-mapa')
+for i in range(1,5): pos(bia,l,place(la+i*.0012,lo+i*.0012)); time.sleep(3)
+shot('22-andou'); adb('shell','input','swipe','540','1200','300','800','300'); time.sleep(2); shot('23-arrastou'); tap('Centralizar',True); time.sleep(3); shot('24-centralizou')
+pos(bia,l,place(la+.006,lo+.006),True); time.sleep(3); shot('25-encerrou'); back(); time.sleep(4); shot('26-conversa')
+
+# A minha
+geo(-23.5870,-46.6576); tap('Anexar'); tap('Localização'); time.sleep(2); shot('30-pede'); tap('Permitir a localização'); time.sleep(2); shot('31-android'); tap('While using the app'); geo(-23.5870,-46.6576); time.sleep(15); shot('32-escolher'); tap('15 minutos'); time.sleep(12); shot('33-mostrando')
+m=raw(bia); print('CORPO',[ (x['text'],{k:v for k,v in x['location'].items() if k!='key'}) for x in m if x.get('location')]); mine=[x['location'] for x in m if x.get('location')][-1]
+print('EM USO',seen(bia,mine)); geo(-23.5890,-46.6590); time.sleep(14); print('ANDOU (-23.589)',seen(bia,mine)); tap('Localização em tempo real',True); time.sleep(10); shot('34-meu-mapa'); back()
+adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('35-aviso'); adb('shell','cmd','statusbar','collapse')
+geo(-23.5920,-46.6610); time.sleep(75); print('APP FECHADO (-23.592)',seen(bia,mine))
+adb('shell','input','keyevent','223'); time.sleep(5); geo(-23.5950,-46.6630); time.sleep(75); print('TELA APAGADA (-23.595)',seen(bia,mine)); adb('shell','input','keyevent','224'); adb('shell','wm','dismiss-keyguard'); time.sleep(2)
+adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); tap('Parar') if has('Parar') else tap('PARAR'); time.sleep(3); adb('shell','cmd','statusbar','collapse'); print('PAROU',seen(bia,mine)); print('SERVICO',adb('shell','dumpsys activity services br.com.kobbo.phup | grep -c LocationService').decode())
+start(); tap('Bia Nogueira') if has('Nova conversa') else None; shot('36-encerrada')
+# O Android encerra o app: na volta, continua de onde parou
+tap('Anexar'); tap('Localização'); time.sleep(8); tap('1 hora'); time.sleep(5); m2=[x['location'] for x in raw(bia) if x.get('location')][-1]; adb('shell','am','force-stop','br.com.kobbo.phup'); time.sleep(2); geo(-23.6000,-46.6700); start(); time.sleep(15); print('VOLTOU (-23.6)',seen(bia,m2)); shot('37-voltou')
+tap('Bia Nogueira') if has('Nova conversa') else None
+tap('Parar'); time.sleep(3); print('PAROU PELA CONVERSA',seen(bia,m2)); shot('38-fim'); back(2); shot('39-lista')
+# Versão da loja: só abre, contra o servidor de verdade
+adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); shot('90-versao-da-loja')
+open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E')); print('Success FIM')

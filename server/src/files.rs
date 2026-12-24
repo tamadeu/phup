@@ -16,7 +16,8 @@ use crate::{
 
 pub const MAX_FILE: usize = 10 * 1024 * 1024;
 /// Quanto uma pessoa pode ter esperando para ser baixado.
-const MAX_WAITING: i64 = 100 * 1024 * 1024;
+/// Cabem alguns dos maiores, de 100 MB, que o app manda em partes.
+const MAX_WAITING: i64 = 500 * 1024 * 1024;
 
 /// O id vem do aparelho: repetir o envio não duplica nem troca o arquivo.
 pub async fn upload(
@@ -106,8 +107,13 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Quem saiu do grupo não vai mais baixar nada.
+/// Quem saiu do grupo não vai mais baixar nada, nem mostrar onde está.
 pub async fn forget_member(db: &mut PgConnection, chat: Uuid, user: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM positions WHERE chat_id = $1 AND sender_id = $2")
+        .bind(chat)
+        .bind(user)
+        .execute(&mut *db)
+        .await?;
     forget(db, chat, user, None).await
 }
 

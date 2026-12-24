@@ -88,6 +88,8 @@ fun PhotoSourceSheet(
     open: Boolean,
     onDismiss: () -> Unit,
     onRemove: (() -> Unit)? = null,
+    /** Outras coisas para enviar, além de fotos. */
+    more: @Composable () -> Unit = {},
     onPhoto: (FileDraft) -> Unit,
 ) {
     val context = LocalContext.current
@@ -127,6 +129,7 @@ fun PhotoSourceSheet(
                 Toast.makeText(context, "Este aparelho não tem câmera", Toast.LENGTH_SHORT).show()
             }
         }
+        more()
         if (onRemove != null) {
             SourceRow(PhupIcons.Trash, "Remover foto") {
                 onDismiss()
@@ -152,7 +155,7 @@ fun PortraitSheet(open: Boolean, hasPhoto: Boolean, onDismiss: () -> Unit, onCha
 }
 
 @Composable
-private fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -301,7 +304,7 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, 
             }
         }
         is MediaFile.Demo -> Image(painterResource(file.image!!), description, frame, contentScale = ContentScale.Crop)
-        MediaFile.Loading -> Box(frame, contentAlignment = Alignment.Center) {
+        MediaFile.Loading, MediaFile.Waiting -> Box(frame, contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = PhupColors.Accent)
         }
         MediaFile.Gone -> Box(frame, contentAlignment = Alignment.Center) {

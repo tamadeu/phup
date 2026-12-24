@@ -170,6 +170,16 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String?) = error("indisponível na demonstração")
 
+    override fun download(chatId: String, messageId: String) = Unit
+
+    override val sharing = MutableStateFlow(emptyList<LiveShare>())
+
+    override fun sendLocation(chatId: String, place: Place, liveFor: Long?, replyTo: String?) = error("indisponível na demonstração")
+
+    override suspend fun updateLocation(place: Place) = Unit
+
+    override fun stopSharing(chatId: String?) = Unit
+
     override fun onTyping(chatId: String) = Unit
 
     override suspend fun fetch() = emptyList<Chat>()

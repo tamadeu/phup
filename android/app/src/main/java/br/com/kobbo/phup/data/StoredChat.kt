@@ -4,7 +4,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
 enum class Kind {
-    Text, Notice, Unreadable, Photo, Audio,
+    Text, Notice, Unreadable, Photo, Audio, File,
+
+    /** O texto é um [StoredPlace]. */
+    Location,
 
     // Viajam cifradas como as outras, mas contam algo sobre o grupo ou a pessoa.
     GroupCreated, GroupRenamed, GroupPhoto,
@@ -69,10 +72,15 @@ class StoredMessage(
     /** Emoji de cada pessoa, pelo id dela. */
     val reactions: Map<String, String> = emptyMap(),
 ) {
-    val fromPerson get() = kind == Kind.Text || file != null || kind.isEvent
+    /** Uma mensagem comum, que dá para citar, reagir e apagar. */
+    val isPlain get() = kind == Kind.Text || kind == Kind.Location || file != null
+
+    val fromPerson get() = isPlain || kind.isEvent
 
     /** Merece contador de não lidas e notificação. */
-    val isNews get() = !mine && (kind == Kind.Text || kind == Kind.Unreadable || file != null || callRecord?.outcome == CallOutcome.Missed)
+    val isNews get() = !mine && (isPlain || kind == Kind.Unreadable || callRecord?.outcome == CallOutcome.Missed)
+
+    val place get() = if (kind == Kind.Location) runCatching { ApiJson.decodeFromString<StoredPlace>(text) }.getOrNull() else null
 
     val callRecord get() = if (kind == Kind.Call) runCatching { ApiJson.decodeFromString<CallRecord>(text) }.getOrNull() else null
     val pending get() = mine && fromPerson && serverId == null && !failed
@@ -80,7 +88,7 @@ class StoredMessage(
     /** O mesmo lugar na conversa, sem o conteúdo. */
     fun erased(kind: Kind) = StoredMessage(key, kind, mine, "", sentAt, serverId, generation = generation, author = author)
 
-    val missingFile get() = !mine && file != null && !file.ready && !file.gone
+    val missingFile get() = !mine && file != null && !file.ready && !file.gone && file.wanted
 
     fun with(
         serverId: Long? = this.serverId,
@@ -89,6 +97,7 @@ class StoredMessage(
         generation: Int = this.generation,
         file: StoredFile? = this.file,
         reactions: Map<String, String> = this.reactions,
+        text: String = this.text,
     ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions)
 }
 
@@ -135,6 +144,16 @@ data class StoredFile(
     /** O conteúdo aberto está neste aparelho. */
     val ready: Boolean = false,
     val gone: Boolean = false,
+    // Só em arquivos que não são foto nem áudio.
+    val name: String = "",
+    val size: Long = 0,
+    val parts: Int = 1,
+    /** Partes que já subiram ou desceram. */
+    val done: Int = 0,
+    /** Bytes que já desceram. */
+    val received: Long = 0,
+    /** Se for para baixar sem esperar a pessoa pedir. */
+    val wanted: Boolean = true,
 )
 
 /** Foto de uma pessoa ou de um grupo. Sem [file], ela foi removida. */

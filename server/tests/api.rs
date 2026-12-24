@@ -12,7 +12,7 @@ use phup_server::{
     files,
     hub::Hub,
     mail::Mailer,
-    moments,
+    moments, positions,
     push::{Fcm, Outcome, Pusher},
     router,
 };
@@ -675,7 +675,7 @@ async fn arquivos_ficam_ate_serem_baixados(db: PgPool) {
             .0,
         422
     );
-    sqlx::query("INSERT INTO files SELECT gen_random_uuid(), $1::uuid, $2::uuid, 99 * 1024 * 1024, ''::bytea, now() - interval '31 days'")
+    sqlx::query("INSERT INTO files SELECT gen_random_uuid(), $1::uuid, $2::uuid, 499 * 1024 * 1024, ''::bytea, now() - interval '31 days'")
         .bind(&chat)
         .bind(&ana.id)
         .execute(&db)
@@ -1351,4 +1351,81 @@ async fn paginas_publicas_abrem(db: PgPool) {
         assert_eq!(response.status(), 200, "{path}");
         assert!(response.headers().contains_key("content-security-policy"));
     }
+}
+
+#[sqlx::test]
+async fn posicao_fica_so_a_ultima_e_so_para_a_conversa(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto, eva) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("eva").await,
+    );
+    let chat = server.group(&ana, &["beto"]).await;
+    let other = server.chat(&eva, "beto").await;
+    let id = Uuid::new_v4();
+    let put = async |person: &Person, chat: &str, id: Uuid, text: &str, seconds: i64| {
+        let body = json!({ "payload": b64(text), "seconds": seconds });
+        let path = format!("/chats/{chat}/positions/{id}");
+        let (status, _) = server.call(Method::PUT, &path, &person.token, body).await;
+        status.as_u16()
+    };
+    let mut socket = server.socket(&beto).await;
+    assert_eq!(put(&ana, &chat, id, "aqui", 900).await, 204);
+    let event = socket.next().await.unwrap();
+    assert_eq!(
+        event,
+        json!({ "type": "position", "id": id, "chat_id": chat, "payload": b64("aqui") })
+    );
+    assert_eq!(put(&ana, &chat, id, "ali", 900).await, 204);
+    let seen = json!([{ "id": id, "chat_id": chat, "payload": b64("ali") }]);
+    assert_eq!(server.get("/positions", &beto.token).await, seen);
+    // Nem quem envia nem quem é de fora recebe.
+    assert_eq!(server.get("/positions", &ana.token).await, json!([]));
+    assert_eq!(server.get("/positions", &eva.token).await, json!([]));
+    assert_eq!(put(&eva, &chat, id, "x", 900).await, 404);
+    assert_eq!(put(&eva, &other, id, "x", 900).await, 409);
+    assert_eq!(put(&beto, &chat, id, "x", 900).await, 409);
+    for (text, seconds) in [("", 900), ("x", 0), ("x", 24 * 60 * 60)] {
+        assert_eq!(put(&ana, &chat, Uuid::new_v4(), text, seconds).await, 422);
+    }
+    assert_eq!(
+        put(&ana, &chat, Uuid::new_v4(), &"x".repeat(1025), 900).await,
+        422
+    );
+
+    // Vencida, não volta e some do banco.
+    sqlx::query("UPDATE positions SET expires_at = now() - interval '1 second'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(server.get("/positions", &beto.token).await, json!([]));
+    assert_eq!(put(&ana, &chat, id, "x", 900).await, 409);
+    assert_eq!(positions::delete_expired(&db).await.unwrap(), 1);
+
+    // Quem sai do grupo para de aparecer nele.
+    assert_eq!(put(&beto, &chat, Uuid::new_v4(), "b", 900).await, 204);
+    let path = format!("/groups/{chat}/members/{}", beto.id);
+    let (status, _) = server
+        .call(Method::DELETE, &path, &beto.token, Value::Null)
+        .await;
+    assert_eq!(status, 204);
+    assert_eq!(server.get("/positions", &ana.token).await, json!([]));
+
+    // Bloquear esconde o que já estava no ar e o que vier.
+    let live = Uuid::new_v4();
+    assert_eq!(put(&eva, &other, live, "e", 900).await, 204);
+    let block = format!("/blocks/{}", eva.id);
+    server
+        .call(Method::PUT, &block, &beto.token, Value::Null)
+        .await;
+    assert_eq!(server.get("/positions", &beto.token).await, json!([]));
+    assert_eq!(put(&eva, &other, live, "novo", 900).await, 204);
+    server
+        .call(Method::DELETE, &block, &beto.token, Value::Null)
+        .await;
+    assert_eq!(
+        server.get("/positions", &beto.token).await[0]["payload"],
+        b64("e")
+    );
 }

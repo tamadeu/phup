@@ -1,5 +1,0 @@
-b'Performing Streamed Install\nSuccess\n'
-BIA [(None, 'historico importante', None)]
-LOJA b'Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 2634 ms\n'
-TRAVOU 
-b'Performing Streamed Install\nSuccess\n'

@@ -49,10 +49,21 @@ fun PhupNavigation(
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
-            ChatScreen(repository, id, nav::popBackStack, openCall) {
+            ChatScreen(
+                repository, id, nav::popBackStack, openCall,
+                onMap = { nav.navigate("map/$id/$it") { launchSingleTop = true } },
+            ) {
                 val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
                 nav.navigate(if (group) "group/$id" else "contact/$id") { launchSingleTop = true }
             }
+        }
+        composable("map/{id}/{message}") { entry ->
+            MapScreen(
+                repository,
+                entry.arguments?.getString("id").orEmpty(),
+                entry.arguments?.getString("message").orEmpty(),
+                nav::popBackStack,
+            )
         }
         composable("contact/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()

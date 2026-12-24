@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Só a foto que a câmera está tirando agora. -->
 <paths>
+    <!-- A foto que a câmera está tirando agora. -->
     <cache-path name="camera" path="camera/" />
+    <!-- Arquivos recebidos. Outro app só lê aquele que a pessoa mandou abrir. -->
+    <files-path name="recebidos" path="." />
 </paths>

@@ -61,14 +61,19 @@ class BackupMessage(
     val waveform: List<Int> = emptyList(),
     val reply: StoredReply? = null,
     val reactions: Map<String, String> = emptyMap(),
+    val name: String = "",
+    val size: Long = 0,
 ) {
     fun toStored(): StoredMessage? {
         val kind = Kind.entries.find { it.name == kind } ?: return null
-        val file = if (kind == Kind.Photo || kind == Kind.Audio) {
-            StoredFile("", "", width, height, durationMs, waveform, uploaded = true, gone = true)
+        val file = if (kind == Kind.Photo || kind == Kind.Audio || kind == Kind.File) {
+            StoredFile("", "", width, height, durationMs, waveform, uploaded = true, gone = true, name = name, size = size)
         } else {
             null
         }
+        // O aparelho novo não passa a mostrar onde está sem a pessoa pedir.
+        val place = if (kind == Kind.Location && mine) runCatching { ApiJson.decodeFromString<StoredPlace>(text) }.getOrNull() else null
+        val text = place?.let { ApiJson.encodeToString(it.copy(ended = it.until > 0)) } ?: text
         // Não dá para saber se o que estava na fila saiu depois do backup; a pessoa decide se manda de novo.
         return StoredMessage(
             key, kind, mine, text, sentAt, serverId, failed || (mine && serverId == null),
@@ -86,7 +91,7 @@ fun StoredChat.toBackup() = BackupChat(
         BackupMessage(
             it.key, it.kind.name, it.mine, it.text, it.sentAt, it.serverId, it.failed, it.author,
             it.file?.width ?: 0, it.file?.height ?: 0, it.file?.durationMs ?: 0, it.file?.waveform.orEmpty(),
-            it.reply, it.reactions,
+            it.reply, it.reactions, it.file?.name.orEmpty(), it.file?.size ?: 0,
         )
     },
 )

@@ -16,7 +16,7 @@
 
 <h2>Em resumo</h2>
 <ul>
-<li>Suas mensagens, fotos, áudios, momentos e chamadas são cifrados no seu aparelho. Nós não conseguimos ler nem ouvir.</li>
+<li>Suas mensagens, fotos, áudios, arquivos, localizações, momentos e chamadas são cifrados no seu aparelho. Nós não conseguimos ler nem ouvir.</li>
 <li>Não vendemos dados, não mostramos anúncios e não usamos rastreadores de publicidade.</li>
 <li>Você pode excluir sua conta quando quiser, no app ou em <a href="/excluir-conta">phup.kobbo.com.br/excluir-conta</a>.</li>
 </ul>
@@ -30,7 +30,8 @@
 <tr><td>Endereço IP usado ao pedir um código de acesso</td><td>Evitar abuso</td><td>Cerca de uma hora</td></tr>
 <tr><td>Com quem você conversa, em que grupos está, e até onde as mensagens chegaram e foram lidas</td><td>Entregar as mensagens</td><td>Enquanto a conta existir</td></tr>
 <tr><td>Mensagens cifradas</td><td>Entregar a quem está sem conexão</td><td>Até a entrega</td></tr>
-<tr><td>Fotos e áudios cifrados</td><td>Entregar a quem está sem conexão</td><td>Até a entrega, no máximo 30 dias</td></tr>
+<tr><td>Fotos, áudios e arquivos cifrados</td><td>Entregar a quem está sem conexão</td><td>Até a entrega, no máximo 30 dias</td></tr>
+<tr><td>Sua última posição, cifrada, se você mostrar a localização em tempo real</td><td>Atualizar o mapa de quem está na conversa</td><td>Cada posição substitui a anterior, e a última é apagada até uma hora depois do fim do tempo que você escolheu (15 minutos, 1 hora ou 8 horas)</td></tr>
 <tr><td>Momentos cifrados</td><td>Mostrar a quem você escolheu</td><td>24 horas</td></tr>
 <tr><td>Backup cifrado com a sua senha, se você ligar essa opção</td><td>Recuperar suas mensagens em outro aparelho</td><td>Até você desligar o backup ou excluir a conta</td></tr>
 <tr><td>Pessoas que você bloqueou</td><td>Impedir que as mensagens delas cheguem</td><td>Até você desbloquear ou excluir a conta</td></tr>
@@ -42,13 +43,18 @@
 <h2>Chamadas de voz</h2>
 <p>O som é cifrado entre os aparelhos e não é gravado. Quando a rede permite, ele vai direto de um para o outro, e então cada aparelho conhece o endereço IP do outro. Quando não permite, passa por um serviço nosso, que vê os endereços IP, o horário e a duração, mas não consegue ouvir.</p>
 
+<h2>Localização</h2>
+<p>O Phup só lê a localização do celular quando você abre a opção de enviar localização, ou enquanto você a mostra em tempo real. Em tempo real, a leitura continua mesmo com o app fechado, com um aviso fixo na tela, até o tempo que você escolheu acabar ou você tocar em Parar. Só as pessoas da conversa que você escolheu veem onde você está. Nós não conseguimos ver.</p>
+<p>Os mapas são do OpenStreetMap e vêm do serviço OpenFreeMap. Para desenhar um mapa, o aparelho pede a ele as imagens daquela região. Com isso, o serviço conhece o endereço IP e a região mostrada, mas não recebe seu nome, sua conta nem de quem é a localização.</p>
+
 <h2>O que fica só no seu aparelho</h2>
-<p>O histórico das conversas, as fotos e os áudios recebidos e as chaves que abrem suas mensagens. O app só usa o microfone para gravar áudios e fazer chamadas, e só recebe as fotos que você escolhe ou tira.</p>
+<p>O histórico das conversas, as fotos, os áudios, os arquivos e as localizações recebidos e as chaves que abrem suas mensagens. O app só usa o microfone para gravar áudios e fazer chamadas, e só recebe as fotos que você escolhe ou tira e os arquivos que você escolhe.</p>
 
 <h2>Com quem compartilhamos</h2>
 <ul>
 <li><strong>Outras pessoas no Phup</strong> veem seu nome e seu usuário. Quem conversa com você vê também sua foto e se você recebeu e leu as mensagens.</li>
 <li><strong>Google (Firebase)</strong> entrega o aviso de que há algo novo. O aviso vai sem o conteúdo e sem o nome de quem escreveu.</li>
+<li><strong>OpenFreeMap</strong> fornece os mapas, como explicado acima.</li>
 <li><strong>Empresas de hospedagem e de envio de e-mail</strong> que usamos para manter o serviço no ar. Os servidores podem ficar fora do Brasil.</li>
 <li><strong>Autoridades</strong>, quando a lei obrigar. Não temos como entregar o conteúdo das conversas, porque não conseguimos lê-lo.</li>
 </ul>

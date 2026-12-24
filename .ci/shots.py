@@ -127,6 +127,9 @@ def seen(p,l):
     for q in call('GET','/positions',p.t):
         if q['id']==l['id']: r=un(q['payload']); o=json.loads(AESGCM(un(l['key'])).decrypt(r[:12],r[12:],l['id'].encode())); return round(o['place']['latitude'],4),round(o['place']['longitude'],4),o['ended'],round((now()-o['place']['at'])/1000)
 def geo(la,lo): adb('emu','geo','fix',str(lo),str(la))
+def inchat():
+    if not has('Anexar'): start()
+    if not has('Anexar'): tap('Bia Nogueira'); time.sleep(2)
 def left(): return db('select count(*) from files')
 print('MANIFESTO',s.run("$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2 dump badging release.apk | grep -E 'uses-|native|sdk'; ls -la release.apk",shell=True,capture_output=True,text=True).stdout)
 
@@ -138,9 +141,8 @@ for f in ('video da praia.mp4','orcamento.pdf'): adb('push','/tmp/'+f,'/sdcard/D
 tap('Bia Nogueira'); time.sleep(3)
 attach(bia,pdf,'Contrato de aluguel assinado 2027.pdf'); attach(bia,big,'video.mp4'); attach(bia,b'MZ','app.apk'); time.sleep(5); shot('01-recebidos'); print('RESTAM (6 do video)',left())
 tap('Baixar arquivo') if False else tap('video.mp4'); time.sleep(6); shot('02-baixado'); print('RESTAM (0)',left())
-tap('app.apk'); shot('03-apk-nao-abre'); tap('Contrato de aluguel assinado 2027.pdf'); time.sleep(4); shot('04-pdf-aberto'); print('TOPO',adb('shell',"dumpsys activity activities | grep -m1 topResumed").decode()); start()
-tap('Bia Nogueira') if has('Nova conversa') else None
-hold('video.mp4'); shot('05-opcoes'); tap('Salvar no celular'); time.sleep(3); shot('06-salvar'); back(2 if has('SAVE') or has('Save') else 1); time.sleep(1); shot('07-voltou')
+tap('app.apk'); shot('03-apk-nao-abre'); tap('Contrato de aluguel assinado 2027.pdf'); time.sleep(4); shot('04-pdf-aberto'); print('TOPO',adb('shell',"dumpsys activity activities | grep -m1 topResumed").decode()); inchat()
+hold('video.mp4'); shot('05-opcoes'); tap('Salvar no celular'); time.sleep(3); shot('06-salvar'); tap('SAVE'); time.sleep(3); shot('07-voltou'); print('SALVO',adb('shell','ls -la /sdcard/Download/').decode()); inchat()
 tap('Anexar'); shot('08-anexar'); tap('Arquivo'); time.sleep(4); shot('09-seletor'); tap('video da praia.mp4'); time.sleep(4); shot('10-confirmar'); tap('Enviar',True); time.sleep(.7); shot('11-subindo'); time.sleep(8); shot('12-subiu')
 m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('ENVIADO',a and (a[-1]['name'],a[-1]['size'],a[-1]['parts'],fetch(bia,a[-1])==big))
 
@@ -160,10 +162,10 @@ adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','cmd','statusbar
 geo(-23.5920,-46.6610); time.sleep(75); print('APP FECHADO (-23.592)',seen(bia,mine))
 adb('shell','input','keyevent','223'); time.sleep(5); geo(-23.5950,-46.6630); time.sleep(75); print('TELA APAGADA (-23.595)',seen(bia,mine)); adb('shell','input','keyevent','224'); adb('shell','wm','dismiss-keyguard'); time.sleep(2)
 adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); tap('Parar') if has('Parar') else tap('PARAR'); time.sleep(3); adb('shell','cmd','statusbar','collapse'); print('PAROU',seen(bia,mine)); print('SERVICO',adb('shell','dumpsys activity services br.com.kobbo.phup | grep -c LocationService').decode())
-start(); tap('Bia Nogueira') if has('Nova conversa') else None; shot('36-encerrada')
+start(); inchat(); shot('36-encerrada')
 # O Android encerra o app: na volta, continua de onde parou
 tap('Anexar'); tap('Localização'); time.sleep(8); tap('1 hora'); time.sleep(5); m2=[x['location'] for x in raw(bia) if x.get('location')][-1]; adb('shell','am','force-stop','br.com.kobbo.phup'); time.sleep(2); geo(-23.6000,-46.6700); start(); time.sleep(15); print('VOLTOU (-23.6)',seen(bia,m2)); shot('37-voltou')
-tap('Bia Nogueira') if has('Nova conversa') else None
+inchat()
 tap('Parar'); time.sleep(3); print('PAROU PELA CONVERSA',seen(bia,m2)); shot('38-fim'); back(2); shot('39-lista')
 # Versão da loja: só abre, contra o servidor de verdade
 adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); shot('90-versao-da-loja')

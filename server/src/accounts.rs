@@ -107,6 +107,7 @@ async fn erase(app: &App, user: Uuid) -> Result<()> {
         "DELETE FROM envelopes WHERE sender_id = $1",
         "DELETE FROM files WHERE sender_id = $1",
         "DELETE FROM moments WHERE owner_id = $1",
+        "DELETE FROM positions WHERE sender_id = $1",
         "DELETE FROM backups WHERE user_id = $1",
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM blocks WHERE user_id = $1 OR blocked_id = $1",
@@ -172,10 +173,12 @@ pub async fn moderate(db: &PgPool, command: &str, username: &str) -> anyhow::Res
             .bind(user)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM moments WHERE owner_id = $1")
-            .bind(user)
-            .execute(&mut *tx)
-            .await?;
+        for table in [
+            "DELETE FROM moments WHERE owner_id = $1",
+            "DELETE FROM positions WHERE sender_id = $1",
+        ] {
+            sqlx::query(table).bind(user).execute(&mut *tx).await?;
+        }
     }
     sqlx::query("UPDATE users SET suspended_at = CASE WHEN $2 THEN now() END WHERE id = $1")
         .bind(user)

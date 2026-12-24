@@ -10,6 +10,7 @@ pub mod hub;
 pub mod keys;
 pub mod mail;
 pub mod moments;
+pub mod positions;
 pub mod push;
 pub mod safety;
 pub mod users;
@@ -79,6 +80,11 @@ pub fn router(app: App) -> Router {
                 .delete(files::delete)
                 .layer(DefaultBodyLimit::max(files::MAX_FILE)),
         )
+        .route(
+            "/v1/chats/{id}/positions/{position}",
+            put(positions::update),
+        )
+        .route("/v1/positions", get(positions::list))
         .route(
             "/v1/backup",
             put(backup::save)

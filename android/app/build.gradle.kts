@@ -68,8 +68,8 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.0.0"
+        versionCode = 15
+        versionName = "1.1.0"
         // Os mesmos processadores da criptografia.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
@@ -125,6 +125,7 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.core.ktx)
     implementation(libs.webrtc)
+    implementation(libs.maplibre)
     // O Firebase pede uma versão antiga, que não convive com as perguntas de permissão.
     constraints { implementation("androidx.fragment:fragment:1.8.9") }
 

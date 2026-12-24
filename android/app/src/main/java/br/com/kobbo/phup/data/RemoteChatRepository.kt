@@ -2,6 +2,7 @@ package br.com.kobbo.phup.data
 
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -59,6 +60,9 @@ private class Body(
     val moment: BodyFile? = null,
     val reply: StoredReply? = null,
     val call: CallNote? = null,
+    // Fora de [file] pelo mesmo motivo. O texto conta às versões até a 1.0 o que elas não sabem mostrar.
+    val attachment: BodyFile? = null,
+    val location: StoredPlace? = null,
 )
 
 @Serializable
@@ -70,6 +74,9 @@ private class BodyFile(
     val height: Int = 0,
     val durationMs: Long = 0,
     val waveform: List<Int> = emptyList(),
+    val name: String = "",
+    val size: Long = 0,
+    val parts: Int = 1,
 )
 
 /**
@@ -153,6 +160,8 @@ class RemoteChatRepository(
         .map(::toScheduled)
         .stateIn(scope, SharingStarted.Eagerly, toScheduled(storedScheduled.value))
 
+    override val sharing: StateFlow<List<LiveShare>> = stored.map(::toSharing).stateIn(scope, SharingStarted.Eagerly, toSharing(stored.value))
+
     private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
     private val typingTimeouts = HashMap<String, Job>()
@@ -228,7 +237,7 @@ class RemoteChatRepository(
         }
     }
 
-    private val StoredMessage.canReact get() = kind == Kind.Text || file != null
+    private val StoredMessage.canReact get() = isPlain
 
     private fun StoredMessage.reacted(userId: String, emoji: String?) =
         with(reactions = if (emoji.isNullOrEmpty()) reactions - userId else reactions + (userId to emoji))
@@ -242,7 +251,11 @@ class RemoteChatRepository(
         val message = StoredMessage(
             reply = replyTo?.let { quote(chatId, it) },
             key = UUID.randomUUID().toString(),
-            kind = if (draft.type == FileType.Photo) Kind.Photo else Kind.Audio,
+            kind = when (draft.type) {
+                FileType.Photo -> Kind.Photo
+                FileType.Audio -> Kind.Audio
+                FileType.File -> Kind.File
+            },
             mine = true,
             text = caption.trim(),
             sentAt = clock(),
@@ -254,13 +267,15 @@ class RemoteChatRepository(
                 durationMs = draft.durationMs,
                 waveform = draft.waveform,
                 ready = true,
+                name = draft.name,
+                size = if (draft.type == FileType.File) draft.source.length() else 0,
+                parts = if (draft.type == FileType.File) partsOf(draft.source.length()) else 1,
             ),
         )
         scope.launch {
             try {
                 media.mkdirs()
-                draft.source.copyTo(mediaFile(message), overwrite = true)
-                draft.source.delete()
+                keep(draft.source, mediaFile(message))
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }
@@ -268,9 +283,155 @@ class RemoteChatRepository(
         }
     }
 
-    /** O nome vem de um resumo do id, que a outra pessoa escolhe: ele nunca vira caminho. */
-    private fun mediaFile(message: StoredMessage) =
-        File(media, UUID.nameUUIDFromBytes("${message.mine}/${message.key}".toByteArray()).toString())
+    /** Um arquivo grande só muda de lugar, sem ocupar o dobro do espaço. */
+    private fun keep(source: File, target: File) {
+        if (source.renameTo(target)) return
+        source.copyTo(target, overwrite = true)
+        source.delete()
+    }
+
+    /**
+     * O nome vem de um resumo do id, que a outra pessoa escolhe: ele nunca vira caminho.
+     * Só a extensão de um arquivo fica, para os outros apps reconhecerem o tipo.
+     */
+    private fun mediaFile(message: StoredMessage): File {
+        val name = UUID.nameUUIDFromBytes("${message.mine}/${message.key}".toByteArray()).toString()
+        val extension = if (message.kind == Kind.File) fileExtension(message.file?.name.orEmpty()) else ""
+        return File(media, if (extension.isEmpty()) name else "$name.$extension")
+    }
+
+    /** Onde um arquivo se junta enquanto desce. */
+    private fun partialFile(message: StoredMessage) = File(media, "baixando-${mediaFile(message).name}")
+
+    /** Apaga o arquivo daqui e, se ele nem tinha descido, também do servidor. */
+    private fun discard(chatId: String, message: StoredMessage) {
+        val file = message.file ?: return
+        mediaFile(message).delete()
+        partialFile(message).delete()
+        if (message.mine || file.ready || file.gone) return
+        scope.launch { release(chatId, file) }
+    }
+
+    private suspend fun release(chatId: String, file: StoredFile) = attempt {
+        repeat(file.parts) { api.deleteFile(chatId, file.partId(it)) }
+    }
+
+    override fun download(chatId: String, messageId: String) {
+        scope.launch {
+            commit(chatId) { c -> c.change(messageId, mine = false) { it.with(file = it.file?.copy(wanted = true)) } }
+            downloads.trySend(Unit)
+        }
+    }
+
+    // Localização
+
+    private fun toSharing(all: List<StoredChat>) = all.filter { !it.isSelf && !it.left }.flatMap { chat ->
+        val now = clock()
+        chat.messages.filter { it.mine && it.kind == Kind.Location && !it.failed }.mapNotNull { message ->
+            message.place?.takeIf { it.isLive(now) }?.let { LiveShare(chat.id, message.key, it.until) }
+        }
+    }
+
+    override fun sendLocation(chatId: String, place: Place, liveFor: Long?, replyTo: String?) {
+        if (!place.isValid) return
+        val reply = replyTo?.let { quote(chatId, it) }
+        val now = clock()
+        val stored = if (liveFor == null || chatId == StoredChat.SELF) {
+            StoredPlace(place)
+        } else {
+            val key = Base64.getEncoder().encodeToString(FileCipher.newKey())
+            StoredPlace(place, now + liveFor.coerceIn(60_000, MAX_LIVE), UUID.randomUUID().toString(), key)
+        }
+        scope.launch {
+            if (stored.until > 0) endSharing(chatId)
+            enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Location, mine = true, ApiJson.encodeToString(stored), now, reply = reply))
+        }
+    }
+
+    private fun changePlace(chatId: String, messageId: String, mine: Boolean, change: (StoredPlace) -> StoredPlace) = commit(chatId) { c ->
+        c.change(messageId, mine) { message -> message.place?.let { message.with(text = ApiJson.encodeToString(change(it))) } ?: message }
+    }
+
+    override suspend fun updateLocation(place: Place) = inScope {
+        var failure: IOException? = null
+        for (share in toSharing(stored.value).takeIf { place.isValid }.orEmpty()) {
+            changePlace(share.chatId, share.messageId, mine = true) { it.copy(place = place) }
+            try {
+                tellPlace(share.chatId, share.messageId)
+            } catch (e: IOException) {
+                failure = e // as outras conversas ainda podem receber
+            }
+        }
+        failure?.let { throw it }
+        Unit
+    }
+
+    /** Põe no servidor a posição atual da mensagem, ou o aviso de que ela acabou. */
+    private suspend fun tellPlace(chatId: String, messageId: String) {
+        val shown = find(chatId)?.messages?.find { it.mine && it.key == messageId }?.place ?: return
+        tellPlace(chatId, shown)
+        if (shown.untold) changePlace(chatId, messageId, mine = true) { it.copy(untold = false) }
+    }
+
+    private suspend fun tellPlace(chatId: String, shown: StoredPlace) {
+        val left = (shown.until - clock() + 999) / 1_000
+        if (left <= 0) return
+        val update = ApiJson.encodeToString(PlaceUpdate(shown.place, shown.ended)).toByteArray()
+        try {
+            api.updatePosition(chatId, shown.id, FileCipher.seal(update, Base64.getDecoder().decode(shown.key), shown.id), left)
+        } catch (e: ApiException) {
+            // Já venceu no servidor, ou a conversa não existe mais para esta conta: não há a quem contar.
+            if (e.status != 409 && e.status != 404) throw e
+        }
+    }
+
+    override fun stopSharing(chatId: String?) {
+        scope.launch {
+            val chats = if (chatId != null) listOf(chatId) else toSharing(stored.value).map { it.chatId }.distinct()
+            chats.forEach { endSharing(it) }
+        }
+    }
+
+    /** Para na hora neste aparelho e conta aos outros assim que houver rede. */
+    private fun endSharing(chatId: String) {
+        val shares = toSharing(stored.value).filter { it.chatId == chatId }
+        for (share in shares) {
+            changePlace(chatId, share.messageId, mine = true) { it.copy(ended = true, untold = true) }
+            scope.launch { attempt { tellPlace(chatId, share.messageId) } }
+        }
+    }
+
+    /** O que parou sem rede. */
+    private suspend fun tellEnded() {
+        for (chat in stored.value) {
+            for (message in chat.messages) {
+                if (message.mine && message.kind == Kind.Location && message.place?.untold == true) tellPlace(chat.id, message.key)
+            }
+        }
+    }
+
+    private suspend fun refreshPlaces() {
+        val now = clock()
+        val expected = stored.value.any { chat -> chat.messages.any { !it.mine && it.kind == Kind.Location && it.place?.isLive(now) == true } }
+        if (expected) api.positions().forEach { receivePlace(it.chatId, it.id, it.payload) }
+    }
+
+    private fun receivePlace(chatId: String, id: String, payload: ByteArray) {
+        val message = find(chatId)?.messages?.find { !it.mine && it.kind == Kind.Location && it.place?.id == id } ?: return
+        val shown = message.place!!
+        val update = FileCipher.open(payload, Base64.getDecoder().decode(shown.key), id)
+            ?.let { runCatching { ApiJson.decodeFromString<PlaceUpdate>(it.decodeToString()) }.getOrNull() }
+            ?.takeIf { it.place.isValid } ?: return
+        // O servidor poderia repetir uma posição antiga.
+        if (shown.ended || update.place.at < shown.place.at) return
+        changePlace(chatId, message.key, mine = false) { it.copy(place = update.place, ended = update.ended) }
+    }
+
+    /** O id entra no endereço do servidor. */
+    private fun StoredPlace.isValid(sentAt: Long): Boolean = place.isValid && (
+        until == 0L || until - sentAt <= MAX_LIVE + 10 * 60_000 &&
+            runCatching { UUID.fromString(id).toString() == id && Base64.getDecoder().decode(key).size == 32 }.getOrDefault(false)
+        )
 
     override fun markRead(chatId: String) {
         scope.launch {
@@ -411,8 +572,9 @@ class RemoteChatRepository(
             val chat = find(chatId) ?: return@launch
             val message = chat.messages.find { it.key == messageId } ?: return@launch
             val forAll = everyone && message.mine && !chat.isSelf && !chat.left
+            if (toSharing(listOf(chat)).any { it.messageId == messageId }) quit(chatId, message)
             commit(chatId) { c -> c.change(messageId, message.mine) { it.erased(if (forAll) Kind.Erased else Kind.Hidden) } }
-            if (message.file != null) mediaFile(message).delete()
+            discard(chatId, message)
             // O que nunca saiu daqui não precisa ser apagado em mais nenhum lugar.
             if (forAll && (message.serverId != null || message.payload != null)) {
                 enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.EraseRequest, mine = true, messageId, clock()))
@@ -420,11 +582,19 @@ class RemoteChatRepository(
         }
     }
 
+    /** A mensagem vai sumir daqui, então o aviso de que acabou não pode depender dela. */
+    private fun quit(chatId: String, message: StoredMessage) {
+        val shown = message.place ?: return
+        scope.launch { attempt { tellPlace(chatId, shown.copy(ended = true)) } }
+    }
+
     override fun clearChat(chatId: String) {
         scope.launch {
             val old = find(chatId) ?: return@launch
+            val shares = toSharing(listOf(old)).map { it.messageId }
+            old.messages.forEach { if (it.key in shares) quit(chatId, it) }
             commit(chatId) { it.copy(messages = emptyList(), hidden = !it.group || it.left) }
-            old.messages.forEach { if (it.file != null) mediaFile(it).delete() }
+            old.messages.forEach { discard(chatId, it) }
         }
     }
 
@@ -452,6 +622,7 @@ class RemoteChatRepository(
                         registerPush()
                         publishKeys()
                         sync()
+                        attempt { tellEnded() }
                         attempt { lookForBackup() }
                         wait = 1_000L
                         outbox.trySend(Unit)
@@ -523,6 +694,7 @@ class RemoteChatRepository(
         for (id in known - remote.map { it.id }.toSet()) {
             commit(id) { if (it.left) it else it.leave("Você não está mais no grupo.") }
         }
+        attempt { refreshPlaces() }
     }
 
     private suspend fun sync(remote: ChatDto) {
@@ -591,7 +763,11 @@ class RemoteChatRepository(
             admin = false,
             needsGroup = true,
             broken = false,
-            messages = messages.map { if (it.pending) it.with(failed = true, payload = null) else it } + notice(reason),
+            messages = messages.map {
+                val shown = if (it.mine) it.place else null
+                val message = if (shown != null && shown.until > 0) it.with(text = ApiJson.encodeToString(shown.copy(ended = true))) else it
+                if (message.pending) message.with(failed = true, payload = null) else message
+            } + notice(reason),
         )
     }
 
@@ -628,6 +804,7 @@ class RemoteChatRepository(
                     _typing.update { it - event.chatId }
                 }
             }
+            is EventDto.Position -> receivePlace(event.chatId, event.id, event.payload)
             is EventDto.Members -> {
                 sync()
                 outbox.trySend(Unit)
@@ -680,7 +857,9 @@ class RemoteChatRepository(
             ?.takeIf { it.sender == envelope.senderId }
             ?.let { runCatching { ApiJson.decodeFromString<Body>(it.plaintext.decodeToString()) }.getOrNull() }
             ?.takeIf { it.id == envelope.clientId && it.file?.isValid() != false }
-        val file = body?.file
+        val attachment = body?.attachment?.takeIf { body.event == null && body.file == null && it.isValid("file") }
+        val file = body?.file ?: attachment
+        val location = body?.location?.takeIf { body.event == null && file == null && it.isValid(envelope.sentAt) }
         if (file != null) downloads.trySend(Unit)
         val message = StoredMessage(
             key = envelope.clientId,
@@ -688,12 +867,14 @@ class RemoteChatRepository(
                 body == null -> Kind.Unreadable
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
                     ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment || it.isCallNote } ?: Kind.Hidden
+                location != null -> Kind.Location
                 file == null -> Kind.Text
+                attachment != null -> Kind.File
                 file.type == "photo" -> Kind.Photo
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
@@ -703,6 +884,10 @@ class RemoteChatRepository(
                     it.id, it.key, it.width, it.height,
                     durationMs = it.durationMs.coerceIn(0, 60 * 60 * 1_000L),
                     waveform = it.waveform.take(60).map { level -> level.coerceIn(0, 100) },
+                    name = if (attachment != null) safeFileName(it.name) else "",
+                    size = if (attachment != null) it.size else 0,
+                    parts = if (attachment != null) it.parts else 1,
+                    wanted = attachment == null || it.size <= MAX_AUTO_DOWNLOAD,
                 )
             },
         )
@@ -752,57 +937,84 @@ class RemoteChatRepository(
     /** Cada pessoa só apaga o que ela mesma escreveu. */
     private fun eraseFor(chat: StoredChat, request: StoredMessage) = chat.messages.map {
         val matches = !it.mine && it.key == request.text && it.author == request.author &&
-            (it.kind == Kind.Text || it.kind == Kind.Unreadable || it.file != null)
+            (it.isPlain || it.kind == Kind.Unreadable)
         if (!matches) return@map it
-        if (it.file != null) mediaFile(it).delete()
+        discard(chat.id, it)
         it.erased(Kind.Erased)
     }
 
     /** O id entra no endereço do servidor, e a chave precisa ter o tamanho certo. */
-    private fun BodyFile.isValid() = runCatching {
-        (type == "photo" || type == "audio") && UUID.fromString(id).toString() == id && Base64.getDecoder().decode(key).size == 32
+    private fun BodyFile.isValid(vararg types: String = arrayOf("photo", "audio")) = runCatching {
+        type in types && size in 0..MAX_FILE && parts in 1..MAX_PARTS && UUID.fromString(id).toString() == id && Base64.getDecoder().decode(key).size == 32
     }.getOrDefault(false)
 
-    /** Baixa e abre o que falta. Devolve `false` se precisa tentar de novo. */
+    /** Baixa e abre o que falta, uma parte por vez. Devolve `false` se precisa tentar de novo. */
     private suspend fun downloadAll(): Boolean {
-        for (chat in stored.value) {
-            for (message in chat.messages) {
-                val file = message.file?.takeIf { message.missingFile } ?: continue
-                val sealed = try {
-                    api.downloadFile(chat.id, file.id)
-                } catch (e: ApiException) {
-                    if (e.status == 401) {
-                        onUnauthorized()
-                        return true
-                    }
-                    if (e.status != 404) return false
-                    null
-                } catch (_: IOException) {
-                    return false
-                }
-                val plain = sealed?.let { FileCipher.open(it, Base64.getDecoder().decode(file.key), file.id) }
-                if (plain != null) {
-                    try {
-                        media.mkdirs()
-                        val temporary = File(media, "baixando")
-                        temporary.writeBytes(plain)
-                        if (!temporary.renameTo(mediaFile(message))) return false
-                    } catch (_: IOException) {
-                        return false // sem espaço: a cópia do servidor continua lá
-                    }
-                }
-                if (find(chat.id)?.messages?.any { !it.mine && it.key == message.key && it.missingFile } != true) {
-                    mediaFile(message).delete() // apagada enquanto baixava
-                    attempt { api.deleteFile(chat.id, file.id) }
-                    continue
-                }
-                commit(chat.id) { c ->
-                    c.change(message.key, mine = false) { it.with(file = file.copy(ready = plain != null, gone = plain == null)) }
-                }
-                if (plain != null) attempt { api.deleteFile(chat.id, file.id) }
-            }
+        while (true) {
+            // O que é pequeno passa na frente, mesmo que chegue no meio de um arquivo grande.
+            val (chat, message) = stored.value
+                .flatMap { chat -> chat.messages.filter { it.missingFile }.map { chat to it } }
+                .minByOrNull { (_, message) -> message.file!!.parts } ?: break
+            if (!downloadPart(chat.id, message, message.file!!)) return false
+            if (unauthorized) return true
         }
         return downloadMoments()
+    }
+
+    /** A sessão acabou no meio dos downloads. */
+    private var unauthorized = false
+
+    private suspend fun downloadPart(chatId: String, message: StoredMessage, file: StoredFile): Boolean {
+        val sealed = try {
+            api.downloadFile(chatId, file.partId(file.done))
+        } catch (e: ApiException) {
+            if (e.status == 401) {
+                unauthorized = true
+                onUnauthorized()
+                return true
+            }
+            if (e.status != 404) return false
+            null
+        } catch (_: IOException) {
+            return false
+        }
+        val plain = sealed?.let { FileCipher.open(it, Base64.getDecoder().decode(file.key), file.partId(file.done)) }
+        val partial = partialFile(message)
+        var next = file.copy(gone = true)
+        if (plain != null) {
+            try {
+                media.mkdirs()
+                next = RandomAccessFile(partial, "rw").use {
+                    if (it.length() < file.received) {
+                        file.copy(done = 0, received = 0) // o que já tinha descido se perdeu
+                    } else {
+                        it.setLength(file.received)
+                        it.seek(file.received)
+                        it.write(plain)
+                        file.copy(done = file.done + 1, received = file.received + plain.size)
+                    }
+                }
+                val whole = next.done == next.parts
+                if (message.kind == Kind.File && (next.received > next.size || (whole && next.received != next.size))) {
+                    next = file.copy(gone = true)
+                } else if (whole) {
+                    if (!partial.renameTo(mediaFile(message))) return false
+                    next = next.copy(ready = true)
+                }
+            } catch (_: IOException) {
+                return false // sem espaço: a cópia do servidor continua lá
+            }
+        }
+        if (find(chatId)?.messages?.any { !it.mine && it.key == message.key && it.missingFile } != true) {
+            mediaFile(message).delete() // apagada enquanto baixava
+            partial.delete()
+            release(chatId, file)
+            return true
+        }
+        commit(chatId) { c -> c.change(message.key, mine = false) { it.with(file = next) } }
+        if (next.gone) partial.delete()
+        if (next.ready) release(chatId, file)
+        return true
     }
 
     // Grupos
@@ -874,7 +1086,28 @@ class RemoteChatRepository(
     /** Envia a fila em ordem. Devolve `false` se precisa tentar de novo. */
     private suspend fun flush(): Boolean = flushing.withLock { flushChats() }
 
+    /** Um arquivo grande sobe aos poucos, e entre uma parte e outra saem as demais mensagens. */
     private suspend fun flushChats(): Boolean {
+        while (true) {
+            val done = flushMessages()
+            val (chat, message) = stored.value.sortedByDescending { it.lastActivity }
+                .firstNotNullOfOrNull { chat -> chat.nextUpload()?.let { chat to it } } ?: return done
+            try {
+                upload(chat.id, message, message.file!!)
+            } catch (e: ApiException) {
+                if (e.status == 401) onUnauthorized()
+                return e.status == 401
+            } catch (_: IOException) {
+                return false
+            }
+        }
+    }
+
+    private val StoredMessage.uploading get() = pending && kind == Kind.File && file?.uploaded == false
+
+    private fun StoredChat.nextUpload() = if (left || people.isEmpty()) null else messages.firstOrNull { it.uploading }
+
+    private suspend fun flushMessages(): Boolean {
         var done = true
         // A conversa em uso primeiro: ela não espera por outra que está com problema.
         for (id in stored.value.sortedByDescending { it.lastActivity }.map { it.id }) {
@@ -909,7 +1142,8 @@ class RemoteChatRepository(
             val chat = find(chatId) ?: return true
             if (chat.left || chat.people.isEmpty()) return true // espera alguém entrar
             // Uma chamada não espera na fila atrás de uma foto.
-            val message = chat.messages.firstOrNull { it.pending && it.kind.isCallNote } ?: chat.messages.firstOrNull { it.pending }
+            val message = chat.messages.firstOrNull { it.pending && it.kind.isCallNote }
+                ?: chat.messages.firstOrNull { it.pending && !it.uploading }
             // Um grupo recém-aberto que já falhou espera um pouco, para os dois lados não trocarem chaves sem parar.
             val repair = chat.broken && clock() - chat.groupSince > REPAIR_INTERVAL
             if (message == null && !repair) return true
@@ -955,16 +1189,28 @@ class RemoteChatRepository(
     }
 
     private suspend fun upload(chatId: String, message: StoredMessage, file: StoredFile) {
-        val plain = mediaFile(message).takeIf { it.exists() }?.readBytes()
-        if (plain == null) {
+        val plain = try {
+            readPart(message, file)
+        } catch (_: IOException) { // o arquivo não está mais aqui
             commit(chatId) { c -> c.change(message.key) { it.with(failed = true) } }
             return
         }
+        val id = file.partId(file.done)
         try {
-            api.uploadFile(chatId, file.id, FileCipher.seal(plain, Base64.getDecoder().decode(file.key), file.id))
-            commit(chatId) { c -> c.change(message.key) { it.with(file = file.copy(uploaded = true)) } }
+            api.uploadFile(chatId, id, FileCipher.seal(plain, Base64.getDecoder().decode(file.key), id))
+            val done = file.done + 1
+            commit(chatId) { c -> c.change(message.key) { it.with(file = it.file?.copy(done = done, uploaded = done >= file.parts)) } }
         } catch (e: ApiException) {
             failOrRetry(chatId, message, e)
+        }
+    }
+
+    private fun readPart(message: StoredMessage, file: StoredFile): ByteArray {
+        if (file.parts == 1) return mediaFile(message).readBytes()
+        return RandomAccessFile(mediaFile(message), "r").use {
+            val start = file.done.toLong() * FILE_PART
+            it.seek(start)
+            ByteArray(minOf(FILE_PART.toLong(), file.size - start).toInt()).also(it::readFully)
         }
     }
 
@@ -981,6 +1227,22 @@ class RemoteChatRepository(
             else -> null
         }
         val moment = if (kind == Kind.Moment) storedMoments.value.all.find { it.id == text } else null
+        val shown = place?.copy(untold = false)
+        if (shown != null) {
+            // As versões até a 1.0 mostram só este texto.
+            val link = "https://www.openstreetmap.org/?mlat=${shown.place.latitude}&mlon=${shown.place.longitude}#map=16/${shown.place.latitude}/${shown.place.longitude}"
+            return Body(
+                key, "Localização: $link", sentAt, location = shown, reply = reply,
+                title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
+            )
+        }
+        if (kind == Kind.File && file != null) {
+            return Body(
+                key, "Arquivo: ${file.name}\nAtualize o Phup para abrir.", sentAt, reply = reply,
+                attachment = BodyFile("file", file.id, file.key, name = file.name, size = file.size, parts = file.parts),
+                title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
+            )
+        }
         return Body(
             key, if (kind == Kind.EraseRequest || kind.isMoment || kind.isCallNote) moment?.caption.orEmpty() else text, moment?.createdAt ?: sentAt,
             file?.let {
@@ -1035,8 +1297,7 @@ class RemoteChatRepository(
             val id = UUID.randomUUID().toString()
             try {
                 media.mkdirs()
-                draft.source.copyTo(momentFile(id), overwrite = true)
-                draft.source.delete()
+                keep(draft.source, momentFile(id))
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }
@@ -1123,6 +1384,11 @@ class RemoteChatRepository(
     override suspend fun setBlocked(chatId: String, blocked: Boolean) = inScope {
         val peer = find(chatId)?.peer?.id
         if (peer != null) {
+            if (blocked) { // antes, porque depois nada mais chega à pessoa
+                val live = toSharing(stored.value).filter { it.chatId == chatId }
+                endSharing(chatId)
+                live.forEach { attempt { tellPlace(chatId, it.messageId) } }
+            }
             if (blocked) api.block(peer) else api.unblock(peer)
             commit(chatId) { it.copy(blocked = blocked) }
         }
@@ -1136,7 +1402,7 @@ class RemoteChatRepository(
             val shown = when {
                 target != null -> listOf(target)
                 report.recent -> chat.messages
-                    .filter { !it.mine && (it.author ?: chat.peer?.id) == userId && (it.kind == Kind.Text || it.file != null) }
+                    .filter { !it.mine && (it.author ?: chat.peer?.id) == userId && it.isPlain }
                     .takeLast(5)
                 else -> emptyList()
             }
@@ -1148,6 +1414,8 @@ class RemoteChatRepository(
     private fun StoredMessage.evidence() = when (kind) {
         Kind.Photo -> "[foto] $text"
         Kind.Audio -> "[áudio]"
+        Kind.File -> "[arquivo] ${file?.name}"
+        Kind.Location -> "[localização]"
         else -> text
     }.take(MAX_EVIDENCE)
 
@@ -1570,6 +1838,12 @@ class RemoteChatRepository(
                 Content.Photo(message.text, aspect, message.toMediaFile())
             }
             Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
+            Kind.File -> message.file!!.let {
+                val moving = it.parts > 1 && (if (message.mine) message.pending && !it.uploaded else message.missingFile)
+                Content.File(it.name, it.size, message.toMediaFile(), if (moving) it.done.toFloat() / it.parts else null)
+            }
+            Kind.Location -> message.place?.let { Content.Location(it.place.copy(at = minOf(it.place.at, clock())), it.until, it.ended) }
+                ?: Content.Unreadable
             else -> Content.Unreadable
         }
     }
@@ -1615,6 +1889,7 @@ class RemoteChatRepository(
     private fun StoredMessage.toMediaFile(): MediaFile = when {
         file!!.ready -> MediaFile.Ready(mediaFile(this).path)
         file.gone -> MediaFile.Gone
+        !file.wanted -> MediaFile.Waiting
         else -> MediaFile.Loading
     }
 
@@ -1672,6 +1947,7 @@ class RemoteChatRepository(
         const val CALL_FRESH = 60_000L
         const val MAX_QUOTE = 140
         const val MAX_EMOJI = 24
+        const val MAX_PARTS = 400
         const val BACKUP_CHECK = 15 * 60 * 1_000L
 
         const val KEYS_BATCH = 30

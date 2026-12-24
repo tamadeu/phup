@@ -19,11 +19,14 @@ import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.EnvelopeDto
 import br.com.kobbo.phup.data.EventDto
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.FILE_PART
 import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.MemberDto
 import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.PackageDto
+import br.com.kobbo.phup.data.Place
+import br.com.kobbo.phup.data.PositionDto
 import br.com.kobbo.phup.data.RelayDto
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.ReportBody
@@ -38,6 +41,8 @@ import br.com.kobbo.phup.data.StoredPhoto
 import br.com.kobbo.phup.data.StoredScheduled
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
+import br.com.kobbo.phup.data.formatSize
+import br.com.kobbo.phup.data.safeFileName
 import br.com.kobbo.phup.data.summary
 import java.io.File
 import java.io.IOException
@@ -138,6 +143,10 @@ private class FakeServer {
     val files = mutableMapOf<String, ByteArray>()
     val backups = mutableMapOf<String, ByteArray>()
     val moments = mutableMapOf<String, ByteArray>()
+
+    /** Quem enviou e a última posição, por id. */
+    val positions = mutableMapOf<String, Pair<String, PositionDto>>()
+    var uploads = 0
     val blocks = mutableSetOf<Pair<String, String>>()
     val reports = mutableListOf<ReportBody>()
 
@@ -340,6 +349,7 @@ private class FakeServer {
 
         override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
             val chat = chat(chatId)
+            uploads++
             files.putIfAbsent(fileId, data)
             waiting.getOrPut(fileId) { chat.others().map { it.id }.toMutableSet() }
             reply()
@@ -355,6 +365,20 @@ private class FakeServer {
             val left = waiting[fileId] ?: return
             left -= user
             if (left.isEmpty()) files -= fileId
+        }
+
+        override suspend fun updatePosition(chatId: String, id: String, payload: ByteArray, seconds: Long) {
+            val chat = chat(chatId)
+            val position = PositionDto(id, chatId, payload)
+            positions[id] = user to position
+            chat.tell(EventDto.Position(id, chatId, payload))
+        }
+
+        override suspend fun positions(): List<PositionDto> {
+            check()
+            return positions.values.filter { (sender, it) ->
+                sender != user && chats[it.chatId]?.members.orEmpty().any { member -> member.id == user }
+            }.map { it.second }
         }
 
         override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
@@ -1676,5 +1700,167 @@ class RemoteChatRepositoryTest {
             listOf(emptyList(), (2..6).map { "ofensa $it" }, listOf("ofensa 1")),
             server.reports.map { sent -> sent.messages.map { it.text } },
         )
+    }
+
+    private fun document(name: String, bytes: ByteArray) =
+        FileDraft(FileType.File, File.createTempFile("documento", null).apply { writeBytes(bytes) }, name = name)
+
+    @Test
+    fun `arquivo grande vai em partes e continua de onde parou`() = runTest {
+        val (ana, beto) = phones()
+        val bytes = ByteArray(FILE_PART * 3 + 10) { (it / 1_000).toByte() }
+        beto.api.drop()
+        ana.api.loseNextReply = true // a primeira parte vai de novo
+        ana.repository.sendFile(CHAT, document("Contrato final.PDF", bytes), "")
+        runCurrent()
+        assertEquals(Delivery.Pending, ana.messages.single().delivery)
+        assertEquals(0f, (ana.messages.single().content as Content.File).progress)
+        ana.say("te mandei o contrato")
+        advanceTimeBy(60_000)
+        assertEquals(listOf(Delivery.Sent, Delivery.Sent), ana.messages.map { it.delivery })
+        assertEquals(4, server.files.size)
+        assertEquals(5, server.uploads)
+
+        val last = server.files.keys.last()
+        val kept = server.files.getValue(last)
+        server.files[last] = kept.copyOf(5)
+        beto.api.online = true
+        advanceTimeBy(120_000)
+        val file = beto.messages.first { it.content is Content.File }.content as Content.File
+        // A conversa não espera o arquivo.
+        assertEquals(listOf("te mandei o contrato", "Contrato final.PDF"), beto.texts)
+        assertEquals(MediaFile.Gone, file.file) // estragada
+
+        server.files.clear()
+        ana.repository.sendFile(CHAT, document("de novo.pdf", bytes), "")
+        advanceTimeBy(120_000)
+        val again = beto.messages.last().content as Content.File
+        val path = (again.file as MediaFile.Ready).path
+        assertTrue(path.endsWith(".pdf"))
+        assertTrue(bytes.contentEquals(File(path).readBytes()))
+        assertEquals(bytes.size.toLong(), again.size)
+        assertEquals(null, again.progress)
+        assertEquals(emptySet<String>(), server.files.keys)
+        assertEquals("de novo.pdf", ana.texts.last())
+    }
+
+    @Test
+    fun `arquivo pesado so desce quando a pessoa pede`() = runTest {
+        val (ana, beto) = phones()
+        val bytes = ByteArray(11 * 1024 * 1024) { 7 }
+        ana.repository.sendFile(CHAT, document("video.mp4", bytes), "")
+        ana.repository.sendFile(CHAT, document("outro.mp4", bytes), "")
+        advanceTimeBy(120_000)
+        fun file(index: Int) = (beto.messages[index].content as Content.File).file
+        assertEquals(MediaFile.Waiting, file(0))
+        assertEquals(12, server.files.size)
+        beto.repository.download(CHAT, beto.messages[0].id)
+        advanceTimeBy(1_000)
+        assertEquals(bytes.size.toLong(), File((file(0) as MediaFile.Ready).path).length())
+        assertEquals(6, server.files.size)
+        // Apagar sem baixar também libera o servidor.
+        beto.repository.eraseMessage(CHAT, beto.messages[1].id, everyone = false)
+        advanceTimeBy(1_000)
+        assertEquals(0, server.files.size)
+    }
+
+    @Test
+    fun `nome de arquivo nao engana nem vira caminho`() {
+        assertEquals("senha.txt", safeFileName("../../databases/senha.txt"))
+        assertEquals("fotoexe.jpg", safeFileName("foto\u202Eexe.jpg"))
+        assertEquals("arquivo", safeFileName(" .. "))
+        assertEquals("oculto", safeFileName(".oculto"))
+        val long = safeFileName("a".repeat(300) + ".pdf")
+        assertEquals(120, long.length)
+        assertTrue(long.endsWith(".pdf"))
+        assertEquals(listOf("12 B", "2 KB", "3,5 MB"), listOf(12L, 1_600L, 3_500_000L).map(::formatSize))
+    }
+
+    private fun Phone.location(index: Int = 0) = messages[index].content as Content.Location
+
+    @Test
+    fun `localizacao em tempo real se move e para`() = runTest {
+        val (ana, beto) = phones()
+        fun place(latitude: Double) = Place(latitude, -46.6, 5f, 1_000_000_000L + currentTime)
+        ana.repository.sendLocation(CHAT, place(-23.5), liveFor = 15 * 60_000)
+        runCurrent()
+        assertEquals("Localização em tempo real", beto.texts.single())
+        assertEquals(1, beto.chat(CHAT).unread)
+        assertEquals(1, ana.repository.sharing.value.size)
+        val sent = server.everything.size
+
+        advanceTimeBy(20_000)
+        ana.repository.updateLocation(place(-23.6))
+        runCurrent()
+        for (phone in listOf(ana, beto)) assertEquals(-23.6, phone.location().place.latitude, 0.0)
+        // Não vira mensagem e o servidor só guarda a última, sem conseguir ler.
+        assertEquals(sent, server.everything.size)
+        assertEquals(1, server.positions.size)
+        assertTrue(server.positions.values.none { "23.6" in String(it.second.payload, Charsets.ISO_8859_1) })
+
+        // Quem estava sem rede vê a posição atual ao voltar.
+        beto.api.drop()
+        advanceTimeBy(20_000)
+        ana.repository.updateLocation(place(-23.7))
+        beto.api.online = true
+        advanceTimeBy(60_000)
+        assertEquals(-23.7, beto.location().place.latitude, 0.0)
+
+        // Parar sem rede vale na hora aqui, e os outros sabem quando ela volta.
+        ana.api.drop()
+        ana.repository.stopSharing()
+        runCurrent()
+        assertEquals(0, ana.repository.sharing.value.size)
+        assertTrue(ana.location().ended)
+        assertFalse(beto.location().ended)
+        ana.api.online = true
+        advanceTimeBy(60_000)
+        assertTrue(beto.location().ended)
+        ana.repository.updateLocation(place(-20.0))
+        runCurrent()
+        assertEquals(-23.7, beto.location().place.latitude, 0.0)
+    }
+
+    @Test
+    fun `localizacao nova encerra a anterior e bloquear tambem`() = runTest {
+        val (ana, beto) = phones()
+        val place = Place(-23.5, -46.6, 5f, 1_000_000_000L)
+        ana.repository.sendLocation(CHAT, place)
+        runCurrent()
+        assertEquals("Localização", beto.texts.single())
+        assertEquals(0, ana.repository.sharing.value.size)
+        repeat(2) {
+            ana.repository.sendLocation(CHAT, place, liveFor = 60 * 60_000)
+            runCurrent()
+            ana.repository.updateLocation(place)
+            runCurrent()
+        }
+        assertEquals(listOf(false, true, false), (0..2).map { beto.location(it).ended })
+        ana.repository.sendLocation(CHAT, Place(200.0, 0.0))
+        runCurrent()
+        assertEquals(3, beto.messages.size)
+        ana.repository.setBlocked(CHAT, true)
+        runCurrent()
+        assertTrue(beto.location(2).ended)
+        assertEquals(0, ana.repository.sharing.value.size)
+    }
+
+    @Test
+    fun `apagar a localizacao tambem para de mostrar`() = runTest {
+        val (ana, beto) = phones()
+        val place = Place(-23.5, -46.6, 5f, 1_000_000_000L)
+        ana.repository.sendLocation(CHAT, place, liveFor = 60 * 60_000)
+        runCurrent()
+        ana.repository.eraseMessage(CHAT, ana.messages.single().id, everyone = false)
+        runCurrent()
+        assertEquals(0, ana.repository.sharing.value.size)
+        assertTrue(beto.location().ended)
+        // E um compartilhamento que venceu não recebe mais nada.
+        ana.repository.sendLocation(CHAT, place, liveFor = 60_000)
+        advanceTimeBy(70_000)
+        val before = server.positions.size
+        ana.repository.updateLocation(place)
+        runCurrent()
+        assertEquals(before, server.positions.size)
     }
 }

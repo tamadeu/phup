@@ -10,6 +10,7 @@ import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
+import br.com.kobbo.phup.location.LocationHost
 import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
 import br.com.kobbo.phup.ui.ThemeSettings
@@ -82,6 +83,7 @@ class PhupApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CallHost(this, calls).start(scope)
+        LocationHost(this).start(scope)
         scope.launch { combine(visible, calls.state) { shown, call -> shown || call != null }.collect { connected.value = it } }
         Notifier.createChannel(this)
         startFirebase()

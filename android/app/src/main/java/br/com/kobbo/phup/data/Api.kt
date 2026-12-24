@@ -99,6 +99,12 @@ class BackupInfoDto(val size: Int, val savedAt: Long)
 class RelayDto(val urls: List<String>, val username: String, val password: String)
 
 @Serializable
+class PositionDto(val id: String, val chatId: String, val payload: Base64Bytes)
+
+@Serializable
+private class PositionBody(val payload: Base64Bytes, val seconds: Long)
+
+@Serializable
 class SentDto(val id: Long, val sentAt: Long)
 
 @Serializable
@@ -114,6 +120,11 @@ sealed interface EventDto {
     @Serializable
     @SerialName("typing")
     data class Typing(val chatId: String, val userId: String) : EventDto
+
+    /** Alguém que mostra onde está se moveu. */
+    @Serializable
+    @SerialName("position")
+    class Position(val id: String, val chatId: String, val payload: Base64Bytes) : EventDto
 
     /** Alguém entrou, saiu ou passou a administrar o grupo. */
     @Serializable
@@ -145,6 +156,10 @@ interface ChatApi {
     suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray)
     suspend fun downloadFile(chatId: String, fileId: String): ByteArray
     suspend fun deleteFile(chatId: String, fileId: String)
+
+    /** Só a última posição fica no servidor, por [seconds]. */
+    suspend fun updatePosition(chatId: String, id: String, payload: ByteArray, seconds: Long)
+    suspend fun positions(): List<PositionDto>
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
 
     suspend fun uploadMoment(id: String, data: ByteArray)
@@ -387,6 +402,12 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     override suspend fun deleteFile(chatId: String, fileId: String) {
         call("DELETE", "/chats/$chatId/files/$fileId")
     }
+
+    override suspend fun updatePosition(chatId: String, id: String, payload: ByteArray, seconds: Long) {
+        call("PUT", "/chats/$chatId/positions/$id", encode(PositionBody(payload, seconds)))
+    }
+
+    override suspend fun positions(): List<PositionDto> = decode(call("GET", "/positions"))
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))

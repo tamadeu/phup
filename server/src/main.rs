@@ -2,7 +2,8 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, config::Config, files, hub::Hub, mail::Mailer, moments, push, router, safety,
+    App, accounts, config::Config, files, hub::Hub, mail::Mailer, moments, positions, push, router,
+    safety,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
@@ -46,6 +47,9 @@ async fn main() -> anyhow::Result<()> {
             }
             if let Err(error) = safety::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar denúncias antigas: {error:?}");
+            }
+            if let Err(error) = positions::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar posições vencidas: {error:?}");
             }
             if let Err(error) = moments::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar momentos vencidos: {error:?}");

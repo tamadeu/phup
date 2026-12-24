@@ -32,6 +32,23 @@ interface ChatRepository {
     fun send(chatId: String, text: String, replyTo: String? = null)
     fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String? = null)
 
+    /** Baixa um arquivo que esperava a pessoa pedir. */
+    fun download(chatId: String, messageId: String)
+
+    // Localização
+
+    /** Com [liveFor], em milissegundos, ela segue se atualizando. Só uma por conversa: a nova encerra a anterior. */
+    fun sendLocation(chatId: String, place: Place, liveFor: Long? = null, replyTo: String? = null)
+
+    /** Onde esta pessoa aparece em tempo real. Quem lê confere se [LiveShare.until] já passou. */
+    val sharing: StateFlow<List<LiveShare>>
+
+    /** Conta a posição nova a todas as conversas de [sharing]. Falha com [java.io.IOException] sem rede. */
+    suspend fun updateLocation(place: Place)
+
+    /** Sem [chatId], para em todas. */
+    fun stopSharing(chatId: String? = null)
+
     /** Uma reação por pessoa em cada mensagem. `null` tira a minha. */
     fun react(chatId: String, messageId: String, emoji: String?)
     fun markRead(chatId: String)

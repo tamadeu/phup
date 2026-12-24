@@ -90,6 +90,8 @@ import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
+import br.com.kobbo.phup.media.openFile
+import br.com.kobbo.phup.media.rememberSaveFile
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
 import kotlin.math.roundToInt
@@ -106,9 +108,10 @@ val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
 val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit, onMap: (String) -> Unit, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
+    val me by repository.me.collectAsStateWithLifecycle()
     val chat = chats.find { it.contact.id == chatId } ?: return
     val backdrop = rememberBackdrop()
     val listState = rememberLazyListState()
@@ -202,7 +205,42 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     var attaching by rememberSaveable { mutableStateOf(false) }
     var unblocking by rememberSaveable { mutableStateOf(false) }
     var reporting by rememberSaveable { mutableStateOf<String?>(null) }
-    PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { preview = it })
+    var files by remember { mutableStateOf(emptyList<FileDraft>()) }
+    var locating by rememberSaveable { mutableStateOf(false) }
+    val pickFiles = rememberPickFiles { files = it }
+    val saveFile = rememberSaveFile()
+    PhotoSourceSheet(
+        attaching,
+        onDismiss = { attaching = false },
+        more = {
+            SourceRow(PhupIcons.File, "Arquivo") {
+                attaching = false
+                pickFiles()
+            }
+            SourceRow(PhupIcons.Pin, "Localização") {
+                attaching = false
+                locating = true
+            }
+        },
+        onPhoto = { preview = it },
+    )
+    if (locating) {
+        LocationSheet(chat.contact, onDismiss = { locating = false }) { place, liveFor ->
+            repository.sendLocation(chatId, place, liveFor, replyingTo)
+            replyingTo = null
+        }
+    }
+    if (files.isNotEmpty()) {
+        SendFilesDialog(files, chat.contact.name, onDismiss = {
+            files.forEach { it.source.delete() }
+            files = emptyList()
+        }) {
+            files.forEach { repository.sendFile(chatId, it, caption = "", replyingTo) }
+            replyingTo = null
+            files = emptyList()
+        }
+    }
+    val sharing = repository.sharing.collectAsStateWithLifecycle().value.find { it.chatId == chatId }
 
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
@@ -244,6 +282,17 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                         val position = messages.indexOfFirst { it.id == id }
                                         if (position >= 0) scope.launch { listState.animateScrollToItem(position, -300) }
                                     },
+                                    marker = chat.contactOf(message, me),
+                                    onOpen = {
+                                        val attachment = content as? Content.File
+                                        val file = attachment?.file
+                                        when {
+                                            content is Content.Location -> onMap(message.id)
+                                            file is MediaFile.Ready -> openFile(context, file.path, attachment.name)
+                                            file == MediaFile.Waiting -> repository.download(chatId, message.id)
+                                        }
+                                    },
+                                    onStop = { repository.stopSharing(chatId) },
                                 ) { path, caption ->
                                     viewing = path to caption
                                 }
@@ -255,7 +304,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             SystemNote(
                                 when {
                                     chat.contact.isSelf ->
-                                        "Guarde aqui recados, fotos e áudios. Eles ficam só neste aparelho e não passam pelo servidor."
+                                        "Guarde aqui recados, fotos, áudios e arquivos. Eles ficam só neste aparelho e não passam pelo servidor."
                                     group != null -> "As mensagens são criptografadas de ponta a ponta. Só quem está no grupo consegue ler."
                                     else -> "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler."
                                 },
@@ -300,6 +349,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 onSchedule = { text: String -> scheduling = text }.takeIf { !repository.demo },
                 clearWhen = scheduledCount,
                 above = {
+                    if (sharing != null) SharingPill(sharing.until) { repository.stopSharing(chatId) }
                     if (scheduled.isNotEmpty()) ScheduledPill(scheduled) { showingScheduled = true }
                     chat.messages.find { it.id == replyingTo }?.let { quoted ->
                         ReplyBar(if (quoted.mine) "Você" else quoted.author ?: chat.contact.name, quoted.content.summary()) { replyingTo = null }
@@ -350,6 +400,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 onReply = { replyingTo = message.id },
                 onReact = { repository.react(chatId, message.id, it) },
                 canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && canWrite,
+                onSaveFile = saveFile,
                 onReport = { reporting = message.id }.takeIf { !message.mine && message.content.isReportable },
                 onDismiss = { optionsFor = null },
             ) { everyone ->
@@ -385,12 +436,13 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
 }
 
-private val Content.isReportable get() = this is Content.Text || this is Content.Photo || this is Content.Audio
+private val Content.isReportable
+    get() = this is Content.Text || this is Content.Photo || this is Content.Audio || this is Content.File || this is Content.Location
 
 /** Já chegou ao servidor e ainda tem conteúdo: dá para citar e reagir. */
 private val Message.canQuote
     get() = delivery != Delivery.Pending && delivery != Delivery.Failed &&
-        (content is Content.Text || content is Content.Photo || content is Content.Audio)
+        content.isReportable
 
 /** O que está sendo respondido, acima do campo de mensagem. */
 @Composable
@@ -421,6 +473,7 @@ private fun MessageOptions(
     onReply: () -> Unit,
     onReact: (String?) -> Unit,
     canEraseForAll: Boolean,
+    onSaveFile: (path: String, name: String) -> Unit,
     onReport: (() -> Unit)?,
     onDismiss: () -> Unit,
     onErase: (everyone: Boolean) -> Unit,
@@ -454,6 +507,13 @@ private fun MessageOptions(
             val file = (content as? Content.Photo)?.file
             if (file is MediaFile.Ready) {
                 ActionRow(PhupIcons.Download, "Salvar na galeria") { save(file.path) }
+            }
+            val attachment = (content as? Content.File)?.file
+            if (content is Content.File && attachment is MediaFile.Ready) {
+                ActionRow(PhupIcons.Download, "Salvar no celular") {
+                    onSaveFile(attachment.path, content.name)
+                    onDismiss()
+                }
             }
             if (onReport != null) {
                 ActionRow(PhupIcons.Alert, "Denunciar", danger = true) {
@@ -630,10 +690,14 @@ private fun Bubble(
     onReply: (() -> Unit)?,
     onReactions: () -> Unit,
     onQuote: (String) -> Unit,
+    marker: Contact,
+    onOpen: () -> Unit,
+    onStop: () -> Unit,
     onOpenPhoto: (path: String, caption: String) -> Unit,
 ) {
     val mine = message.mine
     val content = message.content
+    val framed = content is Content.Photo || content is Content.Location
     val reach = with(LocalDensity.current) { 56.dp.toPx() }
     var pulled by remember { mutableFloatStateOf(0f) }
     val dragging = rememberDraggableState { pulled = (pulled + it).coerceIn(0f, reach * 1.2f) }
@@ -664,7 +728,7 @@ private fun Bubble(
                     onLongClick = onOptions,
                     onClick = {},
                 )
-                .padding(if (content is Content.Photo) PaddingValues(4.dp) else PaddingValues(11.dp, 7.dp, 11.dp, 6.dp)),
+                .padding(if (framed) PaddingValues(4.dp) else PaddingValues(11.dp, 7.dp, 11.dp, 6.dp)),
         ) {
             message.author?.takeIf { showAuthor }?.let {
                 Text(
@@ -673,7 +737,7 @@ private fun Bubble(
                     color = PhupColors.Accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (content is Content.Photo) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier,
+                    modifier = if (framed) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier,
                 )
             }
             message.replyTo?.let { Quote(it, mine, onQuote) }
@@ -692,9 +756,11 @@ private fun Bubble(
                 is Content.Notice, is Content.Call -> Unit // aparecem fora do balão
                 is Content.Audio -> AudioContent(content, mine, playback)
                 is Content.Photo -> PhotoContent(content, mine, onOptions) { onOpenPhoto(it, content.caption) }
+                is Content.File -> FileContent(content, mine, onOptions, onOpen)
+                is Content.Location -> LocationContent(content, mine, marker, onOptions, onOpen, onStop)
             }
             Row(
-                Modifier.align(Alignment.End).padding(top = 1.dp, end = if (content is Content.Photo) 7.dp else 0.dp),
+                Modifier.align(Alignment.End).padding(top = 1.dp, end = if (framed) 7.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

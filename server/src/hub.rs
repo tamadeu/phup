@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::mpsc, time};
 use uuid::Uuid;
 
-use crate::{App, auth::Session, chats, chats::Envelope, safety};
+use crate::{App, auth::Session, chats, chats::Envelope, positions::Position, safety};
 
 /// Eventos perdidos não são guardados: ao reconectar, o app busca o que faltou pela API.
 #[derive(Serialize)]
@@ -32,6 +32,10 @@ pub enum Event {
     Typing {
         chat_id: Uuid,
         user_id: Uuid,
+    },
+    Position {
+        #[serde(flatten)]
+        position: Position,
     },
     /// As pessoas da conversa mudaram: o app deve buscá-la de novo.
     Members {

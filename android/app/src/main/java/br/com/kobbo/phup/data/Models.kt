@@ -74,6 +74,9 @@ sealed interface Content {
     /** [progress] vai de 0 a 1 enquanto um arquivo grande sobe ou desce. */
     data class File(val name: String, val size: Long, val file: MediaFile, val progress: Float? = null) : Content
 
+    data class Sticker(val file: MediaFile) : Content
+    data class Gif(val file: MediaFile, val aspect: Float) : Content
+
     /** Com [until], ela se atualiza até essa hora, a não ser que a pessoa pare antes. */
     data class Location(val place: Place, val until: Long = 0, val ended: Boolean = false) : Content {
         val shared get() = until > 0
@@ -86,6 +89,9 @@ sealed interface MediaFile {
     data class Ready(val path: String) : MediaFile
     data object Loading : MediaFile
 
+    /** Um GIF da busca, que cada aparelho carrega do lugar de origem. */
+    data class Remote(val url: String) : MediaFile
+
     /** Grande demais para baixar sem perguntar. */
     data object Waiting : MediaFile
 
@@ -94,7 +100,7 @@ sealed interface MediaFile {
     data class Demo(@param:DrawableRes val image: Int? = null) : MediaFile
 }
 
-enum class FileType { Photo, Audio, File }
+enum class FileType { Photo, Audio, File, Sticker, Gif }
 
 /** Um arquivo pronto para enviar. Quem recebe passa a ser dono de [source]. */
 class FileDraft(
@@ -175,6 +181,8 @@ fun Content.summary(): String = when (this) {
     is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"
     is Content.Photo -> caption.ifBlank { "Foto" }
     is Content.File -> name
+    is Content.Sticker -> "Sticker"
+    is Content.Gif -> "GIF"
     is Content.Location -> if (shared) "Localização em tempo real" else "Localização"
     is Content.Call -> when (outcome) {
         CallOutcome.Answered -> "Chamada de voz, ${formatDuration(durationMs)}"

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,12 +32,6 @@ import androidx.compose.ui.unit.sp
 import br.com.kobbo.phup.data.Reaction
 
 val QUICK_EMOJIS = listOf("❤️", "😂", "👍", "😮", "😢", "🙏")
-private val MORE_EMOJIS = listOf(
-    "😀", "😅", "🤣", "😊", "😍", "😘", "😎", "🤔", "😏", "🙄", "😴", "😭",
-    "😡", "🤯", "🥳", "🤩", "😱", "🤗", "🤦", "🤷", "👏", "🙌", "👎", "👌",
-    "💪", "🤝", "👀", "🔥", "🎉", "✨", "💯", "✅", "❌", "💔", "💙", "🌹",
-)
-
 @Composable
 private fun Emoji(emoji: String, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -53,14 +48,14 @@ private fun Emoji(emoji: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun EmojiPicker(current: String?, onPick: (String?) -> Unit) {
     var all by rememberSaveable { mutableStateOf(false) }
-    val rows = if (all) (QUICK_EMOJIS + MORE_EMOJIS).chunked(7) else listOf(QUICK_EMOJIS)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
-        rows.forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                row.forEach { emoji -> Emoji(emoji, emoji == current) { onPick(emoji.takeIf { it != current }) } }
-                if (!all) RoundButton(PhupIcons.Plus, "Mais emojis", { all = true }, size = 44.dp, background = PhupColors.Soft, tint = PhupColors.Accent)
-            }
-        }
+    if (all) {
+        // Uma altura fixa, porque a folha já rola por conta própria.
+        EmojiGrid(Modifier.fillMaxWidth().height(340.dp)) { emoji -> onPick(emoji.takeIf { it != current }) }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        QUICK_EMOJIS.forEach { emoji -> Emoji(emoji, emoji == current) { onPick(emoji.takeIf { it != current }) } }
+        RoundButton(PhupIcons.Plus, "Mais emojis", { all = true }, size = 44.dp, background = PhupColors.Soft, tint = PhupColors.Accent)
     }
 }
 

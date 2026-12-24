@@ -32,6 +32,13 @@ interface ChatRepository {
     fun send(chatId: String, text: String, replyTo: String? = null)
     fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String? = null)
 
+    /** Os stickers guardados neste aparelho. */
+    val stickers: StickerBox
+    fun sendGif(chatId: String, gif: RemoteGif, replyTo: String? = null)
+
+    /** `null` se a busca não está ligada no servidor. */
+    suspend fun gifSearch(): GifSearch?
+
     /** Baixa um arquivo que esperava a pessoa pedir. */
     fun download(chatId: String, messageId: String)
 

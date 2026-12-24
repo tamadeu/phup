@@ -170,6 +170,12 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String?) = error("indisponível na demonstração")
 
+    override val stickers = StickerBox(null)
+
+    override fun sendGif(chatId: String, gif: RemoteGif, replyTo: String?) = error("indisponível na demonstração")
+
+    override suspend fun gifSearch(): GifSearch? = null
+
     override fun download(chatId: String, messageId: String) = Unit
 
     override val sharing = MutableStateFlow(emptyList<LiveShare>())

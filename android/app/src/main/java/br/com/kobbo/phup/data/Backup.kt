@@ -66,7 +66,7 @@ class BackupMessage(
 ) {
     fun toStored(): StoredMessage? {
         val kind = Kind.entries.find { it.name == kind } ?: return null
-        val file = if (kind == Kind.Photo || kind == Kind.Audio || kind == Kind.File) {
+        val file = if (kind == Kind.Photo || kind == Kind.Audio || kind == Kind.File || kind == Kind.Sticker || (kind == Kind.Gif && text.isEmpty())) {
             StoredFile("", "", width, height, durationMs, waveform, uploaded = true, gone = true, name = name, size = size)
         } else {
             null

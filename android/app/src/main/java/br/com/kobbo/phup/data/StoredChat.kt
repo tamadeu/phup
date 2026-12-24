@@ -4,7 +4,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
 enum class Kind {
-    Text, Notice, Unreadable, Photo, Audio, File,
+    Text, Notice, Unreadable, Photo, Audio, File, Sticker,
+
+    /** Com arquivo, veio da galeria ou do teclado. Sem ele, o texto é um [RemoteGif]. */
+    Gif,
 
     /** O texto é um [StoredPlace]. */
     Location,
@@ -38,6 +41,9 @@ enum class Kind {
 
     /** Registro de uma chamada, que cada aparelho faz por conta própria. O texto é um [CallRecord]. */
     Call;
+
+    /** Viaja em `attachment`, que as versões até a 1.0 não conhecem. */
+    val isAttachment get() = this == File || this == Sticker || this == Gif
 
     val isEvent get() = this in GroupCreated..EraseRequest
 
@@ -73,7 +79,7 @@ class StoredMessage(
     val reactions: Map<String, String> = emptyMap(),
 ) {
     /** Uma mensagem comum, que dá para citar, reagir e apagar. */
-    val isPlain get() = kind == Kind.Text || kind == Kind.Location || file != null
+    val isPlain get() = kind == Kind.Text || kind == Kind.Location || kind == Kind.Gif || file != null
 
     val fromPerson get() = isPlain || kind.isEvent
 
@@ -81,6 +87,8 @@ class StoredMessage(
     val isNews get() = !mine && (isPlain || kind == Kind.Unreadable || callRecord?.outcome == CallOutcome.Missed)
 
     val place get() = if (kind == Kind.Location) runCatching { ApiJson.decodeFromString<StoredPlace>(text) }.getOrNull() else null
+
+    val gif get() = if (kind == Kind.Gif && file == null) runCatching { ApiJson.decodeFromString<RemoteGif>(text) }.getOrNull() else null
 
     val callRecord get() = if (kind == Kind.Call) runCatching { ApiJson.decodeFromString<CallRecord>(text) }.getOrNull() else null
     val pending get() = mine && fromPerson && serverId == null && !failed

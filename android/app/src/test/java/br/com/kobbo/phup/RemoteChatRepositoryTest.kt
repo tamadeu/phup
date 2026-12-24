@@ -21,6 +21,8 @@ import br.com.kobbo.phup.data.EventDto
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FILE_PART
 import br.com.kobbo.phup.data.FileType
+import br.com.kobbo.phup.data.GifKeyDto
+import br.com.kobbo.phup.data.GifSearch
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.MemberDto
 import br.com.kobbo.phup.data.PAGE_SIZE
@@ -29,6 +31,7 @@ import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.PositionDto
 import br.com.kobbo.phup.data.RelayDto
 import br.com.kobbo.phup.data.RemoteChatRepository
+import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.data.ReportBody
 import br.com.kobbo.phup.data.ReportDraft
 import br.com.kobbo.phup.data.ReportReason
@@ -373,6 +376,8 @@ private class FakeServer {
             positions[id] = user to position
             chat.tell(EventDto.Position(id, chatId, payload))
         }
+
+        override suspend fun gifKey(): GifKeyDto? = null
 
         override suspend fun positions(): List<PositionDto> {
             check()
@@ -1862,5 +1867,46 @@ class RemoteChatRepositoryTest {
         ana.repository.updateLocation(place)
         runCurrent()
         assertEquals(before, server.positions.size)
+    }
+
+    @Test
+    fun `sticker e GIF chegam como sao e o endereco do GIF so pode ser do Klipy`() = runTest {
+        val (ana, beto) = phones()
+        fun picture(type: FileType) = FileDraft(type, File.createTempFile("imagem", null).apply { writeText("bytes do $type") }, 300, 200)
+        ana.repository.sendFile(CHAT, picture(FileType.Sticker), "")
+        ana.repository.sendFile(CHAT, picture(FileType.Gif), "")
+        ana.repository.sendGif(CHAT, RemoteGif("https://static.klipy.com/ii/a/b.webp", 200, 100))
+        ana.repository.sendGif(CHAT, RemoteGif("https://static.klipy.com.exemplo.com/a.webp"))
+        ana.repository.sendGif(CHAT, RemoteGif("http://static.klipy.com/a.webp"))
+        advanceTimeBy(60_000)
+        assertEquals(listOf("GIF", "GIF", "Sticker"), beto.texts.sorted())
+        val sticker = beto.messages.firstNotNullOf { it.content as? Content.Sticker }
+        assertEquals("bytes do Sticker", File((sticker.file as MediaFile.Ready).path).readText())
+        val gifs = beto.messages.mapNotNull { it.content as? Content.Gif }
+        assertEquals(setOf(1.5f, 2f), gifs.map { it.aspect }.toSet())
+        assertTrue(MediaFile.Remote("https://static.klipy.com/ii/a/b.webp") in gifs.map { it.file })
+        assertEquals(0, server.files.size)
+
+        // Guardar o mesmo duas vezes não repete.
+        val file = File((sticker.file as MediaFile.Ready).path)
+        repeat(2) { assertTrue(beto.repository.stickers.keep(file)) }
+        assertEquals(1, beto.repository.stickers.all.value.size)
+        beto.repository.stickers.remove(beto.repository.stickers.all.value.single())
+        assertEquals(0, beto.repository.stickers.all.value.size)
+    }
+
+    @Test
+    fun `le a resposta do Klipy e pula o que nao serve`() {
+        fun file(url: String) = """{"webp":{"url":"$url","width":498,"height":249,"size":9}}"""
+        val page = GifSearch.parse(
+            """{"result":true,"data":{"data":[
+                {"id":1,"file":{"hd":${file("https://static.klipy.com/hd.webp")},"md":${file("https://static.klipy.com/md.webp")},"sm":${file("https://static1.klipy.com/sm.webp")}}},
+                {"type":"ad","content":"<b>x</b>"},
+                {"id":2,"file":{"md":${file("https://outro.com/x.webp")}}}
+            ],"has_next":true}}""",
+        )
+        assertEquals(listOf(RemoteGif("https://static.klipy.com/md.webp", 498, 249, "https://static1.klipy.com/sm.webp")), page.gifs)
+        assertTrue(page.more)
+        assertEquals(0, GifSearch.parse("""{"result":false}""").gifs.size)
     }
 }

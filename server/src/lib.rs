@@ -6,6 +6,7 @@ pub mod chats;
 pub mod config;
 pub mod error;
 pub mod files;
+pub mod gifs;
 pub mod hub;
 pub mod keys;
 pub mod mail;
@@ -38,6 +39,8 @@ pub struct App {
     pub turn: Option<calls::Turn>,
     /// Conta de demonstração para a equipe que revisa o app na loja: e-mail e código fixos.
     pub review: Option<(String, String)>,
+    /// Sem ele, só dá para mandar GIFs da galeria e do teclado.
+    pub gifs: Option<gifs::Search>,
     pub trust_proxy: bool,
 }
 
@@ -84,6 +87,7 @@ pub fn router(app: App) -> Router {
             "/v1/chats/{id}/positions/{position}",
             put(positions::update),
         )
+        .route("/v1/gifs", get(gifs::search))
         .route("/v1/positions", get(positions::list))
         .route(
             "/v1/backup",

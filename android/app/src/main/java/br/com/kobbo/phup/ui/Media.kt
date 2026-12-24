@@ -69,11 +69,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.formatDuration
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
+import br.com.kobbo.phup.media.MovingPicture
 import br.com.kobbo.phup.media.importPhoto
+import br.com.kobbo.phup.media.importPicture
 import br.com.kobbo.phup.media.rememberPhoto
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.media.toPortrait
@@ -90,6 +93,8 @@ fun PhotoSourceSheet(
     onRemove: (() -> Unit)? = null,
     /** Outras coisas para enviar, além de fotos. */
     more: @Composable () -> Unit = {},
+    /** Entrega GIFs como estão, em vez de só o primeiro quadro. */
+    gifs: Boolean = false,
     onPhoto: (FileDraft) -> Unit,
 ) {
     val context = LocalContext.current
@@ -99,9 +104,10 @@ fun PhotoSourceSheet(
 
     fun use(uri: Uri, after: () -> Unit = {}) {
         scope.launch {
-            val photo = importPhoto(context, uri)
+            val photo = if (gifs) importPicture(context, uri, stickers = false) else importPhoto(context, uri)?.let { Result.success(it) }
             after()
-            if (photo != null) onPhoto(photo) else Toast.makeText(context, "Não foi possível abrir a foto", Toast.LENGTH_SHORT).show()
+            val problem = if (photo == null) "Não foi possível abrir a foto" else photo.exceptionOrNull()?.message
+            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show() else onPhoto(photo!!.getOrThrow())
         }
     }
 
@@ -190,7 +196,11 @@ fun PhotoPreview(
         RoundButton(PhupIcons.Close, "Descartar foto", onCancel, Modifier.statusBarsPadding().padding(8.dp), tint = Color.White)
         val image by rememberPhoto(photo.source.path, 1600)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            image?.let { Image(it, "Foto escolhida", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            if (photo.type == FileType.Gif) {
+                MovingPicture(photo.source.path, "GIF escolhido", Modifier.fillMaxSize())
+            } else {
+                image?.let { Image(it, "Foto escolhida", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            }
         }
         above()
         Row(
@@ -198,7 +208,7 @@ fun PhotoPreview(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            BasicTextField(
+            if (photo.type == FileType.Gif) Box(Modifier.weight(1f)) else BasicTextField(
                 value = caption,
                 onValueChange = { caption = it.take(1_000) },
                 maxLines = 4,
@@ -304,7 +314,7 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, 
             }
         }
         is MediaFile.Demo -> Image(painterResource(file.image!!), description, frame, contentScale = ContentScale.Crop)
-        MediaFile.Loading, MediaFile.Waiting -> Box(frame, contentAlignment = Alignment.Center) {
+        MediaFile.Loading, MediaFile.Waiting, is MediaFile.Remote -> Box(frame, contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = PhupColors.Accent)
         }
         MediaFile.Gone -> Box(frame, contentAlignment = Alignment.Center) {

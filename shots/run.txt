@@ -1,0 +1,39 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+KLIPY 200 285228 b'RIFF$Z\x04\x00WEBP'
+KLIPY 200 16260 b'RIFF|?\x00\x00WEBP'
+KLIPY 200 4001918 b'GIF89a\xf2\x01\xf2\x01\xf7\x00'
+BIA ['😍🎂']
+NAO ACHEI 👋🏽
+NAO ACHEI Enviar
+NAO ACHEI Sticker obrigado
+STICKER [] []
+NAO ACHEI Meu sticker
+PEDIDOS ['/chave/gifs/trending?page=1&per_page=24&locale=br&content_filter=high']
+PEDIDOS ['/chave/gifs/search?page=1&per_page=24&locale=br&content_filter=high&q=gato']
+GIFS NA TELA 0
+NAO ACHEI GIF
+GIF REMOTO []
+GIF ARQUIVO [] []
+BIA ['com teclado']
+NAO ACHEI (segurar) Sticker
+NAO ACHEI Guardar nos meus stickers
+LOJA b'Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 2765 ms\n'
+TOPO     topResumedActivity=ActivityRecord{d8ceaa9 u0 br.com.kobbo.phup/.MainActivity t9}
+  0210 RequestorUid: 10210 RequestorPkg: br.com.kobbo.phup UnderlyingNetworks: Null] ]
+12-24 02:09:43.695  7101  7101 I ActivityThread: ApplicationInfo updating for br.com.kobbo.phup, new timestamp: 695921
+12-24 02:09:43.695  7101  7101 W ActivityThread: getPackageInfo() called with an older ApplicationInfo than the cached version for package br.com.kobbo.phup
+12-24 02:09:44.172   559  1749 D CoreBackPreview: Window{d561d4 u0 br.com.kobbo.phup/br.com.kobbo.phup.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@e74081f, mPriority=0, mIsAnimationCallback=false}
+12-24 02:09:44.278  7101  7178 W .com.kobbo.phup: Long monitor contention with owner TAG (7181) at com.google.android.gms.tasks.Task com.google.firebase.messaging.RequestDeduplicator.getOrStartGetTokenRequest(java.lang.String, com.google.firebase.messaging.RequestDeduplicator$GetTokenRequest)(RequestDeduplicator.java:77) waiters=0 in com.google.android.gms.tasks.Task com.google.firebase.messaging.RequestDeduplicator.getOrStartGetTokenRequest(java.lang.String, com.google.firebase.messaging.RequestDeduplicator$GetTokenRequest) for 501ms
+12-24 02:09:44.496   559   582 W ziparchive: Unable to open '/data/app/~~LdBPS2DuUn4jLkXEtRCj0A==/br.com.kobbo.phup-R1bia--KJgMltJS3y1uGRg==/base.dm': No such file or directory
+12-24 02:09:44.499   559   582 I ActivityTaskManager: Displayed br.com.kobbo.phup/.MainActivity for user 0: +2s607ms
+12-24 02:09:44.649   559   578 D CoreBackPreview: Window{8c702b7 u0 Splash Screen br.com.kobbo.phup}: Setting back callback null
+12-24 02:09:44.651   559  1013 W InputManager-JNI: Input channel object '8c702b7 Splash Screen br.com.kobbo.phup (client)' was disposed without first being removed with the input manager!
+12-24 02:09:44.655   559   680 I ImeTracker: br.com.kobbo.phup:f67d728a: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false
+12-24 02:09:44.660   559   680 I ImeTracker: br.com.kobbo.phup:f67d728a: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-24 02:09:44.666  1365  1365 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=br.com.kobbo.phup, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[]}}, false)
+12-24 02:09:44.668   559  1013 W PackageConfigPersister: App-specific configuration not found for packageName: br.com.kobbo.phup and userId: 0
+12-24 02:09:48.843  7101  7233 D ProfileInstaller: Installing profile for br.com.kobbo.phup
+12-24 02:09:49.984  1556  1570 W gle.android.gms: ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~LdBPS2DuUn4jLkXEtRCj0A==/br.com.kobbo.phup-R1bia--KJgMltJS3y1uGRg==/base.apk' with 1 weak references
+
+Success FIM

@@ -125,7 +125,7 @@ def pos(p,l,pl,ended=False):
     x=os.urandom(12); c=p.chat(False)['id']; call('PUT',f"/chats/{c}/positions/{l['id']}",p.t,{'payload':b64(x+AESGCM(un(l['key'])).encrypt(x,json.dumps({'place':pl,'ended':ended}).encode(),l['id'].encode())),'seconds':800})
 def seen(p,l):
     for q in call('GET','/positions',p.t):
-        if q['id']==l['id']: r=un(q['payload']); o=json.loads(AESGCM(un(l['key'])).decrypt(r[:12],r[12:],l['id'].encode())); return round(o['place']['latitude'],4),round(o['place']['longitude'],4),o['ended'],round((now()-o['place']['at'])/1000)
+        if q['id']==l['id']: r=un(q['payload']); o=json.loads(AESGCM(un(l['key'])).decrypt(r[:12],r[12:],l['id'].encode())); return round(o['place']['latitude'],4),round(o['place']['longitude'],4),o.get('ended',False),round((now()-o['place']['at'])/1000)
 def geo(la,lo): adb('emu','geo','fix',str(lo),str(la))
 def inchat():
     if not has('Anexar'): start()
@@ -149,9 +149,9 @@ m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('ENVIAD
 # Localização da Bia
 l=dict(id=str(uuid.uuid4()),key=b64(os.urandom(32))); la,lo=-23.5614,-46.6560
 bia.say('Localização: x',False,location=dict(place=place(la,lo))); bia.say('Localização: x',False,location=dict(place=place(la,lo),until=now()+800000,**l)); time.sleep(25); shot('20-mapas-na-conversa')
-tap('Ver no mapa') if False else tap('Localização em tempo real'); time.sleep(15); shot('21-mapa')
+tap('Ver no mapa') if False else tap('Localização em tempo real'); time.sleep(15); shot('21-mapa'); print('GL',adb('shell','dumpsys SurfaceFlinger | grep GLES').decode()[:300]); print('MAPA',adb('shell',"logcat -d | grep -iE 'mbgl|maplibre' | tail -25").decode()[-3500:])
 for i in range(1,5): pos(bia,l,place(la+i*.0012,lo+i*.0012)); time.sleep(3)
-shot('22-andou'); adb('shell','input','swipe','540','1200','300','800','300'); time.sleep(2); shot('23-arrastou'); tap('Centralizar',True); time.sleep(3); shot('24-centralizou')
+shot('22-andou'); adb('shell','input','swipe','800','1500','300','1000','400'); time.sleep(2); shot('23-arrastou'); tap('Ir para a pessoa'); time.sleep(3); shot('24-centralizou')
 pos(bia,l,place(la+.006,lo+.006),True); time.sleep(3); shot('25-encerrou'); back(); time.sleep(4); shot('26-conversa')
 
 # A minha

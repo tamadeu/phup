@@ -14,6 +14,8 @@ App de conversas da Kobbo.
 - O nome do grupo viaja dentro das mensagens cifradas. O servidor conhece só os participantes, no máximo 50.
 - O servidor é uma fila: guarda o envelope cifrado e o apaga quando ele chega. **O histórico existe só no aparelho**, em SQLite.
 - Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até todas as pessoas da conversa baixarem, por no máximo 30 dias.
+- Um arquivo (até 100 MB) vai do mesmo jeito, em partes de 2 MB, para uma falha de rede não recomeçar tudo. Até 10 MB ele baixa sozinho; acima disso, espera um toque.
+- A localização em tempo real começa com uma mensagem cifrada, que leva uma chave própria. As posições seguintes não são mensagens: cada uma substitui a anterior no servidor, cifrada com essa chave, e some depois do prazo. O caminho percorrido não fica guardado.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
@@ -28,10 +30,12 @@ O que ela não cobre:
 
 - O Google sabe quando o aparelho recebe um aviso.
 - Pelo tamanho e pela sequência das mensagens, o servidor pode perceber que houve uma chamada, e o coturn vê os endereços IP, a hora e a duração das que passam por ele.
+- O servidor sabe que alguém mostra a localização, a quem e por quanto tempo, mas não onde.
+- Os mapas vêm do OpenFreeMap (dados do OpenStreetMap), que vê o endereço IP e a região pedida, sem saber de quem é a localização.
 - O servidor sabe quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens.
 - Quem está no grupo é o servidor que diz. Um servidor mal-intencionado poderia incluir alguém, mas não em segredo: a pessoa aparece na lista e em um aviso na conversa.
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
-- Sem o backup ligado, perder o aparelho é perder as conversas. As fotos e os áudios delas nunca entram no backup.
+- Sem o backup ligado, perder o aparelho é perder as conversas. As fotos, os áudios e os arquivos delas nunca entram no backup.
 - O servidor pode apagar o backup ou devolver um mais antigo, mas não abri-lo nem alterá-lo. A proteção depende da força da senha.
 - O projeto não passou por auditoria externa.
 
@@ -116,5 +120,6 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 3. Notificações, fotos e áudios (pronto)
 4. Grupos e Momentos (pronto)
 5. Chamadas de voz entre duas pessoas (pronto), depois com vídeo e em grupo
+6. Arquivos e localização em tempo real (pronto)
 
 As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).

@@ -54,7 +54,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back emulated
           script: python3 .ci/shots.py 2>&1 | tee /tmp/run.txt
       - run: |
           git config user.name ci && git config user.email ci@users.noreply.github.com

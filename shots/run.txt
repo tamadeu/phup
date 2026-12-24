@@ -1,0 +1,16 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+KLIPY 200 285228 b'RIFF$Z\x04\x00WEBP'
+KLIPY 200 16260 b'RIFF|?\x00\x00WEBP'
+KLIPY 200 4001918 b'GIF89a\xf2\x01\xf2\x01\xf7\x00'
+BIA ['😍🎂']
+NAO ACHEI 👋🏽
+NAO ACHEI Enviar
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 167, in <module>
+    m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('STICKER',a and {k:v for k,v in a[-1].items() if k!='key'},a and fetch(bia,a[-1])[8:12])
+                                                                                                                                              ~~~~~^^^^^^^^^^^
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 122, in fetch
+    for j in range(a['parts']):
+                   ~^^^^^^^^^
+KeyError: 'parts'

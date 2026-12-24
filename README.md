@@ -16,6 +16,7 @@ App de conversas da Kobbo.
 - Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até todas as pessoas da conversa baixarem, por no máximo 30 dias.
 - Um arquivo (até 100 MB) vai do mesmo jeito, em partes de 2 MB, para uma falha de rede não recomeçar tudo. Até 10 MB ele baixa sozinho; acima disso, espera um toque.
 - A localização em tempo real começa com uma mensagem cifrada, que leva uma chave própria. As posições seguintes não são mensagens: cada uma substitui a anterior no servidor, cifrada com essa chave, e some depois do prazo. O caminho percorrido não fica guardado.
+- Stickers e GIFs da galeria ou do teclado vão como as fotos. Um GIF da busca é diferente: o Klipy exige que cada aparelho o carregue direto dele, então a mensagem cifrada leva só o endereço, e quem abre a conversa mostra o próprio IP ao Klipy. O app recusa endereços de qualquer outro lugar.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
@@ -121,5 +122,6 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 4. Grupos e Momentos (pronto)
 5. Chamadas de voz entre duas pessoas (pronto), depois com vídeo e em grupo
 6. Arquivos e localização em tempo real (pronto)
+7. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
 
-As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
+Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).

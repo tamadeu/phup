@@ -59,18 +59,18 @@ def back(n=1):
 import subprocess
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from PIL import Image, ImageDraw
-def hold(label):
+def hold(label,last=False):
     for _ in range(8):
         m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
         if m:
-            a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); x,y=str((a+c)//2),str((b+d)//2); adb('shell','input','swipe',x,y,x,y,'900'); time.sleep(1.5); return
+            a,b,c,d=map(int,re.findall(r'\d+',m[-1 if last else 0].get('bounds'))); x,y=str((a+c)//2),str((b+d)//2); adb('shell','input','swipe',x,y,x,y,'900'); time.sleep(1.5); return
         time.sleep(1)
     print('NAO ACHEI (segurar)',label); shot('erro-'+label.replace(' ','_'))
 def has(t): return any(t in (e.get('text') or '') or t in (e.get('content-desc') or '') for e in nodes())
 def pick():
     time.sleep(3)
     for _ in range(8):
-        m=[e for e in nodes() if re.match(r'(Photo taken|Media item|Photo)',e.get('content-desc') or '')]
+        m=[e for e in nodes() if re.match(r'(Photo taken|Media item|Photo|GIF|Animated|Video)',e.get('content-desc') or '')]
         if m:
             a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); adb('shell','input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(3); return
         time.sleep(1)
@@ -158,16 +158,16 @@ g=gifbytes(); open('/tmp/bola.gif','wb').write(g); face('/tmp/rosto.jpg',(255,19
 for f in ('bola.gif','rosto.jpg'): adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Pictures/'+f)
 inchat(); attach2(bia,open('android/app/src/main/assets/stickers/01-oi.webp','rb').read(),'sticker',512,512); attach2(bia,g,'gif',320,240)
 bia.say('😂',False); bia.say('Oi 😂 gente',False); time.sleep(4); shot('01-recebidos'); shot('02-gif-se-mexe')
-tap('Emojis, stickers e GIFs'); time.sleep(3); shot('03-painel-emojis'); tap('😍'); tap('❤️',True) if False else tap('😘'); shot('04-digitou'); tap('Apagar letra'); shot('05-apagou'); tap('Buscar emoji'); typ('bolo'); time.sleep(1); shot('06-busca-emoji'); tap('🎂'); shot('07-escolheu'); tap('Limpar busca'); back(); time.sleep(1); shot('08-sem-teclado'); hold('👋') if has('👋') else None; tap('Enviar'); time.sleep(2); shot('09-enviou'); print('BIA',[x['text'] for x in raw(bia)])
+tap('Emojis, stickers e GIFs'); time.sleep(3); shot('03-painel-emojis'); tap('😍'); tap('❤️',True) if False else tap('😘'); shot('04-digitou'); tap('Apagar letra'); shot('05-apagou'); tap('Buscar emoji'); typ('bolo'); time.sleep(1); shot('06-busca-emoji'); tap('🎂'); shot('07-escolheu'); tap('Limpar busca'); back(); time.sleep(1); shot('08-sem-teclado'); tap('Enviar'); time.sleep(2); shot('09-enviou'); print('BIA',[x['text'] for x in raw(bia)])
 if not has('Stickers'): tap('Emojis, stickers e GIFs')
-tap('Pessoas'); time.sleep(1); shot('10-pessoas'); hold('👋'); shot('11-cores-de-pele'); tap('👋🏽'); shot('12-pele'); tap('Enviar'); time.sleep(1)
+tap('Pessoas'); time.sleep(1); shot('10-pessoas'); hold('👋',True); shot('11-cores-de-pele'); tap('👋🏽'); shot('12-pele'); tap('Enviar'); time.sleep(1)
 tap('Stickers'); time.sleep(2); shot('13-stickers'); tap('Sticker te amo') if has('Sticker te amo') else tap('Sticker obrigado'); time.sleep(3); shot('14-enviou-sticker')
 m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('STICKER',a and {k:v for k,v in a[-1].items() if k!='key'},a and fetch(bia,a[-1])[8:12])
 tap('Criar'); pick(); time.sleep(3); shot('15-recorte'); tap('Quadrado'); shot('16-quadrado'); tap('Círculo'); tap('Guardar'); time.sleep(2); shot('17-criado'); tap('Meu sticker'); time.sleep(3); shot('18-enviou-o-meu')
 tap('GIFs'); time.sleep(6); shot('19-gifs'); print('PEDIDOS',pedidos); tap('Search KLIPY'); typ('gato'); time.sleep(4); shot('20-busca-gif'); print('PEDIDOS',pedidos[1:]); back(); time.sleep(1); ns=[e for e in nodes() if e.get('content-desc')=='GIF' ]; print('GIFS NA TELA',len(ns)); tap('GIF',True); time.sleep(5); shot('21-enviou-gif'); print('GIF REMOTO',[x.get('gif') for x in raw(bia) if x.get('gif')])
-tap('GIF da galeria'); time.sleep(3); shot('22-seletor'); pick(); time.sleep(5); shot('23-gif-da-galeria'); a=[x['attachment'] for x in raw(bia) if x.get('attachment')]; print('GIF ARQUIVO',a and a[-1]['type'],a and fetch(bia,a[-1])==g)
+tap('GIF da galeria'); time.sleep(3); shot('22-seletor'); print('SELETOR',[e.get('content-desc') for e in nodes() if e.get('content-desc')]); pick(); time.sleep(5); shot('23-gif-da-galeria'); a=[x['attachment'] for x in raw(bia) if x.get('attachment')]; print('GIF ARQUIVO',a and a[-1]['type'],a and fetch(bia,a[-1])==g)
 back(); time.sleep(1); shot('24-painel-fechado'); tap('Mensagem'); time.sleep(2); shot('25-teclado'); tap('Emojis, stickers e GIFs'); time.sleep(2); shot('26-troca'); tap('Voltar ao teclado'); time.sleep(2); shot('27-volta'); typ('com teclado'); tap('Enviar'); time.sleep(1); shot('28-texto'); print('BIA',[x['text'] for x in raw(bia)][-1:]); back()
-attach2(bia,open('android/app/src/main/assets/stickers/11-affe.webp','rb').read(),'sticker',512,512); time.sleep(3); hold('Sticker'); shot('29-opcoes'); tap('Guardar nos meus stickers'); time.sleep(1); tap('Emojis, stickers e GIFs'); tap('Stickers'); time.sleep(2); shot('30-guardado'); back(); hold('Oi 😂 gente') if has('Oi 😂 gente') else hold('com teclado'); tap('Mais emojis'); time.sleep(2); shot('31-reagir'); back(); back(); shot('32-lista')
+attach2(bia,open('android/app/src/main/assets/stickers/11-affe.webp','rb').read(),'sticker',512,512); time.sleep(3); hold('Sticker',True); shot('29-opcoes'); tap('Guardar nos meus stickers'); time.sleep(1); tap('Emojis, stickers e GIFs'); tap('Stickers'); time.sleep(2); shot('30-guardado'); back(); hold('Oi 😂 gente') if has('Oi 😂 gente') else hold('com teclado'); tap('Mais emojis'); time.sleep(2); shot('31-reagir'); back(); back(); shot('32-lista')
 # Versão da loja: só abre, contra o servidor de verdade
 adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); time.sleep(8); shot('90-versao-da-loja'); print('TOPO',adb('shell','dumpsys activity activities | grep -m1 topResumed').decode(),adb('logcat','-d','-b','crash').decode()[-1500:],adb('shell','logcat -d | grep -E "kobbo.phup|dlopen|linker" | tail -25').decode()[-3000:])
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E')); print('Success FIM')

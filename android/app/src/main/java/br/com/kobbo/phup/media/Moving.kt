@@ -9,7 +9,10 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.view.View
 import android.widget.ImageView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -56,13 +59,20 @@ fun MovingPicture(source: String, description: String, modifier: Modifier = Modi
             value = result
             onLoad(result != null)
         }
-        AndroidView(
-            factory = { ImageView(it).apply { scaleType = if (crop) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER } },
-            modifier = modifier.semantics { contentDescription = description },
-        ) { view ->
-            if (view.drawable !== picture) {
-                view.setImageDrawable(picture)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) (picture as? AnimatedImageDrawable)?.start()
+        Box(modifier.semantics { contentDescription = description }) {
+            AndroidView(
+                factory = {
+                    ImageView(it).apply {
+                        scaleType = if (crop) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO // quem descreve é a caixa em volta
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) { view ->
+                if (view.drawable !== picture) {
+                    view.setImageDrawable(picture)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) (picture as? AnimatedImageDrawable)?.start()
+                }
             }
         }
     }

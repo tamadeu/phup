@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,8 +54,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +65,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -85,8 +91,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Tabs = listOf("Emojis", "Stickers", "GIFs")
 private const val STICKER_SIDE = 512
@@ -103,6 +111,16 @@ fun FunPanel(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
+    // Fechar o teclado encerra a busca, e o painel volta ao tamanho dele.
+    val focus = LocalFocusManager.current
+    val density = LocalDensity.current
+    val typing by rememberUpdatedState(WindowInsets.ime.getBottom(density) > 0)
+    LaunchedEffect(searching) {
+        if (!searching) return@LaunchedEffect
+        withTimeoutOrNull(2_000) { snapshotFlow { typing }.first { it } }
+        snapshotFlow { typing }.first { !it }
+        focus.clearFocus()
+    }
     // Com o teclado aberto para a busca, sobra pouco espaço para a conversa.
     Column(
         Modifier
@@ -124,6 +142,7 @@ fun FunPanel(
                         .clip(CircleShape)
                         .background(if (tab == index) PhupColors.Action else Color.Transparent)
                         .clickable(role = Role.Tab) {
+                            focus.clearFocus()
                             tab = index
                             searching = false
                         }

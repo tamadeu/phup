@@ -1,0 +1,56 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+MANIFESTO uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='android.permission.RECORD_AUDIO'
+uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.VIBRATE'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_PHONE_CALL'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_MICROPHONE'
+uses-permission: name='android.permission.MANAGE_OWN_CALLS'
+uses-permission: name='android.permission.BLUETOOTH' maxSdkVersion='30'
+uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'
+uses-permission: name='android.permission.ACCESS_FINE_LOCATION'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_LOCATION'
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='com.google.android.c2dm.permission.RECEIVE'
+uses-permission: name='br.com.kobbo.phup.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+  uses-feature-not-required: name='android.hardware.location'
+  uses-feature-not-required: name='android.hardware.location.gps'
+  uses-feature-not-required: name='android.hardware.location.network'
+  uses-feature-not-required: name='android.hardware.microphone'
+  uses-feature-not-required: name='android.hardware.wifi'
+  uses-feature: name='android.hardware.bluetooth'
+  uses-implied-feature: name='android.hardware.bluetooth' reason='requested android.permission.BLUETOOTH permission, and targetSdkVersion > 4'
+  uses-feature: name='android.hardware.faketouch'
+  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
+-rw-r--r-- 1 runner runner 96604441 Dec 24 00:39 release.apk
+
+RESTAM (6 do video) 7
+RESTAM (0) 0
+TOPO     topResumedActivity=ActivityRecord{bc47ff8 u0 com.google.android.apps.docs/com.google.android.apps.viewer.PdfViewerActivity t9}
+
+NAO ACHEI Anexar
+NAO ACHEI Arquivo
+NAO ACHEI video da praia.mp4
+NAO ACHEI Enviar
+ENVIADO []
+NAO ACHEI Centralizar
+NAO ACHEI Anexar
+NAO ACHEI Localização
+NAO ACHEI Permitir a localização
+NAO ACHEI While using the app
+NAO ACHEI 15 minutos
+CORPO []
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 157, in <module>
+    m=raw(bia); print('CORPO',[ (x['text'],{k:v for k,v in x['location'].items() if k!='key'}) for x in m if x.get('location')]); mine=[x['location'] for x in m if x.get('location')][-1]
+                                                                                                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^
+IndexError: list index out of range

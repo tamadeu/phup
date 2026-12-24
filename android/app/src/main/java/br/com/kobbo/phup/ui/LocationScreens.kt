@@ -106,7 +106,7 @@ private fun Content.Location.status(now: Long): String {
     }
     return when {
         !shared -> if (place.accuracy > 0) "Margem de ${place.accuracy.roundToInt()} m" else ""
-        isLive(now) -> "Atualizada $seen · até ${hourOf(until)}"
+        isLive(now) -> "${seen.replaceFirstChar { it.uppercase() }} · até ${hourOf(until)}"
         else -> "Encerrada"
     }
 }
@@ -316,14 +316,21 @@ fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onB
         )
         Column(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
-            horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (!following) {
-                RoundButton(
-                    PhupIcons.Target, "Centralizar", { following = true },
-                    Modifier.shadow(4.dp, CircleShape), background = Color.White, tint = PhupColors.Accent,
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Text(
+                    "© OpenStreetMap · OpenMapTiles · OpenFreeMap",
+                    Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.8f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PhupColors.Ink,
                 )
+                if (!following) {
+                    RoundButton(
+                        PhupIcons.Target, "Ir para a pessoa", { following = true },
+                        Modifier.shadow(4.dp, CircleShape), background = Color.White, tint = PhupColors.Accent,
+                    )
+                }
             }
             Row(
                 Modifier
@@ -379,6 +386,7 @@ private fun MapCanvas(start: Place, onMove: () -> Unit, onDrag: () -> Unit, onRe
             getMapAsync { map ->
                 map.uiSettings.isLogoEnabled = false
                 map.uiSettings.isCompassEnabled = false
+                map.uiSettings.isAttributionEnabled = false // está escrita acima do cartão
                 map.uiSettings.isTiltGesturesEnabled = false
                 map.moveCamera(CameraUpdateFactory.newLatLngZoom(start.toLatLng(), 14.0))
                 map.setStyle(Style.Builder().fromUri(MAP_STYLE))

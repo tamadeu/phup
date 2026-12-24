@@ -1,0 +1,33 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+ANTES ['Não lidas', 'Bia Nogueira', 'Recentes', 'Duda Reis', 'Dora Lima', 'Caio Duarte']
+TRES ['Fixadas', 'Bia Nogueira', 'Dora Lima', 'Caio Duarte', 'Recentes', 'Duda Reis']
+NOVA ['Fixadas', 'Bia Nogueira', 'Dora Lima', 'Caio Duarte', 'Não lidas', 'Duda Reis']
+DESAFIXOU ['Fixadas', 'Bia Nogueira', 'Caio Duarte', 'Não lidas', 'Duda Reis', 'Recentes', 'Dora Lima']
+TRABALHO ['Fixadas', 'Bia Nogueira', 'Caio Duarte']
+SEM CAIO ['Fixadas', 'Bia Nogueira']
+FAMILIA ['Dora Lima']
+TRABALHO COM DORA ['Fixadas', 'Bia Nogueira', 'Recentes', 'Dora Lima']
+AGENDA ['Choose a contact', 'B', 'Bianca_Trabalho']
+PERMISSAO 0
+
+TOPO     topResumedActivity=ActivityRecord{49f733b u0 com.google.android.contacts/com.google.android.apps.contacts.quickcontact.QuickContactActivity t8}
+
+LOJA b'Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 3338 ms\n'
+TOPO     topResumedActivity=ActivityRecord{103456 u0 br.com.kobbo.phup/.MainActivity t10}
+  beatinfo.DefaultHeartBeatController.lambda$registerHeartBeat$0$com-google-firebase-heartbeatinfo-DefaultHeartBeatController() for 102ms
+12-24 12:30:59.932   559  1975 D CoreBackPreview: Window{581518e u0 br.com.kobbo.phup/br.com.kobbo.phup.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@26a0466, mPriority=0, mIsAnimationCallback=false}
+12-24 12:31:00.313   559   579 W ziparchive: Unable to open '/data/app/~~c5Z8_i0hsJoVmnhdcNDzRQ==/br.com.kobbo.phup-utKECxXs8Ub9YUCYd4cQgw==/base.dm': No such file or directory
+12-24 12:31:00.326   559   579 I ActivityTaskManager: Displayed br.com.kobbo.phup/.MainActivity for user 0: +2s507ms
+12-24 12:31:00.358   559  1142 W InputManager-JNI: Input channel object '335858c Splash Screen br.com.kobbo.phup (client)' was disposed without first being removed with the input manager!
+12-24 12:31:00.365   559   645 D CoreBackPreview: Window{335858c u0 Splash Screen br.com.kobbo.phup EXITING}: Setting back callback null
+12-24 12:31:00.402   559   680 I ImeTracker: br.com.kobbo.phup:63c27d1c: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false
+12-24 12:31:00.402   559   680 I ImeTracker: br.com.kobbo.phup:63c27d1c: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-24 12:31:00.410  1369  1369 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=br.com.kobbo.phup, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[]}}, false)
+12-24 12:31:00.414   559   645 W PackageConfigPersister: App-specific configuration not found for packageName: br.com.kobbo.phup and userId: 0
+12-24 12:31:00.605  6953  6981 W .com.kobbo.phup: Long monitor contention with owner TAG (6987) at com.google.android.gms.tasks.Task com.google.firebase.messaging.RequestDeduplicator.getOrStartGetTokenRequest(java.lang.String, com.google.firebase.messaging.RequestDeduplicator$GetTokenRequest)(RequestDeduplicator.java:77) waiters=0 in com.google.android.gms.tasks.Task com.google.firebase.messaging.RequestDeduplicator.getOrStartGetTokenRequest(java.lang.String, com.google.firebase.messaging.RequestDeduplicator$GetTokenRequest) for 951ms
+12-24 12:31:05.096  6953  7014 D ProfileInstaller: Installing profile for br.com.kobbo.phup
+12-24 12:31:05.865  1381  1387 W gle.android.gms: ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~HYvPaN_HDNArb9Pt6elu0A==/br.com.kobbo.phup-iM7HPw5DQL4-5N_CXVnCZg==/base.apk' with 1 weak references
+12-24 12:31:05.868  1381  1387 W gle.android.gms: ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~c5Z8_i0hsJoVmnhdcNDzRQ==/br.com.kobbo.phup-utKECxXs8Ub9YUCYd4cQgw==/base.apk' with 1 weak references
+
+Success FIM

@@ -119,7 +119,7 @@ def attach(p,data,name,group=False):
     p.say('Arquivo: '+name,group,attachment=dict(type='file',id=i,key=b64(k),name=name,size=len(data),parts=n))
 def fetch(p,a):
     c=p.chat(False)['id']; out=b''
-    for j in range(a['parts']):
+    for j in range(a.get('parts',1)):
         q=part(a['id'],j); r=u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",headers={'authorization':'Bearer '+p.t})).read(); out+=AESGCM(un(a['key'])).decrypt(r[:12],r[12:],q.encode())
     return out
 def place(la,lo): return dict(latitude=la,longitude=lo,accuracy=9.0,at=now())

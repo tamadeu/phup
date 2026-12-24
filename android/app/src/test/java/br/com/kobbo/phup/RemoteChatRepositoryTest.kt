@@ -12,6 +12,7 @@ import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Candidate
 import br.com.kobbo.phup.data.ChatApi
 import br.com.kobbo.phup.data.ChatDto
+import br.com.kobbo.phup.data.ChatList
 import br.com.kobbo.phup.data.ChatStore
 import br.com.kobbo.phup.data.ClaimDto
 import br.com.kobbo.phup.data.Content
@@ -27,6 +28,7 @@ import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.MemberDto
 import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.PackageDto
+import br.com.kobbo.phup.data.PhoneContact
 import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.PositionDto
 import br.com.kobbo.phup.data.RelayDto
@@ -81,9 +83,14 @@ private class MemoryStore : ChatStore {
     private var backup = StoredBackup()
     private var moments = StoredMoments()
     private var scheduled = emptyList<StoredScheduled>()
+    private var lists = emptyList<ChatList>()
     var restoring = false
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled)
+    override fun saveLists(lists: List<ChatList>) {
+        this.lists = lists
+    }
+
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists)
 
     override fun saveScheduled(scheduled: List<StoredScheduled>) {
         this.scheduled = scheduled
@@ -1908,5 +1915,73 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf(RemoteGif("https://static.klipy.com/md.webp", 498, 249, "https://static1.klipy.com/sm.webp")), page.gifs)
         assertTrue(page.more)
         assertEquals(0, GifSearch.parse("""{"result":false}""").gifs.size)
+    }
+
+    @Test
+    fun `fixa ate tres e o nome da agenda vale tambem nos grupos`() = runTest {
+        val (ana, beto) = phones()
+        val group = ana.repository.createGroup("Praia", listOf("beto"))
+        val other = ana.repository.createGroup("Serra", listOf("beto"))
+        val self = ana.repository.openSelfChat()
+        beto.say("oi", group)
+        runCurrent()
+        for (id in listOf(CHAT, group, other)) assertTrue(ana.repository.setPinned(id, true))
+        assertFalse(ana.repository.setPinned(self, true))
+        assertTrue(ana.repository.setPinned(group, true)) // de novo, não conta duas vezes
+        assertTrue(ana.repository.setPinned(other, false))
+        assertTrue(ana.repository.setPinned(self, true))
+        ana.repository.clearChat(self)
+        runCurrent()
+        ana.repository.openSelfChat()
+        runCurrent()
+        assertEquals(setOf(CHAT, group), ana.repository.chats.value.filter { it.pinned }.map { it.contact.id }.toSet())
+
+        val own = ana.chat(CHAT).contact.name
+        ana.repository.linkPhoneContact(CHAT, PhoneContact("content://contatos/1", " Betinho da Praia "))
+        runCurrent()
+        val contact = ana.chat(CHAT).contact
+        assertEquals("Betinho da Praia", contact.name)
+        assertEquals(own, contact.ownName)
+        assertTrue(contact.matches("betinho") && contact.matches(own) && !contact.matches("caio"))
+        assertEquals("Betinho da Praia", ana.chat(group).messages.last().author)
+        assertTrue(ana.chat(group).group!!.members.any { it.name == "Betinho da Praia" })
+        // O apelido é meu: a outra pessoa não o recebe.
+        ana.say("tudo bem?", group)
+        runCurrent()
+        assertTrue(beto.repository.chats.value.none { "Betinho" in it.toString() })
+        ana.repository.linkPhoneContact(CHAT, null)
+        runCurrent()
+        assertEquals(own, ana.chat(CHAT).contact.name)
+    }
+
+    @Test
+    fun `listas fixadas e contatos sobrevivem a reabrir e ao backup`() = runTest {
+        val (ana, _) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.repository.saveList(ChatList("l1", "  Família  ", setOf(CHAT)))
+        ana.repository.saveList(ChatList("l2", "   "))
+        ana.repository.saveList(ChatList("l3", "Trabalho"))
+        ana.repository.deleteList("l3")
+        ana.repository.setPinned(CHAT, true)
+        ana.repository.linkPhoneContact(CHAT, PhoneContact("content://contatos/1", "Betinho"))
+        ana.repository.enableBackup(password)
+        val lists = listOf(ChatList("l1", "Família", setOf(CHAT)))
+        assertEquals(lists, ana.repository.lists.value)
+        ana.scope.cancel()
+        val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api)
+        runCurrent()
+        assertEquals(lists, reaberto.repository.lists.value)
+        assertTrue(reaberto.chat(CHAT).pinned)
+
+        val novo = Phone(this, server, "ana", "a2")
+        runCurrent()
+        novo.repository.saveList(ChatList("l9", "Daqui"))
+        novo.store.restoring = true
+        assertTrue(novo.repository.restoreBackup(password))
+        runCurrent()
+        assertEquals(listOf("Daqui", "Família"), novo.repository.lists.value.map { it.name })
+        assertTrue(novo.chat(CHAT).pinned)
+        assertEquals("Betinho", novo.chat(CHAT).contact.name)
     }
 }

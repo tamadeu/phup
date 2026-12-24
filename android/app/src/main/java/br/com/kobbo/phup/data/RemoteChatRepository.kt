@@ -113,6 +113,7 @@ class RemoteChatRepository(
     private var storedBackup: StoredBackup
     private val storedMoments: MutableStateFlow<StoredMoments>
     private val storedScheduled: MutableStateFlow<List<StoredScheduled>>
+    private val _lists: MutableStateFlow<List<ChatList>>
 
     init {
         val saved = store.load()
@@ -120,6 +121,7 @@ class RemoteChatRepository(
         storedBackup = saved.backup
         storedMoments = MutableStateFlow(saved.moments)
         storedScheduled = MutableStateFlow(saved.scheduled)
+        _lists = MutableStateFlow(saved.lists)
         if (saved.deviceId == deviceId) {
             device = Device.load(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -482,6 +484,42 @@ class RemoteChatRepository(
         return chat.id
     }
 
+    // Organizar
+
+    override fun setPinned(chatId: String, pinned: Boolean): Boolean = synchronized(this) {
+        if (pinned && stored.value.count { it.pinnedAt > 0 && it.id != chatId } >= MAX_PINNED) return false
+        commit(chatId) { it.copy(pinnedAt = if (pinned) clock() else 0) }
+        true
+    }
+
+    override val lists: StateFlow<List<ChatList>> get() = _lists
+
+    override fun saveList(list: ChatList) = keepLists { all ->
+        val clean = list.copy(name = list.name.trim().take(MAX_LIST_NAME))
+        when {
+            clean.name.isEmpty() -> all
+            all.any { it.id == clean.id } -> all.map { if (it.id == clean.id) clean else it }
+            else -> (all + clean).take(MAX_LISTS)
+        }
+    }
+
+    override fun deleteList(id: String) = keepLists { all -> all.filter { it.id != id } }
+
+    private fun keepLists(change: (List<ChatList>) -> List<ChatList>) = synchronized(this) {
+        val after = change(_lists.value)
+        store.saveLists(after)
+        _lists.value = after
+    }
+
+    override fun linkPhoneContact(chatId: String, phone: PhoneContact?) {
+        val name = phone?.name?.trim()?.take(60)
+        if (phone != null && name.isNullOrEmpty()) return
+        commit(chatId) { if (it.group || it.isSelf) it else it.copy(phone = phone?.copy(name = name!!)) }
+    }
+
+    /** O nome da agenda, pelo id da pessoa. Vale também nos grupos. */
+    private fun phoneNames() = stored.value.mapNotNull { chat -> chat.phone?.let { phone -> chat.peer?.id?.let { it to phone.name } } }.toMap()
+
     override suspend fun createGroup(title: String, usernames: List<String>): String {
         val chat = syncing.withLock {
             api.createGroup(newGroupId, usernames).also { addChat(it, invited = false) }
@@ -607,7 +645,7 @@ class RemoteChatRepository(
             val old = find(chatId) ?: return@launch
             val shares = toSharing(listOf(old)).map { it.messageId }
             old.messages.forEach { if (it.key in shares) quit(chatId, it) }
-            commit(chatId) { it.copy(messages = emptyList(), hidden = !it.group || it.left) }
+            commit(chatId) { it.copy(messages = emptyList(), hidden = !it.group || it.left, pinnedAt = if (!it.group || it.left) 0 else it.pinnedAt) }
             old.messages.forEach { discard(chatId, it) }
         }
     }
@@ -811,7 +849,7 @@ class RemoteChatRepository(
             is EventDto.Typing -> {
                 typingTimeouts.remove(event.chatId)?.cancel()
                 val chat = find(event.chatId) ?: return
-                val label = if (chat.group) "${chat.nameOf(event.userId).substringBefore(' ')} está digitando" else "digitando"
+                val label = if (chat.group) "${chat.named(phoneNames()).nameOf(event.userId).substringBefore(' ')} está digitando" else "digitando"
                 _typing.update { it + (event.chatId to label) }
                 typingTimeouts[event.chatId] = scope.launch {
                     delay(5_000)
@@ -1665,7 +1703,7 @@ class RemoteChatRepository(
     /** Só passa a valer neste aparelho depois que o servidor confirma. */
     private suspend fun saveBackup(backup: StoredBackup) = backingUp.withLock {
         val key = backup.key ?: return@withLock
-        val content = BackupContent(clock(), stored.value.map { it.toBackup() }, portraitsForBackup())
+        val content = BackupContent(clock(), stored.value.map { it.toBackup() }, portraitsForBackup(), _lists.value)
         val file = BackupFile.seal(backup.header!!, key, user.id, content)
         if (file.size > BackupFile.MAX_SIZE) throw ApiException(413, "backup_too_big", "O histórico passou do tamanho que o servidor aceita.")
         api.saveBackup(file)
@@ -1712,8 +1750,12 @@ class RemoteChatRepository(
             commitAll { all ->
                 val local = all.associateBy { it.id }
                 val old = content.chats.map { it.restore(local[it.chat.id]) }
-                all.filter { chat -> old.none { it.id == chat.id } } + old
+                val merged = all.filter { chat -> old.none { it.id == chat.id } } + old
+                // Juntar os dois lados pode passar do limite: ficam as fixadas há mais tempo.
+                val pinned = merged.filter { it.pinnedAt > 0 }.sortedBy { it.pinnedAt }.take(MAX_PINNED).map { it.id }
+                merged.map { if (it.pinnedAt > 0 && it.id !in pinned) it.copy(pinnedAt = 0) else it }
             }
+            keepLists { mergeLists(it, content.lists) }
             content.photos.forEach { (id, photo) -> keepPhoto(id, photo.jpeg, photo.at) }
             keepBackup(StoredBackup(key, BackupFile.header(file), content.createdAt, decided = true))
             // Confere com o servidor em que grupos esta conta ainda está.
@@ -1750,6 +1792,8 @@ class RemoteChatRepository(
             titleAt = maxOf(chat.titleAt, local.titleAt),
             hidden = chat.hidden && here.isEmpty(),
             groupPhotoMine = chat.groupPhotoMine,
+            pinnedAt = if (local.pinnedAt > 0) local.pinnedAt else chat.pinnedAt,
+            phone = local.phone ?: chat.phone,
         )
     }
 
@@ -1818,31 +1862,33 @@ class RemoteChatRepository(
 
     private fun toProfile() = Profile(user.name.orEmpty(), user.username, photo = photoPath(user.id))
 
-    private fun toChats(all: List<StoredChat>): List<Chat> = all
+    private fun toChats(all: List<StoredChat>, names: Map<String, String> = phoneNames()): List<Chat> = all
         .sortedByDescending { it.lastActivity }
-        .map { chat ->
+        .map { original ->
+            val chat = original.named(names)
             val messages = chat.messages.filter { !it.kind.isSilent }.map { toMessage(chat, it) }
             Chat(
-                contact = toContact(chat),
+                contact = toContact(original),
                 messages = messages,
                 listTime = messages.lastOrNull()?.sentAt
                     ?.let { if (day(it) == "Hoje") time(it) else day(it) }.orEmpty(),
                 unread = chat.unread,
                 firstUnread = chat.firstUnread,
                 group = if (chat.group) toGroupInfo(chat) else null,
+                pinned = chat.pinnedAt > 0,
             )
         }
 
     private fun toContact(chat: StoredChat): Contact = when {
         chat.isSelf -> Contact(chat.id, "${user.name.orEmpty()} (você)", avatar = null, isSelf = true, photo = photoPath(user.id))
         chat.group -> {
-            val names = chat.members.filter { it.active }.joinToString { it.label.substringBefore(' ') }
+            val names = chat.named(phoneNames()).members.filter { it.active }.joinToString { it.label.substringBefore(' ') }
             Contact(chat.id, chat.title.ifEmpty { names }.ifEmpty { "Grupo" }, avatar = null, isGroup = true, photo = photoPath(chat.id))
         }
         else -> Contact(
-            chat.id, chat.peer?.run { name ?: username }.orEmpty(), avatar = null,
+            chat.id, chat.phone?.name ?: chat.peer?.run { name ?: username }.orEmpty(), avatar = null,
             username = chat.peer?.username, photo = chat.peer?.id?.takeIf { !chat.gone }?.let(::photoPath),
-            blocked = chat.blocked, gone = chat.gone,
+            blocked = chat.blocked, gone = chat.gone, phone = chat.phone, ownName = chat.peer?.name,
         )
     }
 

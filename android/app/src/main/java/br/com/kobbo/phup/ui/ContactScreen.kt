@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,9 @@ fun ContactScreen(
     var clearing by rememberSaveable { mutableStateOf(false) }
     var blocking by rememberSaveable { mutableStateOf(false) }
     var reporting by rememberSaveable { mutableStateOf(false) }
+    var unlinking by rememberSaveable { mutableStateOf(false) }
+    val link = rememberLinkContact { repository.linkPhoneContact(chatId, it) }
+    val context = LocalContext.current
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     val inCommon = if (contact.username == null) {
         emptyList()
@@ -88,7 +92,9 @@ fun ContactScreen(
                         modifier = Modifier.padding(top = 10.dp),
                     )
                     contact.username?.let {
-                        Text("@$it", style = MaterialTheme.typography.bodyLarge, color = PhupColors.OnHeaderMuted)
+                        // Com o nome da agenda no lugar, o que a pessoa escolheu continua à vista: é ele que os outros conhecem.
+                        val own = contact.ownName.takeIf { name -> contact.phone != null && name != contact.name }
+                        Text(listOfNotNull(own, "@$it").joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = PhupColors.OnHeaderMuted, textAlign = TextAlign.Center)
                     }
                 }
                 SharedPhotos(chat) { path, caption -> viewing = path to caption }
@@ -97,6 +103,18 @@ fun ContactScreen(
                         SectionTitle(if (inCommon.size == 1) "1 grupo em comum" else "${inCommon.size} grupos em comum")
                         Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
                             inCommon.forEach { group -> GroupRow(group) { onOpenChat(group.contact.id) } }
+                        }
+                    }
+                }
+                if (!contact.isSelf && !repository.demo) {
+                    Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
+                        val phone = contact.phone
+                        if (phone == null) {
+                            ActionRow(PhupIcons.Person, "Vincular a um contato do celular", onClick = link)
+                        } else {
+                            ActionRow(PhupIcons.Person, "Ver nos contatos do celular") { openPhoneContact(context, phone) }
+                            ActionRow(PhupIcons.Pencil, "Trocar o contato", onClick = link)
+                            ActionRow(PhupIcons.Close, "Desvincular") { unlinking = true }
                         }
                     }
                 }
@@ -118,6 +136,17 @@ fun ContactScreen(
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
     }
     if (showingCode) SecurityDialog(contact.name, repository.securityCode(chatId)) { showingCode = false }
+    if (unlinking) {
+        ConfirmDialog(
+            title = "Desvincular?",
+            text = "O Phup volta a mostrar ${contact.ownName ?: "@${contact.username}"}. O contato do celular não muda.",
+            action = "Desvincular",
+            onDismiss = { unlinking = false },
+        ) {
+            repository.linkPhoneContact(chatId, null)
+            unlinking = false
+        }
+    }
     if (blocking) BlockDialog(contact, repository) { blocking = false }
     if (reporting) {
         ReportSheet(repository, chatId, contact.name, canBlock = contact.reachable) { reporting = false }

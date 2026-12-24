@@ -90,6 +90,20 @@ interface ChatRepository {
     fun setGroupPhoto(chatId: String, jpeg: ByteArray?)
     fun setMyPhoto(jpeg: ByteArray?)
 
+    // Organizar. Tudo fica só neste aparelho e no backup.
+
+    /** `false` se já há [MAX_PINNED] fixadas. */
+    fun setPinned(chatId: String, pinned: Boolean): Boolean
+
+    val lists: StateFlow<List<ChatList>>
+
+    /** Cria a lista ou troca a que tem o mesmo id. */
+    fun saveList(list: ChatList)
+    fun deleteList(id: String)
+
+    /** Só em conversas a dois. `null` desfaz. */
+    fun linkPhoneContact(chatId: String, phone: PhoneContact?)
+
     // Segurança
 
     /** Só em conversas a dois. A outra pessoa não é avisada. */

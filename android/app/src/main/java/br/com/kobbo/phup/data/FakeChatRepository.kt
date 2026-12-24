@@ -104,6 +104,16 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         updateChat(chatId) { it.copy(contact = it.contact.copy(blocked = blocked)) }
     }
 
+    override fun setPinned(chatId: String, pinned: Boolean) = false
+
+    override val lists = MutableStateFlow(emptyList<ChatList>())
+
+    override fun saveList(list: ChatList) = Unit
+
+    override fun deleteList(id: String) = Unit
+
+    override fun linkPhoneContact(chatId: String, phone: PhoneContact?) = Unit
+
     override suspend fun report(report: ReportDraft) = Unit
 
     override suspend fun relay(): RelayDto = error("indisponível na demonstração")

@@ -1,5 +1,6 @@
 package br.com.kobbo.phup.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -27,11 +28,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +57,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,11 +66,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.Call
 import br.com.kobbo.phup.data.CallDirection
 import br.com.kobbo.phup.data.Chat
+import br.com.kobbo.phup.data.ChatList
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Delivery
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.MAX_LISTS
+import br.com.kobbo.phup.data.MAX_PINNED
 import br.com.kobbo.phup.data.Profile
 import br.com.kobbo.phup.push.Notifier
 
@@ -80,6 +88,8 @@ fun HomeScreen(
     onPrivacy: () -> Unit,
     onNewGroup: () -> Unit,
     onLogout: (() -> Unit)?,
+    /** Sem id, cria uma lista; a conversa já entra marcada. */
+    onEditList: (id: String?, chat: String?) -> Unit,
     onOpenMoment: (String) -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
@@ -87,6 +97,7 @@ fun HomeScreen(
     val moments by repository.moments.collectAsStateWithLifecycle()
     val calls by repository.calls.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
+    val lists by repository.lists.collectAsStateWithLifecycle()
     var attaching by rememberSaveable { mutableStateOf(false) }
     var newMoment by remember { mutableStateOf<FileDraft?>(null) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { newMoment = it })
@@ -102,7 +113,8 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
             when (tab) {
                 Tab.Chats -> ChatsTab(
-                    chats, typing, onOpenChat,
+                    chats, typing, lists, onOpenChat,
+                    onEditList = { id: String? -> onEditList(id, null) }.takeIf { !repository.demo },
                     onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
                     onCamera = { if (repository.demo) context.notReady() else attaching = true },
                 )
@@ -129,7 +141,19 @@ fun HomeScreen(
     }
 
     chats.find { it.contact.id == optionsFor }?.let { chat ->
-        ChatOptions(chat, onDismiss = { optionsFor = null }) { repository.clearChat(chat.contact.id) }
+        ChatOptions(
+            chat, lists,
+            onDismiss = { optionsFor = null },
+            onPin = {
+                if (!repository.setPinned(chat.contact.id, !chat.pinned)) {
+                    Toast.makeText(context, "Só cabem $MAX_PINNED conversas fixadas. Desafixe uma antes.", Toast.LENGTH_LONG).show()
+                }
+            },
+            onList = { list, inside ->
+                repository.saveList(list.copy(chats = if (inside) list.chats + chat.contact.id else list.chats - chat.contact.id))
+            },
+            onNewList = { onEditList(null, chat.contact.id) },
+        ) { repository.clearChat(chat.contact.id) }
     }
     if (picking) {
         ContactPicker(
@@ -188,11 +212,27 @@ private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, conte
 // Conversas
 
 @Composable
-private fun ChatsTab(chats: List<Chat>, typing: Map<String, String>, onOpenChat: (String) -> Unit, onOptions: ((String) -> Unit)?, onCamera: () -> Unit) {
+private fun ChatsTab(
+    chats: List<Chat>,
+    typing: Map<String, String>,
+    lists: List<ChatList>,
+    onOpenChat: (String) -> Unit,
+    onEditList: ((String?) -> Unit)?,
+    onOptions: ((String) -> Unit)?,
+    onCamera: () -> Unit,
+) {
+    var selected by rememberSaveable { mutableStateOf(ALL) }
+    val list = lists.find { it.id == selected }
     var query by rememberSaveable { mutableStateOf("") }
-    val visible = chats.filter { it.contact.name.contains(query.trim(), ignoreCase = true) }
-    val (unread, others) = visible.partition { it.unread > 0 }
-    val sections = listOf("Não lidas" to unread, "Recentes" to others).filter { it.second.isNotEmpty() }
+    val listed = when {
+        list != null -> chats.filter { it.contact.id in list.chats }
+        selected == GROUPS -> chats.filter { it.contact.isGroup }
+        else -> chats
+    }
+    val visible = listed.filter { it.contact.matches(query) }
+    val (pinned, loose) = visible.partition { it.pinned }
+    val (unread, others) = loose.partition { it.unread > 0 }
+    val sections = listOf("Fixadas" to pinned, "Não lidas" to unread, "Recentes" to others).filter { it.second.isNotEmpty() }
 
     TabPage(
         header = {
@@ -206,16 +246,17 @@ private fun ChatsTab(chats: List<Chat>, typing: Map<String, String>, onOpenChat:
                     RoundButton(PhupIcons.Camera, "Novo momento", onCamera, background = PhupColors.Field)
                 }
                 SearchField(query) { query = it }
+                if (onEditList != null && chats.isNotEmpty()) ListChips(chats, lists, list?.id ?: selected.takeIf { it == GROUPS } ?: ALL, { selected = it }, onEditList)
             }
         },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
-            for ((title, list) in sections) {
+            for ((title, group) in sections) {
                 // Sem nada por ler, um título só repetiria o óbvio.
-                if (unread.isNotEmpty()) {
+                if (unread.isNotEmpty() || pinned.isNotEmpty()) {
                     item(key = title) { SectionTitle(title, Modifier.animateItem().padding(start = 12.dp, end = 12.dp, top = 4.dp)) }
                 }
-                items(list, key = { it.contact.id }) { chat ->
+                items(group, key = { it.contact.id }) { chat ->
                     Box(
                         Modifier
                             .animateItem()
@@ -232,6 +273,8 @@ private fun ChatsTab(chats: List<Chat>, typing: Map<String, String>, onOpenChat:
                     EmptyText(
                         if (chats.isEmpty()) {
                             "Suas conversas aparecem aqui. Toque em + e escreva o usuário de alguém."
+                        } else if (listed.isEmpty()) {
+                            if (list != null) "Esta lista está vazia. Toque nela de novo para escolher as conversas." else "Você ainda não está em nenhum grupo."
                         } else {
                             "Nenhuma conversa com esse nome."
                         },
@@ -294,7 +337,16 @@ fun ClearChatDialog(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) {
 /** Aparece ao segurar uma conversa da lista. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatOptions(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) {
+private fun ChatOptions(
+    chat: Chat,
+    lists: List<ChatList>,
+    onDismiss: () -> Unit,
+    onPin: () -> Unit,
+    onList: (ChatList, inside: Boolean) -> Unit,
+    onNewList: () -> Unit,
+    onClear: () -> Unit,
+) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     if (confirming) {
         ClearChatDialog(chat, onDismiss, onClear)
@@ -307,6 +359,32 @@ private fun ChatOptions(chat: Chat, onDismiss: () -> Unit, onClear: () -> Unit) 
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            if (choosing) {
+                lists.forEach { list ->
+                    val inside = chat.contact.id in list.chats
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(inside, role = Role.Checkbox) { onList(list, it) }.heightIn(min = 48.dp).padding(start = 16.dp, end = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(PhupIcons.Lists, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(20.dp))
+                        Text(list.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Checkbox(inside, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = PhupColors.Accent))
+                    }
+                }
+                if (lists.size < MAX_LISTS) {
+                    ActionRow(PhupIcons.Plus, "Nova lista") {
+                        onDismiss()
+                        onNewList()
+                    }
+                }
+                return@Column
+            }
+            ActionRow(PhupIcons.Thumbtack, if (chat.pinned) "Desafixar" else "Fixar no topo") {
+                onPin()
+                onDismiss()
+            }
+            ActionRow(PhupIcons.Lists, "Listas") { choosing = true }
             ActionRow(PhupIcons.Trash, clearLabel(chat), danger = true) { confirming = true }
         }
     }
@@ -335,6 +413,7 @@ private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onCli
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (chat.pinned) Icon(PhupIcons.Thumbtack, contentDescription = "Fixada", tint = PhupColors.Muted, modifier = Modifier.size(14.dp))
                 Text(
                     chat.listTime,
                     style = MaterialTheme.typography.labelMedium,

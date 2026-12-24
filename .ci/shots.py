@@ -108,68 +108,31 @@ def raw(p):
 
 
 
-import hashlib
-def part(i,j): return i if j==0 else str(uuid.UUID(bytes=hashlib.md5(f"{i}/{j}".encode()).digest(),version=3))
-PART=2*1024*1024
-def attach(p,data,name,group=False):
-    k=os.urandom(32); i=str(uuid.uuid4()); c=p.chat(group)['id']; n=max(1,-(-len(data)//PART))
-    for j in range(n):
-        d=data[j*PART:(j+1)*PART]; q=part(i,j); x=os.urandom(12)
-        u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",method='PUT',data=x+AESGCM(k).encrypt(x,d,q.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
-    p.say('Arquivo: '+name,group,attachment=dict(type='file',id=i,key=b64(k),name=name,size=len(data),parts=n))
-def fetch(p,a):
-    c=p.chat(False)['id']; out=b''
-    for j in range(a.get('parts',1)):
-        q=part(a['id'],j); r=u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",headers={'authorization':'Bearer '+p.t})).read(); out+=AESGCM(un(a['key'])).decrypt(r[:12],r[12:],q.encode())
-    return out
-def place(la,lo): return dict(latitude=la,longitude=lo,accuracy=9.0,at=now())
-def pos(p,l,pl,ended=False):
-    x=os.urandom(12); c=p.chat(False)['id']; call('PUT',f"/chats/{c}/positions/{l['id']}",p.t,{'payload':b64(x+AESGCM(un(l['key'])).encrypt(x,json.dumps({'place':pl,'ended':ended}).encode(),l['id'].encode())),'seconds':800})
-def seen(p,l):
-    for q in call('GET','/positions',p.t):
-        if q['id']==l['id']: r=un(q['payload']); o=json.loads(AESGCM(un(l['key'])).decrypt(r[:12],r[12:],l['id'].encode())); return round(o['place']['latitude'],4),round(o['place']['longitude'],4),o.get('ended',False),round((now()-o['place']['at'])/1000)
-def geo(la,lo): adb('emu','geo','fix',str(lo),str(la))
-def inchat():
-    if not has('Anexar'): start()
-    if not has('Anexar'): tap('Bia Nogueira'); time.sleep(2)
-def left(): return db('select count(*) from files')
 
-# Klipy de mentira, com imagens de verdade
-import threading,http.server
-K='https://static.klipy.com/ii/'; ims=[K+'935d7ab9d8c6202580a668421940ec81/14/af/eUbp2uNc.webp',K+'ffd4ac143e6335ac68951b787d3c1902/e8/3a/ymgvNqpC.webp',K+'935d7ab9d8c6202580a668421940ec81/14/af/um0L4dFH.gif']; pedidos=[]
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(h):
-        pedidos.append(h.path); f=lambda x:{('gif' if x.endswith('gif') else 'webp'):{'url':x,'width':498,'height':400}}
-        b=json.dumps({'result':True,'data':{'data':[{'file':{'md':f(x),'sm':f(x)}} for x in ims],'has_next':False}}).encode(); h.send_response(200); h.send_header('content-type','application/json'); h.end_headers(); h.wfile.write(b)
-    def log_message(*a): pass
-threading.Thread(target=http.server.HTTPServer(('0.0.0.0',9000),H).serve_forever,daemon=True).start()
-for x in ims:
-    try: r=u.urlopen(u.Request(x,headers={'user-agent':'okhttp/4'})); d=r.read(); print('KLIPY',r.status,len(d),d[:12])
-    except Exception as e: print('KLIPY',e)
-from io import BytesIO
-def gifbytes():
-    fs=[]
-    for a in range(12):
-        im=Image.new('RGB',(320,240),(255,194,74)); d=ImageDraw.Draw(im); d.ellipse([20+a*18,90,80+a*18,150],fill=(200,67,28)); fs.append(im)
-    b=BytesIO(); fs[0].save(b,'GIF',save_all=True,append_images=fs[1:],duration=90,loop=0); return b.getvalue()
-def attach2(p,data,t,w,h):
-    k=os.urandom(32); i=str(uuid.uuid4()); c=p.chat(False)['id']; x=os.urandom(12)
-    u.urlopen(u.Request(API+f"/chats/{c}/files/{i}",method='PUT',data=x+AESGCM(k).encrypt(x,data,i.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
-    p.say(t+'\nAtualize',False,attachment=dict(type=t,id=i,key=b64(k),width=w,height=h,size=len(data),parts=1))
-g=gifbytes(); open('/tmp/bola.gif','wb').write(g); face('/tmp/rosto.jpg',(255,194,74),(240,190,150),(60,30,20)); adb('push','/tmp/bola.gif','/sdcard/Pictures/bola.gif'); adb('push','/tmp/rosto.jpg','/sdcard/Pictures/rosto.jpg')
-for f in ('bola.gif','rosto.jpg'): adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Pictures/'+f)
-inchat(); attach2(bia,open('android/app/src/main/assets/stickers/01-oi.webp','rb').read(),'sticker',512,512); attach2(bia,g,'gif',320,240)
-bia.say('😂',False); bia.say('Oi 😂 gente',False); time.sleep(4); shot('01-recebidos'); shot('02-gif-se-mexe')
-tap('Emojis, stickers e GIFs'); time.sleep(3); shot('03-painel-emojis'); tap('😍'); tap('❤️',True) if False else tap('😘'); shot('04-digitou'); tap('Apagar letra'); shot('05-apagou'); tap('Buscar emoji'); typ('bolo'); time.sleep(1); shot('06-busca-emoji'); tap('🎂'); shot('07-escolheu'); tap('Limpar busca'); back(); time.sleep(1); shot('08-sem-teclado'); tap('Enviar'); time.sleep(2); shot('09-enviou'); print('BIA',[x['text'] for x in raw(bia)])
-if not has('Stickers'): tap('Emojis, stickers e GIFs')
-tap('Pessoas'); time.sleep(1); shot('10-pessoas'); hold('👋',True); shot('11-cores-de-pele'); tap('👋🏽'); shot('12-pele'); tap('Enviar'); time.sleep(1)
-tap('Stickers'); time.sleep(2); shot('13-stickers'); tap('Sticker te amo') if has('Sticker te amo') else tap('Sticker obrigado'); time.sleep(3); shot('14-enviou-sticker')
-m=raw(bia); a=[x['attachment'] for x in m if x.get('attachment')]; print('STICKER',a and {k:v for k,v in a[-1].items() if k!='key'},a and fetch(bia,a[-1])[8:12])
-tap('Criar'); pick(); time.sleep(3); shot('15-recorte'); tap('Quadrado'); shot('16-quadrado'); tap('Círculo'); tap('Guardar'); time.sleep(2); shot('17-criado'); tap('Meu sticker'); time.sleep(3); shot('18-enviou-o-meu')
-tap('GIFs'); time.sleep(6); shot('19-gifs'); print('PEDIDOS',pedidos); tap('Search KLIPY'); typ('gato'); time.sleep(4); shot('20-busca-gif'); print('PEDIDOS',pedidos[1:]); back(); time.sleep(1); ns=[e for e in nodes() if e.get('content-desc')=='GIF' ]; print('GIFS NA TELA',len(ns)); tap('GIF',True); time.sleep(5); shot('21-enviou-gif'); print('GIF REMOTO',[x.get('gif') for x in raw(bia) if x.get('gif')])
-tap('GIF da galeria'); time.sleep(3); shot('22-seletor'); print('SELETOR',[e.get('content-desc') for e in nodes() if e.get('content-desc')]); pick(); time.sleep(5); shot('23-gif-da-galeria'); a=[x['attachment'] for x in raw(bia) if x.get('attachment')]; print('GIF ARQUIVO',a and a[-1]['type'],a and fetch(bia,a[-1])==g)
-back(); time.sleep(1); shot('24-painel-fechado'); tap('Mensagem'); time.sleep(2); shot('25-teclado'); tap('Emojis, stickers e GIFs'); time.sleep(2); shot('26-troca'); tap('Voltar ao teclado'); time.sleep(2); shot('27-volta'); typ('com teclado'); tap('Enviar'); time.sleep(1); shot('28-texto'); print('BIA',[x['text'] for x in raw(bia)][-1:]); back()
-attach2(bia,open('android/app/src/main/assets/stickers/11-affe.webp','rb').read(),'sticker',512,512); time.sleep(3); hold('Sticker',True); shot('29-opcoes'); tap('Guardar nos meus stickers'); time.sleep(1); tap('Emojis, stickers e GIFs'); tap('Stickers'); time.sleep(2); shot('30-guardado'); back(); hold('Oi 😂 gente') if has('Oi 😂 gente') else hold('com teclado'); tap('Mais emojis'); time.sleep(2); shot('31-reagir'); back(); back(); shot('32-lista')
+def lista(): return [e.get('text') for e in nodes() if e.get('text') in ('Bia Nogueira','Caio Duarte','Dora Lima','Duda Reis','Mãe','Fixadas','Não lidas','Recentes','Talles (você)')]
+# Agenda do celular
+adb('shell','content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); 
+rid=re.findall(r'_id=(\d+)',adb('shell','content query --uri content://com.android.contacts/raw_contacts --projection _id').decode())[-1]
+adb('shell',f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Bianca_Trabalho"); adb('shell',f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:11999990000")
+dora=P('dora','Dora Lima'); duda=P('duda','Duda Reis')
+def abrir(u_):
+    tap('Nova conversa'); tap('Usuário da pessoa'); typ(u_); tap('Abrir conversa',True); time.sleep(3); tap('Mensagem'); typ('oi'); tap('Enviar'); time.sleep(2); back(2)
+for x in ('caio','dora','duda'): abrir(x)
+bia.say('Chegou o orçamento?',False); time.sleep(3); shot('01-lista'); print('ANTES',lista())
+hold('Bia Nogueira'); shot('02-opcoes'); tap('Fixar no topo'); time.sleep(1); shot('03-fixada')
+for n in ('Caio Duarte','Dora Lima'): hold(n); tap('Fixar no topo')
+time.sleep(1); shot('04-tres'); hold('Duda Reis'); tap('Fixar no topo'); time.sleep(.3); shot('05-limite'); print('TRES',lista())
+duda.say('Mensagem nova da Duda',False); time.sleep(3); shot('06-nova-embaixo'); print('NOVA',lista()); hold('Dora Lima'); tap('Desafixar'); print('DESAFIXOU',lista())
+# Listas
+tap('Nova lista'); time.sleep(1); shot('10-nova-lista'); tap('Nome da lista'); typ('Trabalho'); back(); tap('Bia Nogueira'); tap('Caio Duarte'); shot('11-escolheu'); tap('Salvar'); time.sleep(1); shot('12-salva'); tap('Trabalho'); time.sleep(1); shot('13-filtrada'); print('TRABALHO',lista())
+tap('Trabalho'); time.sleep(1); shot('14-editar'); tap('Caio Duarte'); tap('Salvar'); time.sleep(1); print('SEM CAIO',lista()); tap('Tudo'); hold('Dora Lima'); tap('Listas'); shot('15-listas-da-conversa'); tap('Trabalho',True); tap('Nova lista',True); time.sleep(1); shot('16-nova-com-dora'); tap('Nome da lista'); typ('Familia'); back(); tap('Salvar'); time.sleep(1); shot('17-duas'); tap('Familia'); print('FAMILIA',lista()); tap('Trabalho'); time.sleep(1); print('TRABALHO COM DORA',lista()); bia.say('Outra',False); time.sleep(2); tap('Familia'); time.sleep(1); shot('18-contador'); tap('Grupos'); time.sleep(1); shot('19-grupos-vazio'); tap('Tudo')
+# Contato do celular
+tap('Bia Nogueira'); time.sleep(2); tap('Bia Nogueira'); time.sleep(2); shot('20-perfil'); tap('Vincular a um contato do celular'); time.sleep(5); shot('21-agenda'); print('AGENDA',[e.get('text') for e in nodes() if e.get('text')]); tap('Bianca_Trabalho'); time.sleep(3); shot('22-vinculado'); print('PERMISSAO',adb('shell','dumpsys package br.com.kobbo.phup | grep -c CONTACTS').decode())
+tap('Ver nos contatos do celular'); time.sleep(4); shot('23-no-celular'); print('TOPO',adb('shell','dumpsys activity activities | grep -m1 topResumed').decode()); back(); time.sleep(1); back(); time.sleep(1); shot('24-conversa'); back(); time.sleep(1); shot('25-lista-com-nome')
+adb('shell','input','keyevent','3'); time.sleep(3); bia.say('Aviso com o nome certo?',False); time.sleep(4); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('26-aviso'); adb('shell','cmd','statusbar','collapse')
+adb('shell','am','force-stop','br.com.kobbo.phup'); start(); shot('27-reaberto'); tap('Buscar pessoas e grupos'); typ('nogueira'); time.sleep(1); shot('28-busca-pelo-nome-antigo'); back()
+tap('Bianca_Trabalho'); time.sleep(2); tap('Bianca_Trabalho'); time.sleep(1); tap('Desvincular'); time.sleep(1); shot('29-desvincular'); tap('Desvincular',True); time.sleep(1); shot('30-desvinculado'); back(2)
+start(); tap('Trabalho'); tap('Trabalho'); tap('Apagar lista'); time.sleep(1); shot('31-apagar'); tap('Apagar'); time.sleep(1); shot('32-fim')
 # Versão da loja: só abre, contra o servidor de verdade
 adb('uninstall','br.com.kobbo.phup'); print('LOJA',adb('install','release.apk')); start(); time.sleep(8); shot('90-versao-da-loja'); print('TOPO',adb('shell','dumpsys activity activities | grep -m1 topResumed').decode(),adb('logcat','-d','-b','crash').decode()[-1500:],adb('shell','logcat -d | grep -E "kobbo.phup|dlopen|linker" | tail -25').decode()[-3000:])
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E')); print('Success FIM')

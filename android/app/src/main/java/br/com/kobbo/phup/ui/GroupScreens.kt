@@ -181,7 +181,7 @@ private fun ColumnScope.PeopleChooser(
 }
 
 @Composable
-fun PersonChoice(contact: Contact, chosen: Boolean, onChange: (Boolean) -> Unit) {
+fun PersonChoice(contact: Contact, chosen: Boolean, detail: String? = "@${contact.username}".takeIf { it != contact.name }, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -193,8 +193,8 @@ fun PersonChoice(contact: Contact, chosen: Boolean, onChange: (Boolean) -> Unit)
         Avatar(contact, 42.dp)
         Column(Modifier.weight(1f)) {
             Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (contact.name != "@${contact.username}") {
-                Text("@${contact.username}", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
             }
         }
         Checkbox(chosen, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = PhupColors.Accent))

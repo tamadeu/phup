@@ -17,7 +17,7 @@ import android.os.Vibrator
 import java.io.IOException
 
 /** Toque, volume de chamada e por onde sai o som. Roda na thread principal. */
-class CallAudio(private val context: Context) {
+class CallAudio(private val context: Context, private val onHeadset: () -> Unit) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private val voice = AudioAttributes.Builder()
@@ -39,7 +39,11 @@ class CallAudio(private val context: Context) {
 
     // Conectar um fone no meio da chamada leva o som para ele.
     private val devices = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = route()
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (speaker && added.any { it.isSink && it.isHeadset }) onHeadset()
+            route()
+        }
+
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = route()
     }
 
@@ -121,7 +125,7 @@ class CallAudio(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val all = audio.availableCommunicationDevices
             fun find(type: Int) = all.find { it.type == type }
-            val external = all.find { it.type in HEADSETS || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+            val external = all.find { it.isHeadset }
             val chosen = if (speaker) null else external ?: find(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
             (chosen ?: find(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER))?.let(audio::setCommunicationDevice)
             keepScreen(near = chosen?.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
@@ -151,12 +155,18 @@ class CallAudio(private val context: Context) {
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val HEADSETS = setOf(
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_HEARING_AID,
-        )
     }
 }
+
+private val HEADSETS = setOf(
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+    AudioDeviceInfo.TYPE_USB_HEADSET,
+    AudioDeviceInfo.TYPE_HEARING_AID,
+    AudioDeviceInfo.TYPE_BLE_HEADSET,
+)
+private val AudioDeviceInfo.isHeadset get() = type in HEADSETS
+
+fun hasHeadset(context: Context) =
+    context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.isHeadset }

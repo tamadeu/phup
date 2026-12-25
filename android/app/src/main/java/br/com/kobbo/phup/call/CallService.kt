@@ -39,7 +39,7 @@ private const val NOTIFICATION = 2
 
 /** Liga a chamada em andamento ao Android: som, aviso, tela e o processo vivo com o app fechado. */
 class CallHost(private val app: PhupApp, private val center: CallCenter) {
-    private val audio = CallAudio(app)
+    private val audio = CallAudio(app, onHeadset = { center.speaker(false) })
 
     fun start(scope: CoroutineScope) {
         val manager = NotificationManagerCompat.from(app)
@@ -81,7 +81,7 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
                 val known = repository?.chats?.value?.associate { it.contact.id to it.unread }.orEmpty().toMutableMap()
                 repository?.chats?.collect { chats ->
                     for (chat in chats) {
-                        if (chat.unread > (known[chat.contact.id] ?: 0) && !app.inForeground) Notifier.show(app, chat)
+                        if (chat.unread > (known[chat.contact.id] ?: 0) && (!app.inForeground || app.onlyCallWindow)) Notifier.show(app, chat)
                         known[chat.contact.id] = chat.unread
                     }
                 }
@@ -168,13 +168,13 @@ private fun notification(context: Context, call: CallState?): Notification {
     val hangUp = PendingIntent.getBroadcast(context, 0, Intent(context, HangUpReceiver::class.java), unchanging)
     if (calling) {
         val answer = PendingIntent.getActivity(context, 1, CallActivity.answer(context), unchanging)
-        builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, hangUp, answer))
-            .setContentText("Chamada de voz")
+        builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(person, hangUp, answer).setIsVideo(call.video))
+            .setContentText(call.status())
             .setPriority(NotificationCompat.PRIORITY_MAX)
         // Com a tela bloqueada, abre a chamada direto.
         if (!app.inForeground) builder.setFullScreenIntent(open, true)
     } else {
-        builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp)).setContentText(call.status())
+        builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp).setIsVideo(call.video)).setContentText(call.status())
         call.activeSince?.let { builder.setWhen(it).setUsesChronometer(true).setShowWhen(true) }
     }
     return builder.build()

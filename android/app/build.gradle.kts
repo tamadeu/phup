@@ -69,8 +69,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // No GitHub, o número sobe sozinho a cada execução.
-        versionCode = System.getenv("PHUP_VERSION_CODE")?.toInt() ?: 16
-        versionName = "1.2.0"
+        versionCode = System.getenv("PHUP_VERSION_CODE")?.toInt() ?: 23
+        versionName = "1.3.0"
         // Os mesmos processadores da criptografia.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")

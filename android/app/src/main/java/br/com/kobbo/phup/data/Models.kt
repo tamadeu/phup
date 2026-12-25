@@ -76,7 +76,7 @@ sealed interface Content {
     data object Erased : Content
     data class Audio(val durationMs: Long, val waveform: List<Int>, val file: MediaFile) : Content
     data class Photo(val caption: String, val aspect: Float, val file: MediaFile) : Content
-    data class Call(val outgoing: Boolean, val outcome: CallOutcome, val durationMs: Long) : Content
+    data class Call(val outgoing: Boolean, val outcome: CallOutcome, val durationMs: Long, val video: Boolean = false) : Content
 
     /** [progress] vai de 0 a 1 enquanto um arquivo grande sobe ou desce. */
     data class File(val name: String, val size: Long, val file: MediaFile, val progress: Float? = null) : Content
@@ -192,12 +192,12 @@ fun Content.summary(): String = when (this) {
     is Content.Sticker -> "Sticker"
     is Content.Gif -> "GIF"
     is Content.Location -> if (shared) "Localização em tempo real" else "Localização"
-    is Content.Call -> when (outcome) {
-        CallOutcome.Answered -> "Chamada de voz, ${formatDuration(durationMs)}"
-        CallOutcome.Missed -> if (outgoing) "Chamada de voz sem resposta" else "Chamada de voz perdida"
-        CallOutcome.Declined -> "Chamada de voz recusada"
-        CallOutcome.Busy -> "Chamada de voz: ocupado"
-        CallOutcome.Failed -> "Chamada de voz não completada"
+    is Content.Call -> "Chamada de ${if (video) "vídeo" else "voz"}" + when (outcome) {
+        CallOutcome.Answered -> ", ${formatDuration(durationMs)}"
+        CallOutcome.Missed -> if (outgoing) " sem resposta" else " perdida"
+        CallOutcome.Declined -> " recusada"
+        CallOutcome.Busy -> ": ocupado"
+        CallOutcome.Failed -> " não completada"
     }
 }
 
@@ -214,6 +214,7 @@ data class Call(
     val contact: Contact,
     val direction: CallDirection,
     val time: String,
+    val video: Boolean = false,
 )
 
 data class Moment(

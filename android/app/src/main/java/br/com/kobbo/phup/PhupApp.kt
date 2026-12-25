@@ -17,6 +17,7 @@ import br.com.kobbo.phup.ui.ThemeSettings
 import br.com.kobbo.phup.call.CallCenter
 import br.com.kobbo.phup.call.CallHost
 import br.com.kobbo.phup.call.RtcEngine
+import br.com.kobbo.phup.call.hasHeadset
 import br.com.kobbo.phup.data.ChatRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -39,6 +40,11 @@ class PhupApp : Application() {
     private val visible = MutableStateFlow(false)
     val foreground = visible.asStateFlow()
     val inForeground get() = foreground.value
+
+    /** Só a janelinha da chamada aparece, por cima de outro app: as conversas não estão à vista. */
+    val onlyCallWindow get() = callFloating && !conversationsShown
+    @Volatile var callFloating = false
+    @Volatile var conversationsShown = false
 
     /** Com o app na tela ou em uma chamada, ele fica conectado ao servidor. */
     private val connected = MutableStateFlow(false)
@@ -77,8 +83,10 @@ class PhupApp : Application() {
         accounts?.state?.map { (it as? AccountState.Ready)?.repository } ?: flowOf(null)
     }
 
-    private val rtc by lazy { RtcEngine(this) }
-    val calls by lazy { CallCenter(CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository, rtc::open) }
+    val rtc by lazy { RtcEngine(this) }
+    val calls by lazy {
+        CallCenter(CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository, rtc::open, headset = { hasHeadset(this) })
+    }
 
     override fun onCreate() {
         super.onCreate()

@@ -3,7 +3,9 @@ package br.com.kobbo.phup
 import br.com.kobbo.phup.call.CallCenter
 import br.com.kobbo.phup.call.CallException
 import br.com.kobbo.phup.call.CallPeer
+import br.com.kobbo.phup.call.PeerEvents
 import br.com.kobbo.phup.call.Phase
+import br.com.kobbo.phup.call.status
 import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApiJson
 import br.com.kobbo.phup.data.BackupInfoDto
@@ -484,7 +486,10 @@ private class FakeServer {
 }
 
 /** Anota o que foi combinado, sem som nenhum. */
-private class FakePeer(private val user: String, private val number: Int, val onConnected: (Boolean) -> Unit) : CallPeer {
+private class FakePeer(private val user: String, private val number: Int, val events: PeerEvents) : CallPeer {
+    fun onConnected(on: Boolean) = events.connected(on)
+    var camera = false
+    val told = mutableListOf<Boolean>()
     val heard = mutableListOf<String>()
     var offers = 0
     var muted = false
@@ -501,6 +506,15 @@ private class FakePeer(private val user: String, private val number: Int, val on
     }
     override fun mute(muted: Boolean) {
         this.muted = muted
+    }
+    override fun camera(on: Boolean) {
+        if (on == camera) return
+        camera = on
+        tellCamera()
+    }
+    override fun flipCamera() = events.flipped(false)
+    override fun tellCamera() {
+        told += camera
     }
     override fun close() {
         closed = true
@@ -537,9 +551,12 @@ private class Phone(
     val peers = mutableListOf<FakePeer>()
     val calls = CallCenter(
         scope, flowOf(repository),
-        newPeer = { _, onConnected -> FakePeer(user, peers.size, onConnected).also { peers += it } },
+        newPeer = { _, events -> FakePeer(user, peers.size, events).also { peers += it } },
+        headset = { headset },
         clock = { 1_000_000_000L + test.currentTime },
     )
+    var headset = false
+    val call get() = calls.state.value!!
     val phase get() = calls.state.value?.phase
     val outcome get() = calls.state.value?.outcome
 
@@ -1635,6 +1652,78 @@ class RemoteChatRepositoryTest {
         advanceTimeBy(CallCenter.RECOVERY + 1)
         runCurrent()
         assertEquals(CallOutcome.Answered to CallOutcome.Answered, ana.outcome to beto.outcome)
+    }
+
+    @Test
+    fun `chamada de video avisa quem recebe e so filma com a tela aberta`() = runTest {
+        val (ana, beto) = phones()
+        ana.calls.onScreen("tela", true)
+        beto.calls.onScreen("tela", true)
+        ana.calls.call(CHAT, video = true)
+        runCurrent()
+        assertTrue(ana.call.camera && ana.call.speaker && ana.peers.single().camera)
+        assertEquals("Chamada de vídeo", beto.call.status())
+        assertTrue(beto.call.video && !beto.call.camera)
+
+        // Atender sem câmera não mostra ninguém por engano.
+        beto.calls.answer(camera = false)
+        runCurrent()
+        assertTrue(!beto.peers.single().camera && beto.call.speaker)
+        for (phone in listOf(ana, beto)) phone.peers.single().onConnected(true)
+        beto.peers.single().events.theirCamera(true)
+        beto.calls.camera(true)
+        runCurrent()
+        assertTrue(beto.call.theirCamera && beto.call.canVideo && beto.peers.single().camera)
+
+        ana.calls.onScreen("tela", false)
+        runCurrent()
+        assertEquals(listOf(true, false), ana.peers.single().told)
+        ana.peers.single().events.cameraFailed() // o Android a desligou junto com a tela
+        ana.calls.onScreen("tela", true)
+        runCurrent()
+        assertTrue(ana.call.camera && ana.peers.single().camera)
+        ana.peers.single().events.cameraFailed()
+        runCurrent()
+        assertTrue(!ana.call.camera && ana.call.cameraFailed && !ana.peers.single().camera)
+
+        advanceTimeBy(5_000)
+        ana.calls.hangUp()
+        runCurrent()
+        for (phone in listOf(ana, beto)) {
+            assertEquals("Chamada de vídeo, 0:05", phone.texts.single())
+            assertTrue(phone.repository.calls.value.single().video)
+        }
+    }
+
+    @Test
+    fun `ligar a camera no meio de uma chamada de voz`() = runTest {
+        val (ana, beto) = phones()
+        beto.headset = true
+        for (phone in listOf(ana, beto)) phone.calls.onScreen("tela", true)
+        talk(ana, beto)
+        assertTrue(!ana.call.video && !ana.call.speaker && !ana.peers.single().camera)
+        ana.peers.single().events.theirCamera(true)
+        beto.calls.camera(true)
+        runCurrent()
+        // O som não muda sozinho para quem pode estar com o celular na orelha, nem para quem usa fone.
+        assertTrue(ana.call.theirCamera && !ana.call.speaker && !beto.call.speaker)
+        ana.calls.camera(true)
+        runCurrent()
+        assertTrue(ana.call.speaker)
+        beto.calls.hangUp()
+        runCurrent()
+        assertEquals("Chamada de vídeo, 0:00", ana.texts.single())
+    }
+
+    @Test
+    fun `os dois ligam com video ao mesmo tempo`() = runTest {
+        val (ana, beto) = phones()
+        for (phone in listOf(ana, beto)) phone.calls.onScreen("tela", true)
+        ana.calls.call(CHAT, video = true)
+        beto.calls.call(CHAT, video = true)
+        runCurrent()
+        assertEquals(ana.call.id, beto.call.id)
+        for (phone in listOf(ana, beto)) assertTrue(phone.call.video && phone.call.camera && phone.peers.last().camera)
     }
 
     @Test

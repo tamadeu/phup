@@ -124,14 +124,16 @@ data class StoredReply(
 @Serializable
 data class CallNote(
     val id: String,
-    /** Descrição da conexão, com a impressão digital das chaves do áudio. */
+    /** Descrição da conexão, com a impressão digital das chaves do som e da imagem. */
     val sdp: String = "",
     /** Por que acabou. */
     val reason: String = "",
+    /** Quem liga pede uma chamada de vídeo. */
+    val video: Boolean = false,
 )
 
 @Serializable
-data class CallRecord(val outcome: CallOutcome, val durationMs: Long = 0)
+data class CallRecord(val outcome: CallOutcome, val durationMs: Long = 0, val video: Boolean = false)
 
 /** O que o banco guarda junto em uma coluna só. */
 @Serializable

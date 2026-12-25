@@ -23,6 +23,16 @@ class MainActivity : ComponentActivity() {
     /** Conversa pedida por uma notificação, até a tela abri-la. */
     private val requestedChat = MutableStateFlow<String?>(null)
 
+    override fun onStart() {
+        super.onStart()
+        (application as PhupApp).conversationsShown = true
+    }
+
+    override fun onStop() {
+        (application as PhupApp).conversationsShown = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         requestedChat.value = intent.getStringExtra(Notifier.CHAT_ID)

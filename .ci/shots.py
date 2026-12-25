@@ -196,7 +196,14 @@ def up(c,t=25):
     t0=time.time()
     while 'connected' not in c.states and time.time()-t0<t: time.sleep(.2)
     print('CONECTOU em %.1fs'%(time.time()-t0),c.states)
-def tasks(): return [l.strip()[:110] for l in adb('shell','dumpsys','activity','activities').decode(errors='replace').splitlines() if 'ResumedActivity' in l or 'pinned' in l.lower()][:4]
+def ctl(label):
+    if not has(label): at(540,1100)
+    for _ in range(4):
+        m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
+        if m: a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); at((a+c)//2,(b+d)//2); return
+        at(540,1100)
+    print('NAO ACHEI controle',label)
+def tasks(): t=adb('shell','dumpsys','activity','activities').decode(errors='replace'); return 'JANELINHA' if re.search(r'Task\{[^\n]*mode=pinned',t) else re.findall(r'topResumedActivity=.*?/(\S+)',t)
 def ring(video=True,flag=None,p=bia):
     c=Rtc(p,video); i=str(uuid.uuid4()); sig(p,'call_offer',i,sdp=c.offer(),video=video if flag is None else flag); return c,i
 
@@ -207,12 +214,12 @@ try:
     o=wait(bia,'call_offer'); print('CONVITE em %.1fs'%(time.time()-t0),'video',o['call'].get('video'),'tamanho',len(o['call']['sdp'])); time.sleep(2); shot('03-chamando'); print('camera',cam())
     c=Rtc(bia); sig(bia,'call_answer',o['call']['id'],sdp=c.answer(o['call']['sdp'])); up(c); time.sleep(5); print('DO APP',flow(c),'avisos',c.heard); c.pic('04-o-que-bia-ve'); shot('05-bia-sem-camera')
     c.tell(True); time.sleep(3); shot('06-com-video'); print('som no app',sound(),svc()); time.sleep(5); shot('07-sem-botoes'); at(540,1300); time.sleep(1); shot('08-botoes-de-volta')
-    tap('Virar'); time.sleep(3); print('VIROU',flow(c)); c.pic('09-traseira'); shot('10-virou')
-    at(540,1100); tap('Câmera'); time.sleep(2); print('SEM CAMERA',flow(c),c.heard[-1:],cam()); shot('11-sem-minha-camera'); at(540,1100); tap('Câmera'); time.sleep(3); print('COM CAMERA',flow(c),c.heard[-1:])
+    ctl('Virar'); time.sleep(3); print('VIROU',flow(c)); c.pic('09-traseira'); shot('10-virou')
+    ctl('Câmera'); time.sleep(2); print('SEM CAMERA',flow(c),c.heard[-1:],cam()); shot('11-sem-minha-camera'); ctl('Câmera'); time.sleep(3); print('COM CAMERA',flow(c),c.heard[-1:])
     adb('shell','input','keyevent','3'); time.sleep(3); shot('12-janelinha'); print('JANELINHA',flow(c),tasks(),cam())
     bia.say('Mensagem durante a janelinha',False); time.sleep(3); shot('13-aviso-na-janelinha')
     start(); time.sleep(1); shot('14-app-com-janelinha'); tap('Em chamada com Bia Nogueira. Toque para voltar.'); time.sleep(3); shot('15-de-volta'); print('DE VOLTA',flow(c),tasks())
-    adb('shell','input','keyevent','223'); time.sleep(4); print('TELA APAGADA',flow(c),c.heard[-1:],cam()); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','wm','dismiss-keyguard'); time.sleep(5); print('TELA ACESA',flow(c),c.heard[-1:],cam(),tasks()); shot('16-tela-acesa')
+    adb('shell','input','keyevent','223'); time.sleep(4); print('TELA APAGADA',flow(c),c.heard[-1:],cam()); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','wm','dismiss-keyguard'); time.sleep(5); print('TELA ACESA',flow(c),c.heard[-1:],cam(),tasks()); shot('16-tela-acesa'); adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('16b-aviso'); tap('Bia Nogueira'); time.sleep(3); shot('16c-pelo-aviso'); print('PELO AVISO DA CHAMADA',tasks())
     adb('shell','settings','put','system','accelerometer_rotation','0'); adb('shell','settings','put','system','user_rotation','1'); time.sleep(4); shot('17-deitado'); print('DEITADO',flow(c)); c.pic('18-bia-ve-deitado'); adb('shell','settings','put','system','user_rotation','0'); time.sleep(3)
     c.tell(False); time.sleep(2); shot('19-bia-desligou')
     sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); print('fim',cam(),svc()); shot('20-historico')
@@ -221,21 +228,21 @@ try:
 except Exception: traceback.print_exc(); shot('erro-parte1')
 try:
     # 2. Recebe com video; atende sem camera
-    start(); c,i=ring(); time.sleep(3); shot('21-recebendo'); print('antes de atender',cam()); tap('Atender sem câmera'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); c.tell(True); time.sleep(4); print('SEM CAMERA',flow(c),c.heard,cam()); shot('22-so-vejo'); at(540,1100); tap('Câmera'); time.sleep(4); print('LIGUEI',flow(c),c.heard[-1:]); shot('23-liguei')
+    start(); c,i=ring(); time.sleep(3); shot('21-recebendo'); print('antes de atender',cam()); tap('Atender sem câmera'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); c.tell(True); time.sleep(4); print('SEM CAMERA',flow(c),c.heard,cam()); shot('22-so-vejo'); ctl('Câmera'); time.sleep(4); print('LIGUEI',flow(c),c.heard[-1:]); shot('23-liguei')
     back(); time.sleep(3); shot('24-voltar-vira-janelinha'); print(tasks()); sig(bia,'call_end',i,reason='hangup'); time.sleep(5); c.close(); print('fim',cam(),tasks()); shot('25-fim')
     
     
 except Exception: traceback.print_exc(); shot('erro-parte2')
 try:
     # 3. Voz que vira video, e versao antiga
-    start(); c,i=ring(flag=False); time.sleep(3); shot('26-voz-recebida'); tap('Atender'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); time.sleep(3); print('VOZ',flow(c),c.heard,cam()); shot('27-voz'); c.tell(True); time.sleep(3); shot('28-ela-ligou-a-camera'); at(540,1100); tap('Câmera'); time.sleep(3); print('AS DUAS',flow(c)); shot('29-as-duas'); at(540,1100); tap('Encerrar'); e=wait(bia,'call_end'); print('FIM',e and e['call']); time.sleep(3); c.close()
-    c,i=ring(video=False); time.sleep(3); tap('Atender'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); time.sleep(3); print('ANTIGA',c.frames); tap('Câmera'); time.sleep(1); shot('30-versao-antiga'); tap('Encerrar'); wait(bia,'call_end'); time.sleep(3); c.close()
+    start(); c,i=ring(flag=False); time.sleep(3); shot('26-voz-recebida'); tap('Atender'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); time.sleep(3); print('VOZ',flow(c),c.heard,cam()); shot('27-voz'); c.tell(True); time.sleep(3); shot('28-ela-ligou-a-camera'); ctl('Câmera'); time.sleep(3); print('AS DUAS',flow(c)); shot('29-as-duas'); ctl('Encerrar'); e=wait(bia,'call_end'); print('FIM',e and e['call']); time.sleep(3); c.close()
+    c,i=ring(video=False); time.sleep(3); tap('Atender'); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); time.sleep(3); print('ANTIGA',c.frames); tap('Câmera'); time.sleep(1); shot('30-versao-antiga'); ctl('Encerrar'); wait(bia,'call_end'); time.sleep(3); c.close()
     
     
 except Exception: traceback.print_exc(); shot('erro-parte3')
 try:
     # 4. App fechado e tela bloqueada
-    adb('shell','input','keyevent','3'); time.sleep(2); c,i=ring(); wake(); time.sleep(4); shot('31-aviso-fora'); color((31,137,61)); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); c.tell(True); time.sleep(4); print('PELO AVISO',flow(c),cam()); shot('32-pelo-aviso'); at(540,1100); tap('Encerrar'); wait(bia,'call_end'); time.sleep(4); c.close(); print('fim',cam())
+    adb('shell','input','keyevent','3'); time.sleep(2); c,i=ring(); wake(); time.sleep(4); shot('31-aviso-fora'); color((31,137,61)); a=wait(bia,'call_answer'); c.accept(a['call']['sdp']); up(c); c.tell(True); time.sleep(4); print('PELO AVISO',flow(c),cam()); shot('32-pelo-aviso'); ctl('Encerrar'); wait(bia,'call_end'); time.sleep(4); c.close(); print('fim',cam())
     adb('shell','locksettings','set-pin','1234'); adb('shell','input','keyevent','223'); time.sleep(8); c,i=ring(); wake(); time.sleep(5); shot('33-bloqueada'); tap('Atender'); a=wait(bia,'call_answer')
     if a: c.accept(a['call']['sdp']); up(c); c.tell(True); time.sleep(4); print('BLOQUEADA',flow(c),cam()); shot('34-bloqueada-video')
     sig(bia,'call_end',i,reason='hangup'); time.sleep(5); shot('35-volta-ao-bloqueio'); c.close(); adb('shell','input','keyevent','224'); adb('shell','input','keyevent','82'); time.sleep(1); typ('1234'); adb('shell','input','keyevent','66'); time.sleep(2); adb('shell','locksettings','clear','--old','1234')
@@ -244,7 +251,7 @@ try:
 except Exception: traceback.print_exc(); shot('erro-parte4')
 try:
     # 5. Lista, escolha e foto com a camera proibida
-    start(); tap('Chamadas'); shot('36-aba'); tap('Nova chamada'); time.sleep(1); tap('Bia Nogueira',True); time.sleep(1); shot('37-escolha'); back(2)
+    start(); back(); start(); tap('Chamadas'); shot('36-aba'); tap('Nova chamada'); time.sleep(1); tap('Bia Nogueira',True); time.sleep(1); shot('37-escolha'); back(2)
     adb('shell','pm','revoke','br.com.kobbo.phup','android.permission.CAMERA'); time.sleep(2); start(); tap('Conversas'); tap('Bia Nogueira'); time.sleep(1); tap('Anexar'); time.sleep(1); tap('Câmera'); time.sleep(2); shot('38-foto-pede'); tap('While using the app'); time.sleep(4); shot('39-foto-camera'); back(2); time.sleep(1); shot('40-historico')
     
 except Exception: traceback.print_exc(); shot('erro-parte5')

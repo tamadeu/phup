@@ -101,7 +101,10 @@ class CallCenter(
     private var offer: String? = null
     private var timer: Job? = null
     private var setup: Job? = null
-    private var onScreen = false
+
+    /** As telas que mostram a chamada. Ao trocar uma pela outra, a nova abre antes de a antiga fechar. */
+    private val screens = mutableSetOf<Any>()
+    private val onScreen get() = screens.isNotEmpty()
 
     init {
         scope.launch {
@@ -167,8 +170,8 @@ class CallCenter(
     fun flipCamera() = scope.launch { peer?.flipCamera() }
 
     /** Fora da tela, a câmera para. */
-    fun onScreen(shown: Boolean) = scope.launch {
-        onScreen = shown
+    fun onScreen(screen: Any, shown: Boolean) = scope.launch {
+        if (shown) screens += screen else screens -= screen
         film()
     }
 

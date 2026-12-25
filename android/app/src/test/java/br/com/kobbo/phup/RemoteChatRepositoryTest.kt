@@ -1657,8 +1657,8 @@ class RemoteChatRepositoryTest {
     @Test
     fun `chamada de video avisa quem recebe e so filma com a tela aberta`() = runTest {
         val (ana, beto) = phones()
-        ana.calls.onScreen(true)
-        beto.calls.onScreen(true)
+        ana.calls.onScreen("tela", true)
+        beto.calls.onScreen("tela", true)
         ana.calls.call(CHAT, video = true)
         runCurrent()
         assertTrue(ana.call.camera && ana.call.speaker && ana.peers.single().camera)
@@ -1675,11 +1675,11 @@ class RemoteChatRepositoryTest {
         runCurrent()
         assertTrue(beto.call.theirCamera && beto.call.canVideo && beto.peers.single().camera)
 
-        ana.calls.onScreen(false)
+        ana.calls.onScreen("tela", false)
         runCurrent()
         assertEquals(listOf(true, false), ana.peers.single().told)
         ana.peers.single().events.cameraFailed() // o Android a desligou junto com a tela
-        ana.calls.onScreen(true)
+        ana.calls.onScreen("tela", true)
         runCurrent()
         assertTrue(ana.call.camera && ana.peers.single().camera)
         ana.peers.single().events.cameraFailed()
@@ -1699,7 +1699,7 @@ class RemoteChatRepositoryTest {
     fun `ligar a camera no meio de uma chamada de voz`() = runTest {
         val (ana, beto) = phones()
         beto.headset = true
-        for (phone in listOf(ana, beto)) phone.calls.onScreen(true)
+        for (phone in listOf(ana, beto)) phone.calls.onScreen("tela", true)
         talk(ana, beto)
         assertTrue(!ana.call.video && !ana.call.speaker && !ana.peers.single().camera)
         ana.peers.single().events.theirCamera(true)
@@ -1718,7 +1718,7 @@ class RemoteChatRepositoryTest {
     @Test
     fun `os dois ligam com video ao mesmo tempo`() = runTest {
         val (ana, beto) = phones()
-        for (phone in listOf(ana, beto)) phone.calls.onScreen(true)
+        for (phone in listOf(ana, beto)) phone.calls.onScreen("tela", true)
         ana.calls.call(CHAT, video = true)
         beto.calls.call(CHAT, video = true)
         runCurrent()

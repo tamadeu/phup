@@ -153,6 +153,7 @@ private fun FloatingCall(call: CallState, big: Feed?, rtc: RtcEngine) {
 
 @Composable
 private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine, actions: CallActions) {
+    LightStatusBarIcons()
     val context = LocalContext.current
     var controls by remember { mutableStateOf(true) }
     // Durante a conversa, os botões saem da frente. Com o leitor de tela, ficam.
@@ -175,6 +176,8 @@ private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine
                 contentDescription = if (big === rtc.mine) "Sua câmera" else "Vídeo de ${call.contact.name}"
             },
         )
+        // Mantém a hora e a bateria legíveis sobre um vídeo claro.
+        Box(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.3f)).statusBarsPadding())
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
             Column(
                 Modifier

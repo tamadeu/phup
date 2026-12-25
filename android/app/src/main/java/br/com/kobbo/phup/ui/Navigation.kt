@@ -23,8 +23,8 @@ fun PhupNavigation(
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val context = LocalContext.current
-    val openCall = { id: String ->
-        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.startActivity(CallActivity.call(context, id))
+    val openCall = { id: String, video: Boolean ->
+        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.startActivity(CallActivity.call(context, id, video))
     }
 
     val scheme by settings.scheme.collectAsStateWithLifecycle()
@@ -81,7 +81,7 @@ fun PhupNavigation(
                 chatId = id,
                 onBack = nav::popBackStack,
                 onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
-                onCall = { openCall(id) },
+                onCall = { video -> openCall(id, video) },
                 onClear = {
                     nav.popBackStack("home", inclusive = false)
                     repository.clearChat(id)

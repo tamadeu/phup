@@ -134,7 +134,7 @@ val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
 val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String) -> Unit, onMap: (String) -> Unit, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -296,7 +296,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             if (content is Content.Notice) {
                                 SystemNote(content.text, onNote)
                             } else if (content is Content.Call) {
-                                SystemNote("${content.summary()}\n${message.time}") { onCall(chatId) }
+                                SystemNote("${content.summary()}\n${message.time}") { onCall(chatId, content.video) }
                             } else {
                                 val previous = messages.getOrNull(index + 1)
                                 val sameAuthor = previous != null && previous.author == message.author &&
@@ -589,7 +589,7 @@ private fun ChatHeader(
     group: GroupInfo?,
     typing: String?,
     onBack: () -> Unit,
-    onCall: (String) -> Unit,
+    onCall: (String, Boolean) -> Unit,
     onDetails: (() -> Unit)?,
 ) {
     val status = when {
@@ -641,9 +641,10 @@ private fun ChatHeader(
                 )
             }
         }
-        if (!contact.isSelf) {
-            // Por enquanto, só entre duas pessoas.
-            if (!contact.isGroup && contact.reachable) RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id) })
+        // Por enquanto, só entre duas pessoas.
+        if (!contact.isSelf && !contact.isGroup && contact.reachable) {
+            RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id, true) })
+            RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id, false) })
         }
     }
 }

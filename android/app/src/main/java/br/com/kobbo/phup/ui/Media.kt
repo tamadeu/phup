@@ -1,6 +1,7 @@
 package br.com.kobbo.phup.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
@@ -118,6 +119,22 @@ fun PhotoSourceSheet(
         if (taken) use(Uri.fromFile(file)) { file.delete() } else file.delete()
     }
 
+    fun shoot() {
+        val folder = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File.createTempFile("foto", ".jpg", folder)
+        shot = file.path
+        try {
+            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.arquivos", file))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "Este aparelho não tem câmera", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Por causa do vídeo nas chamadas, o Android passa a exigir a permissão até para abrir o app da câmera.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) shoot() else Toast.makeText(context, "Para tirar fotos, libere a câmera nas configurações do Android.", Toast.LENGTH_LONG).show()
+    }
+
     if (!open) return
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
         SourceRow(PhupIcons.Gallery, "Galeria") {
@@ -126,13 +143,10 @@ fun PhotoSourceSheet(
         }
         SourceRow(PhupIcons.Camera, "Câmera") {
             onDismiss()
-            val folder = File(context.cacheDir, "camera").apply { mkdirs() }
-            val file = File.createTempFile("foto", ".jpg", folder)
-            shot = file.path
-            try {
-                camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.arquivos", file))
-            } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(context, "Este aparelho não tem câmera", Toast.LENGTH_SHORT).show()
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                shoot()
+            } else {
+                permission.launch(Manifest.permission.CAMERA)
             }
         }
         more()

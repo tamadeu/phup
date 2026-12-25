@@ -51,7 +51,7 @@ fun ContactScreen(
     chatId: String,
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
-    onCall: () -> Unit,
+    onCall: (video: Boolean) -> Unit,
     onClear: () -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
@@ -119,7 +119,10 @@ fun ContactScreen(
                     }
                 }
                 Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
-                    if (!contact.isSelf && contact.reachable) ActionRow(PhupIcons.Phone, "Ligar", onClick = onCall)
+                    if (!contact.isSelf && contact.reachable) {
+                        ActionRow(PhupIcons.Phone, "Chamada de voz") { onCall(false) }
+                        ActionRow(PhupIcons.Video, "Chamada de vídeo") { onCall(true) }
+                    }
                     if (!contact.isSelf && !contact.gone) ActionRow(PhupIcons.Shield, "Código de segurança") { showingCode = true }
                     ActionRow(PhupIcons.Trash, "Apagar conversa", danger = true) { clearing = true }
                 }

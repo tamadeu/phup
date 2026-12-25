@@ -81,7 +81,7 @@ import br.com.kobbo.phup.push.Notifier
 fun HomeScreen(
     repository: ChatRepository,
     onOpenChat: (String) -> Unit,
-    onCall: (String) -> Unit,
+    onCall: (String, Boolean) -> Unit,
     scheme: Scheme,
     onAppearance: () -> Unit,
     onBackup: () -> Unit,
@@ -104,6 +104,7 @@ fun HomeScreen(
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    var calling by remember { mutableStateOf<Contact?>(null) }
     val context = LocalContext.current
     val backdrop = rememberBackdrop()
 
@@ -155,6 +156,7 @@ fun HomeScreen(
             onNewList = { onEditList(null, chat.contact.id) },
         ) { repository.clearChat(chat.contact.id) }
     }
+    CallChoiceSheet(calling, onDismiss = { calling = null }, onCall = onCall)
     if (picking) {
         ContactPicker(
             title = tab.action,
@@ -176,7 +178,7 @@ fun HomeScreen(
             onDismiss = { picking = false },
             onPick = {
                 picking = false
-                if (tab == Tab.Calls) onCall(it.id) else onOpenChat(it.id)
+                if (tab == Tab.Calls) calling = it else onOpenChat(it.id)
             },
         )
     }
@@ -557,10 +559,10 @@ private fun UsernameField(startChat: suspend (String) -> String, onStarted: (Str
 // Chamadas
 
 @Composable
-private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
+private fun CallsTab(calls: List<Call>, onCall: (String, Boolean) -> Unit) {
     TabPage(header = { PageTitle("Chamadas") }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
-            if (calls.isEmpty()) item { EmptyText("Suas chamadas de voz aparecem aqui. Toque no botão ao lado das abas para ligar para alguém.") }
+            if (calls.isEmpty()) item { EmptyText("Suas chamadas aparecem aqui. Toque no botão ao lado das abas para ligar para alguém.") }
             itemsIndexed(calls) { index, call ->
                 val missed = call.direction == CallDirection.Missed
                 val kind = call.direction.label
@@ -586,9 +588,9 @@ private fun CallsTab(calls: List<Call>, onCall: (String) -> Unit) {
                             )
                         }
                         RoundButton(
-                            icon = PhupIcons.Phone,
-                            label = "Ligar para ${call.contact.name}",
-                            onClick = { onCall(call.contact.id) },
+                            icon = if (call.video) PhupIcons.Video else PhupIcons.Phone,
+                            label = "${if (call.video) "Chamada de vídeo com" else "Ligar para"} ${call.contact.name}",
+                            onClick = { onCall(call.contact.id, call.video) },
                             background = PhupColors.Soft,
                             tint = PhupColors.Accent,
                         )

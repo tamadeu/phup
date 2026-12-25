@@ -1,9 +1,14 @@
 package br.com.kobbo.phup.ui
 
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -19,12 +25,17 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -36,24 +47,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.call.CallActivity
 import br.com.kobbo.phup.call.CallCenter
+import br.com.kobbo.phup.call.CallState
+import br.com.kobbo.phup.call.Feed
 import br.com.kobbo.phup.call.Phase
+import br.com.kobbo.phup.call.RtcEngine
 import br.com.kobbo.phup.call.status
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import kotlinx.coroutines.delay
 
+/** O que os botões da chamada fazem. */
+class CallActions(
+    val onMute: (Boolean) -> Unit,
+    val onSpeaker: (Boolean) -> Unit,
+    val onHangUp: () -> Unit,
+    /** Verdadeiro para atender mostrando a câmera. */
+    val onAnswer: (Boolean) -> Unit = {},
+    val onCamera: (Boolean) -> Unit = {},
+    val onFlip: () -> Unit = {},
+)
+
 @Composable
-fun CallScreen(center: CallCenter, onAnswer: () -> Unit) {
+fun CallScreen(center: CallCenter, rtc: RtcEngine, floating: Boolean, onAnswer: (Boolean) -> Unit, onCamera: (Boolean) -> Unit) {
     val state by center.state.collectAsStateWithLifecycle()
     // Ao acabar, a última imagem fica até a tela fechar.
     var last by remember { mutableStateOf(state) }
@@ -69,18 +98,112 @@ fun CallScreen(center: CallCenter, onAnswer: () -> Unit) {
             delay(500)
         }
     }
-    CallView(
-        contact = call.contact,
-        status = if (call.phase == Phase.Active) clock(seconds) else call.status(),
-        incoming = call.phase == Phase.Incoming,
-        ended = state?.live != true,
-        muted = call.muted,
-        speaker = call.speaker,
-        onMute = center::mute,
-        onSpeaker = center::speaker,
-        onAnswer = onAnswer,
-        onHangUp = { center.hangUp() },
-    )
+    val status = if (call.phase == Phase.Active) clock(seconds) else call.status()
+    val actions = remember(center, onAnswer, onCamera) {
+        CallActions(center::mute, center::speaker, { center.hangUp() }, onAnswer, onCamera, { center.flipCamera() })
+    }
+    val view = LocalView.current
+    DisposableEffect(call.hasPicture) {
+        view.keepScreenOn = call.hasPicture
+        onDispose { view.keepScreenOn = false }
+    }
+    // Enquanto ninguém atende, quem liga se vê na tela inteira.
+    val big = when {
+        call.theirCamera -> rtc.theirs
+        call.camera && call.activeSince == null -> rtc.mine
+        else -> null
+    }
+    when {
+        floating -> FloatingCall(call, big, rtc)
+        big != null -> VideoCall(call, status, big, rtc, actions)
+        else -> Box {
+            CallView(call, status, state?.live != true, actions)
+            if (call.camera) OwnPicture(call, rtc)
+        }
+    }
+}
+
+private val CallState.hasPicture get() = camera || theirCamera
+
+/** A própria imagem aparece como em um espelho, só para a pessoa. */
+@Composable
+private fun CallPicture(call: CallState, feed: Feed, rtc: RtcEngine, modifier: Modifier) =
+    key(feed) { VideoPicture(rtc.egl, feed, mirror = feed === rtc.mine && call.front, modifier) }
+
+@Composable
+private fun BoxScope.OwnPicture(call: CallState, rtc: RtcEngine) = CallPicture(
+    call, rtc.mine, rtc,
+    Modifier
+        .align(Alignment.TopEnd)
+        .statusBarsPadding()
+        .padding(12.dp)
+        .size(96.dp, 136.dp)
+        .clip(RoundedCornerShape(18.dp))
+        .background(Color.Black)
+        .semantics { contentDescription = "Sua câmera" },
+)
+
+/** A janelinha por cima dos outros apps não tem botões. */
+@Composable
+private fun FloatingCall(call: CallState, big: Feed?, rtc: RtcEngine) {
+    Box(Modifier.fillMaxSize().background(if (big != null) Color.Black else PhupColors.Header), contentAlignment = Alignment.Center) {
+        if (big != null) CallPicture(call, big, rtc, Modifier.fillMaxSize()) else Avatar(call.contact, 64.dp)
+    }
+}
+
+@Composable
+private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine, actions: CallActions) {
+    val context = LocalContext.current
+    var controls by remember { mutableStateOf(true) }
+    // Durante a conversa, os botões saem da frente. Com o leitor de tela, ficam.
+    val calm = call.phase == Phase.Active && call.theirCamera
+    LaunchedEffect(calm, controls, call.camera, call.muted, call.speaker) {
+        if (!calm) controls = true
+        val reader = context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
+        if (calm && controls && !reader) {
+            delay(5_000)
+            controls = false
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        CallPicture(
+            call, big, rtc,
+            Modifier.fillMaxSize().clickable(
+                interactionSource = null, indication = null, enabled = calm,
+                onClickLabel = if (controls) "Esconder os botões" else "Mostrar os botões",
+            ) { controls = !controls }.semantics {
+                contentDescription = if (big === rtc.mine) "Sua câmera" else "Vídeo de ${call.contact.name}"
+            },
+        )
+        AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)))
+                    .statusBarsPadding()
+                    // À direita fica a própria imagem.
+                    .padding(start = 20.dp, end = 124.dp, top = 12.dp, bottom = 48.dp),
+            ) {
+                Text(call.contact.name, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(status, style = MaterialTheme.typography.titleMedium, color = Color.White)
+            }
+        }
+        if (call.camera && big !== rtc.mine) OwnPicture(call, rtc)
+        AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(16.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(16.dp),
+            ) {
+                CallControls(call, ended = !call.live, actions, overVideo = true)
+            }
+        }
+    }
 }
 
 /** Simulação visual: nenhuma chamada é feita. */
@@ -96,24 +219,14 @@ fun DemoCallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit
             seconds++
         }
     }
-    CallView(contact, clock(seconds), incoming = false, ended = false, muted, speaker, { muted = it }, { speaker = it }, {}, onEnd)
+    val call = CallState("demo", contact, outgoing = true, Phase.Active, 0, muted = muted, speaker = speaker)
+    CallView(call, clock(seconds), ended = false, CallActions({ muted = it }, { speaker = it }, onEnd))
 }
 
 private fun clock(seconds: Long) = "%02d:%02d".format(seconds / 60, seconds % 60)
 
 @Composable
-private fun CallView(
-    contact: Contact,
-    status: String,
-    incoming: Boolean,
-    ended: Boolean,
-    muted: Boolean,
-    speaker: Boolean,
-    onMute: (Boolean) -> Unit,
-    onSpeaker: (Boolean) -> Unit,
-    onAnswer: () -> Unit,
-    onHangUp: () -> Unit,
-) {
+private fun CallView(call: CallState, status: String, ended: Boolean, actions: CallActions) {
     val backdrop = rememberBackdrop()
     val ring = if (PhupColors.DarkHeader) Color(0xFF83234F) else PhupColors.Mine.copy(alpha = 0.7f)
     Box(Modifier.fillMaxSize()) {
@@ -131,14 +244,14 @@ private fun CallView(
                 .statusBarsPadding(),
         ) {
             Spacer(Modifier.weight(0.6f))
-            PageTitle(contact.name)
+            PageTitle(call.contact.name)
             Text(
                 status,
                 style = MaterialTheme.typography.titleMedium,
                 color = PhupColors.OnHeaderMuted,
                 modifier = Modifier.padding(top = 8.dp, bottom = 40.dp),
             )
-            Avatar(contact, 160.dp)
+            Avatar(call.contact, 160.dp)
             Spacer(Modifier.weight(2f))
         }
         Column(
@@ -156,24 +269,38 @@ private fun CallView(
                 )
                 .padding(horizontal = 16.dp, vertical = 16.dp),
         ) {
-            if (incoming) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CallButton("Recusar", PhupColors.HangUp, Modifier.weight(1f), onClick = onHangUp)
-                    CallButton("Atender", PhupColors.Answer, Modifier.weight(1f), onClick = onAnswer)
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    CallToggle(PhupIcons.MicOff, "Mudo", muted, onMute)
-                    CallToggle(PhupIcons.Speaker, "Viva-voz", speaker, onSpeaker)
-                }
-                CallButton("Encerrar", PhupColors.HangUp, Modifier.fillMaxWidth(), enabled = !ended, onClick = onHangUp)
-            }
+            CallControls(call, ended, actions, overVideo = false)
         }
     }
 }
 
 @Composable
-private fun CallButton(label: String, color: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+private fun CallControls(call: CallState, ended: Boolean, actions: CallActions, overVideo: Boolean) {
+    if (call.phase == Phase.Incoming) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CallButton("Recusar", PhupColors.HangUp, Modifier.weight(1f), onClick = actions.onHangUp)
+            CallButton("Atender", PhupColors.Answer, Modifier.weight(1f)) { actions.onAnswer(call.video) }
+        }
+        if (call.video) {
+            CallButton("Atender sem câmera", PhupColors.OnHeader.copy(alpha = 0.12f), Modifier.fillMaxWidth(), ink = PhupColors.OnHeader) {
+                actions.onAnswer(false)
+            }
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+        CallToggle(if (call.camera) PhupIcons.Video else PhupIcons.VideoOff, "Câmera", call.camera, overVideo, actions.onCamera)
+        if (call.camera) {
+            CallTool(PhupIcons.Flip, "Virar", on = false, overVideo, Modifier.clickable(role = Role.Button, onClickLabel = "Trocar de câmera", onClick = actions.onFlip))
+        }
+        CallToggle(PhupIcons.MicOff, "Mudo", call.muted, overVideo, actions.onMute)
+        CallToggle(PhupIcons.Speaker, "Viva-voz", call.speaker, overVideo, actions.onSpeaker)
+    }
+    CallButton("Encerrar", PhupColors.HangUp, Modifier.fillMaxWidth(), enabled = !ended, onClick = actions.onHangUp)
+}
+
+@Composable
+private fun CallButton(label: String, color: Color, modifier: Modifier, enabled: Boolean = true, ink: Color = Color.White, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -182,24 +309,51 @@ private fun CallButton(label: String, color: Color, modifier: Modifier, enabled:
             .background(if (enabled) color else color.copy(alpha = 0.4f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text(label, style = MaterialTheme.typography.titleMedium, color = ink)
     }
 }
 
 @Composable
-private fun CallToggle(icon: ImageVector, label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun CallToggle(icon: ImageVector, label: String, on: Boolean, overVideo: Boolean, onChange: (Boolean) -> Unit) =
+    CallTool(icon, label, on, overVideo, Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange))
+
+@Composable
+private fun CallTool(icon: ImageVector, label: String, on: Boolean, overVideo: Boolean, action: Modifier) {
+    val ink = if (overVideo) Color.White else PhupColors.OnHeader
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange),
+        modifier = action,
     ) {
         Box(
-            Modifier.size(56.dp).clip(CircleShape).background(if (on) PhupColors.Action else PhupColors.OnHeader.copy(alpha = 0.12f)),
+            Modifier.size(56.dp).clip(CircleShape).background(
+                when {
+                    !on -> ink.copy(alpha = if (overVideo) 0.2f else 0.12f)
+                    overVideo -> Color.White
+                    else -> PhupColors.Action
+                },
+            ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = if (on) PhupColors.OnAction else PhupColors.OnHeader)
+            Icon(icon, contentDescription = null, tint = if (!on) ink else if (overVideo) Color.Black else PhupColors.OnAction)
         }
-        Text(label, style = MaterialTheme.typography.labelLarge, color = PhupColors.OnHeader)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+/** Escolhe como ligar para alguém. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CallChoiceSheet(contact: Contact?, onDismiss: () -> Unit, onCall: (String, Boolean) -> Unit) {
+    if (contact == null) return
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        for (video in listOf(false, true)) {
+            SourceRow(if (video) PhupIcons.Video else PhupIcons.Phone, if (video) "Chamada de vídeo" else "Chamada de voz") {
+                onDismiss()
+                onCall(contact.id, video)
+            }
+        }
+        Box(Modifier.navigationBarsPadding().height(12.dp))
     }
 }
 

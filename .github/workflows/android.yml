@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: [main, tmp/verificacao-visual]
+    branches: [main]
     paths: ["android/**", "crypto/**", ".github/workflows/android.yml"]
   pull_request:
     paths: ["android/**", "crypto/**", ".github/workflows/android.yml"]
@@ -56,7 +56,6 @@ jobs:
         run: |
           grep -E '^e: |FAILED|error:|What went wrong|Could not|requires' -A1 build.log | grep -v '^--' | head -10 \
             | while IFS= read -r line; do echo "::error::$line"; done
-      - run: $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2 dump badging app/build/outputs/apk/release/*.apk | head -1; echo "execução ${{ github.run_number }}"
       # Para instalar direto no celular.
       - uses: actions/upload-artifact@v4
         with:

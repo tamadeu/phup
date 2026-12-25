@@ -33,6 +33,16 @@ data class CallState(
     val activeSince: Long? = null,
     val muted: Boolean = false,
     val speaker: Boolean = false,
+    /** Teve vídeo em algum momento, ou foi pedida assim. */
+    val video: Boolean = false,
+    /** A pessoa quer mostrar a câmera. Com a tela fechada, a imagem para mesmo assim. */
+    val camera: Boolean = false,
+    val front: Boolean = true,
+    val theirCamera: Boolean = false,
+    /** O app do outro lado também sabe usar vídeo. */
+    val canVideo: Boolean = false,
+    /** A câmera não abriu, ou outro app a tomou. */
+    val cameraFailed: Boolean = false,
     val outcome: CallOutcome? = null,
     /** Lugar do convite na fila do servidor. */
     val serverId: Long = 0,
@@ -40,29 +50,47 @@ data class CallState(
     val live get() = phase != Phase.Ended
 }
 
-/** A conexão de áudio com o outro aparelho. */
+/** A conexão de som e imagem com o outro aparelho. */
 interface CallPeer {
     /** Com [restart], procura outro caminho para uma conexão que já existe. */
     suspend fun offer(restart: Boolean): String
     suspend fun answer(offer: String): String
     suspend fun accept(answer: String)
     fun mute(muted: Boolean)
+    fun camera(on: Boolean)
+    fun flipCamera()
+
+    /** Conta ao outro lado, pela própria conexão, se a câmera está ligada. */
+    fun tellCamera()
     fun close()
 }
 
-/** O aparelho não conseguiu montar o áudio. */
+/** O que acontece na conexão. Pode chegar de qualquer thread. */
+interface PeerEvents {
+    fun connected(on: Boolean)
+
+    /** O caminho para [CallPeer.tellCamera] abriu. */
+    fun ready()
+    fun theirCamera(on: Boolean)
+    fun flipped(front: Boolean)
+    fun cameraFailed()
+}
+
+/** O aparelho não conseguiu montar a conexão. */
 class CallException(message: String) : Exception(message)
 
 /**
  * A chamada em andamento, uma por vez. O [scope] precisa rodar uma coisa por vez.
  *
  * Os dois aparelhos se combinam por mensagens cifradas de ponta a ponta. Como a impressão digital
- * das chaves do áudio vai dentro delas, ninguém no caminho consegue se passar pelo outro lado.
+ * das chaves do som e da imagem vai dentro delas, ninguém no caminho consegue se passar pelo outro lado.
  */
 class CallCenter(
     private val scope: CoroutineScope,
     accounts: Flow<ChatRepository?>,
-    private val newPeer: (relay: RelayDto, onConnected: (Boolean) -> Unit) -> CallPeer,
+    private val newPeer: (relay: RelayDto, events: PeerEvents) -> CallPeer,
+    /** Se há um fone ligado, o vídeo não passa o som para o viva-voz. */
+    private val headset: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow<CallState?>(null)
@@ -73,6 +101,7 @@ class CallCenter(
     private var offer: String? = null
     private var timer: Job? = null
     private var setup: Job? = null
+    private var onScreen = false
 
     init {
         scope.launch {
@@ -84,23 +113,24 @@ class CallCenter(
         }
     }
 
-    fun call(chatId: String) = scope.launch {
+    /** [camera] é falso em uma chamada de vídeo de quem não liberou a câmera. */
+    fun call(chatId: String, video: Boolean = false, camera: Boolean = video) = scope.launch {
         if (_state.value?.live == true) return@launch
         val contact = repository?.chats?.value?.find { it.contact.id == chatId }?.contact ?: return@launch
         if (contact.isGroup || contact.isSelf) return@launch
         reset()
         val id = UUID.randomUUID().toString()
-        _state.value = CallState(id, contact, outgoing = true, Phase.Calling, clock())
+        _state.value = CallState(id, contact, outgoing = true, Phase.Calling, clock(), speaker = video && !headset(), video = video, camera = camera)
         expire(NO_ANSWER) { finish(CallOutcome.Missed, tell = "missed") }
         connect(id) {
-            it.offer(restart = false).also { sdp -> send(CallStep.Offer, sdp = sdp) }
+            it.offer(restart = false).also { sdp -> send(CallStep.Offer, sdp = sdp, video = video) }
         }
     }
 
-    fun answer() = scope.launch {
+    fun answer(camera: Boolean = false) = scope.launch {
         val call = _state.value?.takeIf { it.phase == Phase.Incoming } ?: return@launch
         val offer = offer ?: return@launch
-        _state.value = call.copy(phase = Phase.Connecting)
+        _state.value = call.copy(phase = Phase.Connecting, camera = camera, video = call.video || camera, speaker = call.video && !headset())
         expire(CONNECT) { finish(CallOutcome.Failed, tell = "failed") }
         connect(call.id) {
             it.answer(offer).also { sdp -> send(CallStep.Answer, sdp = sdp) }
@@ -125,18 +155,60 @@ class CallCenter(
 
     fun speaker(on: Boolean) = _state.update { it?.copy(speaker = on) }
 
+    fun camera(on: Boolean) = scope.launch {
+        val call = _state.value?.takeIf { it.live && it.phase != Phase.Incoming } ?: return@launch
+        if (on == call.camera) return@launch
+        // Quem liga a câmera está olhando para a tela. Se quem ligou foi o outro lado, o som fica como estava:
+        // o celular pode estar na orelha.
+        _state.update { it?.copy(camera = on, video = it.video || on, cameraFailed = false, speaker = it.speaker || (on && !headset())) }
+        film()
+    }
+
+    fun flipCamera() = scope.launch { peer?.flipCamera() }
+
+    /** Fora da tela, a câmera para. */
+    fun onScreen(shown: Boolean) = scope.launch {
+        onScreen = shown
+        film()
+    }
+
+    private fun film() {
+        peer?.camera(onScreen && _state.value?.let { it.live && it.camera } == true)
+    }
+
     private fun connect(id: String, talk: suspend (CallPeer) -> Unit) {
         setup = scope.launch {
             try {
                 val relay = repository!!.relay()
-                val new = newPeer(relay) { connected -> scope.launch { onConnected(id, connected) } }
+                val new = newPeer(relay, events(id))
                 peer = new
                 new.mute(_state.value?.muted == true)
+                film()
                 talk(new)
             } catch (_: IOException) {
                 finish(CallOutcome.Failed, tell = "failed")
             } catch (_: CallException) {
                 finish(CallOutcome.Failed, tell = "failed")
+            }
+        }
+    }
+
+    private fun events(id: String) = object : PeerEvents {
+        private fun during(action: (CallState) -> Unit) {
+            scope.launch { _state.value?.takeIf { it.live && it.id == id }?.let(action) }
+        }
+
+        override fun connected(on: Boolean) = during { onConnected(it, on) }
+        override fun ready() = during { peer?.tellCamera() }
+        override fun theirCamera(on: Boolean) = during {
+            _state.update { it?.copy(theirCamera = on, canVideo = true, video = it.video || on) }
+        }
+        override fun flipped(front: Boolean) = during { _state.update { it?.copy(front = front) } }
+        override fun cameraFailed() = during {
+            // Com o app fora da tela, o próprio Android a desliga, e ela volta depois.
+            if (onScreen) {
+                _state.update { it?.copy(camera = false, cameraFailed = true) }
+                film()
             }
         }
     }
@@ -151,13 +223,13 @@ class CallCenter(
                 call.contact.id == signal.chatId && call.phase == Phase.Calling -> {
                     // Os dois ligaram ao mesmo tempo: vale a chamada de menor id, nos dois aparelhos.
                     if (signal.note.id < call.id) {
-                        ring(signal)
-                        answer()
+                        ring(signal, asked = call.video)
+                        answer(call.camera)
                     }
                 }
                 else -> {
                     repository?.sendCallSignal(signal.chatId, CallStep.End, CallNote(signal.note.id, reason = "busy"))
-                    record(signal.chatId, signal.note.id, outgoing = false, CallOutcome.Missed, 0, clock(), signal.serverId)
+                    record(signal.chatId, signal.note.id, outgoing = false, CallOutcome.Missed, 0, clock(), signal.serverId, signal.note.video)
                 }
             }
             CallStep.Answer -> if (same && call.outgoing) {
@@ -182,11 +254,12 @@ class CallCenter(
         }
     }
 
-    private fun ring(signal: CallSignal) {
+    /** [asked]: a pessoa daqui também estava ligando com vídeo. */
+    private fun ring(signal: CallSignal, asked: Boolean = false) {
         val contact = repository?.chats?.value?.find { it.contact.id == signal.chatId }?.contact ?: return
         reset()
         offer = signal.note.sdp
-        _state.value = CallState(signal.note.id, contact, outgoing = false, Phase.Incoming, clock(), serverId = signal.serverId)
+        _state.value = CallState(signal.note.id, contact, outgoing = false, Phase.Incoming, clock(), serverId = signal.serverId, video = signal.note.video || asked)
         // Quem ligou desiste antes; isto só vale se o aviso dele se perder.
         expire(NO_ANSWER + 10_000) { finish(CallOutcome.Missed, tell = null) }
     }
@@ -197,8 +270,7 @@ class CallCenter(
         send(CallStep.Answer, sdp = answer)
     }
 
-    private fun onConnected(id: String, connected: Boolean) {
-        val call = _state.value?.takeIf { it.live && it.id == id } ?: return
+    private fun onConnected(call: CallState, connected: Boolean) {
         if (connected) {
             timer?.cancel()
             _state.value = call.copy(phase = Phase.Active, activeSince = call.activeSince ?: clock())
@@ -228,18 +300,18 @@ class CallCenter(
         }
     }
 
-    private fun send(step: CallStep, sdp: String = "", reason: String = "") {
+    private fun send(step: CallStep, sdp: String = "", reason: String = "", video: Boolean = false) {
         val call = _state.value ?: return
-        repository?.sendCallSignal(call.contact.id, step, CallNote(call.id, sdp, reason))
+        repository?.sendCallSignal(call.contact.id, step, CallNote(call.id, sdp, reason, video))
     }
 
     private fun finish(outcome: CallOutcome, tell: String?) {
         val call = _state.value?.takeIf { it.live } ?: return
         if (tell != null) send(CallStep.End, reason = tell)
         val duration = call.activeSince?.let { clock() - it } ?: 0
-        record(call.contact.id, call.id, call.outgoing, outcome, duration, call.startedAt, call.serverId)
+        record(call.contact.id, call.id, call.outgoing, outcome, duration, call.startedAt, call.serverId, call.video)
         reset()
-        _state.value = call.copy(phase = Phase.Ended, outcome = outcome)
+        _state.value = call.copy(phase = Phase.Ended, outcome = outcome, camera = false, theirCamera = false)
         // A tela mostra por um instante como acabou, e o aviso ao outro lado tem tempo de sair.
         timer = scope.launch {
             delay(GOODBYE)
@@ -247,10 +319,10 @@ class CallCenter(
         }
     }
 
-    private fun record(chatId: String, id: String, outgoing: Boolean, outcome: CallOutcome, duration: Long, at: Long, serverId: Long) {
+    private fun record(chatId: String, id: String, outgoing: Boolean, outcome: CallOutcome, duration: Long, at: Long, serverId: Long, video: Boolean) {
         // Só uma perdida conta como não lida.
         val place = if (!outgoing && outcome == CallOutcome.Missed) serverId else 0
-        repository?.recordCall(chatId, id, outgoing, CallRecord(outcome, duration), at, place)
+        repository?.recordCall(chatId, id, outgoing, CallRecord(outcome, duration, video), at, place)
     }
 
     private fun expire(after: Long, action: () -> Unit) {
@@ -291,7 +363,7 @@ class CallCenter(
 /** Em que pé está, em um texto pronto para mostrar. */
 fun CallState.status() = when (phase) {
     Phase.Calling -> "Chamando…"
-    Phase.Incoming -> "Chamada de voz"
+    Phase.Incoming -> if (video) "Chamada de vídeo" else "Chamada de voz"
     Phase.Connecting -> "Conectando…"
     Phase.Active -> "Em chamada"
     Phase.Reconnecting -> "Reconectando…"

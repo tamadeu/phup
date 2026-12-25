@@ -1527,7 +1527,7 @@ class RemoteChatRepository(
         for ((signal, sentAt) in all) {
             val late = signal.note.id in ended || clock() - sentAt > CALL_FRESH
             if (signal.step == CallStep.Offer && late) {
-                recordCall(signal.chatId, signal.note.id, outgoing = false, CallRecord(CallOutcome.Missed), minOf(sentAt, clock()), signal.serverId)
+                recordCall(signal.chatId, signal.note.id, outgoing = false, CallRecord(CallOutcome.Missed, video = signal.note.video), minOf(sentAt, clock()), signal.serverId)
             } else {
                 signals.trySend(signal)
             }
@@ -1545,7 +1545,7 @@ class RemoteChatRepository(
                 record.outcome == CallOutcome.Missed -> CallDirection.Missed
                 else -> CallDirection.Incoming
             }
-            Call(toContact(chat), direction, "${day(message.sentAt).lowercase()}, ${time(message.sentAt)}")
+            Call(toContact(chat), direction, "${day(message.sentAt).lowercase()}, ${time(message.sentAt)}", record.video)
         }
 
     // Agendar
@@ -1912,7 +1912,7 @@ class RemoteChatRepository(
             Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
             Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
             Kind.Erased -> Content.Erased
-            Kind.Call -> message.callRecord?.let { Content.Call(message.mine, it.outcome, it.durationMs) } ?: Content.Unreadable
+            Kind.Call -> message.callRecord?.let { Content.Call(message.mine, it.outcome, it.durationMs, it.video) } ?: Content.Unreadable
             Kind.Photo -> message.file!!.let {
                 val aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 1f
                 Content.Photo(message.text, aspect, message.toMediaFile())

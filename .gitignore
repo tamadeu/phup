@@ -8,3 +8,4 @@ local.properties
 *.keystore
 target/
 .env
+__pycache__/

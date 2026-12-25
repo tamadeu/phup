@@ -107,6 +107,26 @@ base64 -w0 phup.jks
 
 No GitHub, em Settings > Secrets and variables > Actions, crie os segredos `PHUP_KEYSTORE_BASE64` e `PHUP_KEYSTORE_PASSWORD`.
 
+### Envio à loja
+
+Quando a ligação abaixo estiver feita, cada mudança em `android/` ou `crypto/` na `main` vai para o teste interno do Google Play. Para o público, só pelo botão: Actions > Publicar na loja > Run workflow, com a porcentagem das pessoas que recebem a versão, ou `pausar`. A primeira publicação precisa ser para todos (100).
+
+O número da versão sobe sozinho. O nome (`versionName`) e as novidades, em `android/loja/novidades/pt-BR.txt`, mudam à mão.
+
+Para ligar, uma vez só:
+
+1. Crie o app no Play Console e envie a primeira versão à mão, no teste interno.
+2. No [Cloud Shell](https://shell.cloud.google.com), com a conta dona do projeto no Firebase, rode:
+
+   ```sh
+   curl -fsSLO https://raw.githubusercontent.com/tamadeu/phup/main/android/loja/preparar-google.sh
+   bash preparar-google.sh
+   ```
+
+3. Siga o que ele mostrar no fim: convidar a conta de serviço no Play Console, só para o Phup, com permissão para ver o app, publicar em testes e publicar em produção, e criar as variáveis `PLAY_ACCOUNT` e `PLAY_PROVIDER` no GitHub.
+
+Não há senha guardada: o Google confere que o pedido vem da `main` deste repositório e dá um acesso de poucos minutos. Para desligar, apague `PLAY_PROVIDER`.
+
 ## Notificações
 
 O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado no nosso servidor e o abre no aparelho. O Google sabe que chegou algo e quando.

@@ -41,8 +41,12 @@ jobs:
           fi
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/phup.jks"
           echo "PHUP_KEYSTORE=$RUNNER_TEMP/phup.jks" >> "$GITHUB_ENV"
+      - name: Testar o envio à loja
+        run: python3 -m unittest discover loja
       - name: Testar e gerar o app
         env:
+          # O Google recusa número repetido. Renomear este arquivo reinicia a contagem.
+          PHUP_VERSION_CODE: ${{ github.run_number }}
           PHUP_KEYSTORE_PASSWORD: ${{ secrets.PHUP_KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
@@ -64,3 +68,33 @@ jobs:
           name: phup-play-store
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+
+  # Desligado até a variável PLAY_PROVIDER existir. Veja o README.
+  loja:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PLAY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: google-play
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: phup-play-store
+          path: pacote
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_PROVIDER }}
+          service_account: ${{ vars.PLAY_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - name: Enviar ao teste interno
+        run: python3 android/loja/play.py enviar pacote/app-release.aab
+        env:
+          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}

@@ -68,7 +68,8 @@ android {
         applicationId = "br.com.kobbo.phup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
+        // No GitHub, o número sobe sozinho a cada execução.
+        versionCode = System.getenv("PHUP_VERSION_CODE")?.toInt() ?: 16
         versionName = "1.2.0"
         // Os mesmos processadores da criptografia.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

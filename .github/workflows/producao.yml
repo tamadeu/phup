@@ -1,0 +1,45 @@
+name: Publicar na loja
+
+# Leva para produção a versão que está no teste interno. Só roda pelo botão "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      alcance:
+        description: "Porcentagem das pessoas que recebem a versão, ou pausar"
+        type: choice
+        options: ["10", "25", "50", "100", "pausar"]
+        default: "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: google-play
+
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Conferir se a loja está ligada
+        if: vars.PLAY_PROVIDER == ''
+        run: |
+          echo "::error::A ligação com o Google Play ainda não foi feita. Veja o README."
+          exit 1
+      - uses: actions/checkout@v4
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_PROVIDER }}
+          service_account: ${{ vars.PLAY_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - run: python3 android/loja/play.py publicar "$ALCANCE"
+        env:
+          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+          ALCANCE: ${{ inputs.alcance }}

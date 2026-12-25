@@ -1,0 +1,3 @@
+• Fixe até 3 conversas no topo.
+• Organize as conversas em listas.
+• Vincule uma pessoa a um contato do celular e veja o nome da sua agenda.

@@ -1,7 +1,7 @@
 //! Credenciais temporárias do serviço que liga os aparelhos em uma chamada (TURN).
 //!
-//! O áudio passa pelo TURN já cifrado entre os aparelhos. O serviço vê os endereços IP, o
-//! horário e a duração, mas não ouve nada.
+//! O som e a imagem passam pelo TURN já cifrados entre os aparelhos. O serviço vê os endereços
+//! IP, o horário e a duração, mas não vê nem ouve nada.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

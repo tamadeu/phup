@@ -21,7 +21,7 @@ App de conversas da Kobbo.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
-- Chamadas de voz são combinadas por mensagens cifradas, que levam a impressão digital das chaves do áudio. O som vai cifrado (DTLS-SRTP) direto entre os dois aparelhos ou, quando a rede não deixa, pelo coturn, que o repassa sem conseguir ouvir. Se vai direto, cada aparelho conhece o endereço IP do outro.
+- Chamadas de voz e vídeo são combinadas por mensagens cifradas, que levam a impressão digital das chaves do som e da imagem. Os dois vão cifrados (DTLS-SRTP) direto entre os dois aparelhos ou, quando a rede não deixa, pelo coturn, que os repassa sem conseguir ver nem ouvir. Se vão direto, cada aparelho conhece o endereço IP do outro.
 - Apagar para todos é um pedido cifrado, que o app de quem recebeu cumpre. Quem já viu a mensagem pode ter guardado uma cópia.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
@@ -31,7 +31,7 @@ App de conversas da Kobbo.
 O que ela não cobre:
 
 - O Google sabe quando o aparelho recebe um aviso.
-- Pelo tamanho e pela sequência das mensagens, o servidor pode perceber que houve uma chamada, e o coturn vê os endereços IP, a hora e a duração das que passam por ele.
+- Pelo tamanho e pela sequência das mensagens, o servidor pode perceber que houve uma chamada, e o coturn vê os endereços IP, a hora, a duração e a quantidade de dados das que passam por ele, o que revela se houve vídeo.
 - O servidor sabe que alguém mostra a localização, a quem e por quanto tempo, mas não onde.
 - Os mapas vêm do OpenFreeMap (dados do OpenStreetMap), que vê o endereço IP e a região pedida, sem saber de quem é a localização.
 - O servidor sabe quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens.
@@ -68,7 +68,9 @@ Para publicar, use `server/docker-compose.yml` com as variáveis de `server/.env
 
 ### Chamadas
 
-`server/turn/docker-compose.yml` é o coturn, que liga dois aparelhos quando eles não se alcançam direto. Ele repassa o áudio já cifrado. Publique como um serviço separado, com a variável `TURN_SECRET` (`openssl rand -hex 32`), e ponha **o mesmo valor** no servidor do Phup. Ajuste os endereços IP para os do seu servidor.
+`server/turn/docker-compose.yml` é o coturn, que liga dois aparelhos quando eles não se alcançam direto. Ele repassa o som e a imagem já cifrados. Publique como um serviço separado, com a variável `TURN_SECRET` (`openssl rand -hex 32`), e ponha **o mesmo valor** no servidor do Phup. Ajuste os endereços IP para os do seu servidor.
+
+Cada lado manda no máximo 1,2 Mbps de vídeo. Uma hora de chamada com as duas câmeras, quando passa pelo coturn, usa até uns 2 GB do servidor, somando entrada e saída.
 
 Libere no firewall 3478 (TCP e UDP) e 49160 a 49260 (UDP). Com o ufw:
 
@@ -141,7 +143,7 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 2. Login e conversa de texto entre duas pessoas, em tempo real (pronto), com criptografia de ponta a ponta
 3. Notificações, fotos e áudios (pronto)
 4. Grupos e Momentos (pronto)
-5. Chamadas de voz entre duas pessoas (pronto), depois com vídeo e em grupo
+5. Chamadas de voz e vídeo entre duas pessoas (pronto), depois em grupo
 6. Arquivos e localização em tempo real (pronto)
 7. Conversas fixadas, listas e contatos do celular (pronto)
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)

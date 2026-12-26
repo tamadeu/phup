@@ -24,11 +24,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
-import br.com.kobbo.phup.data.KlipySearch
 import br.com.kobbo.phup.data.MAX_AUTO_DOWNLOAD
 import br.com.kobbo.phup.data.MAX_STICKER
 import br.com.kobbo.phup.data.formatSize
 import br.com.kobbo.phup.data.isKlipy
+import br.com.kobbo.phup.data.webClient
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -112,7 +112,7 @@ private object RemotePictures {
         turns.withPermit {
             val temporary = File.createTempFile("gif", null, folder)
             try {
-                KlipySearch.client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                webClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("GIF: ${response.code}")
                     val body = response.body!!
                     if (body.contentLength() > MAX_AUTO_DOWNLOAD) throw IOException("GIF grande demais")

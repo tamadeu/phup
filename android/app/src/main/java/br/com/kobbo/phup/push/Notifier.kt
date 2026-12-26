@@ -25,6 +25,7 @@ import br.com.kobbo.phup.data.Chat
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Vibration
 import br.com.kobbo.phup.data.summary
+import br.com.kobbo.phup.ui.GUARDIAN_NOTICE
 
 object Notifier {
     const val CHAT_ID = "chat_id"
@@ -33,7 +34,7 @@ object Notifier {
     private const val UNKNOWN = "geral"
 
     /** No lugar do id de uma conversa, abre a tela do guardião. */
-    const val GUARDIAN = "guardiao"
+    const val GUARDIAN = GUARDIAN_NOTICE
     private const val APPROVALS = "pedidos"
 
     /** Sem som nem ícone na barra: só aparece para quem abre a lista de avisos. */

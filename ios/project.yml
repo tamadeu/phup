@@ -31,6 +31,12 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        PhupServidor: https://phup.kobbo.com.br
+        NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz.
+        NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos que você pedir para salvar.
+        # Só para falar com um servidor de teste neste computador.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         # Exigido pelo Compose para animar a 120 Hz.
         CADisableMinimumFrameDurationOnPhone: true
     settings:
@@ -39,7 +45,7 @@ targets:
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
         LIBRARY_SEARCH_PATHS: $(inherited) $(SRCROOT)/../crypto/target/swift/$(PLATFORM_NAME)
-        OTHER_LDFLAGS: $(inherited) -framework PhupApp -lphup_crypto
+        OTHER_LDFLAGS: $(inherited) -framework PhupApp -lphup_crypto -lsqlite3
     preBuildScripts:
       - name: Compilar as telas em Kotlin
         basedOnDependencyAnalysis: false
@@ -55,6 +61,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: "YES"
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
 schemes:
   Phup:

@@ -4,7 +4,11 @@ import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.IOException
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -26,11 +30,19 @@ interface LocalStore {
 @OptIn(ExperimentalTime::class)
 fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
-/** "09:05", na hora deste aparelho. */
+/** Na hora deste aparelho. */
 @OptIn(ExperimentalTime::class)
+fun localTime(millis: Long): LocalDateTime = Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.currentSystemDefault())
+
+@OptIn(ExperimentalTime::class)
+fun LocalDateTime.toMillis(): Long = toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+
+/** "05/09". */
+fun LocalDate.shortDate(): String = "${day.toString().padStart(2, '0')}/${month.number.toString().padStart(2, '0')}"
+
+/** "09:05", na hora deste aparelho. */
 fun clockTime(millis: Long): String =
-    Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.currentSystemDefault())
-        .let { "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}" }
+    localTime(millis).let { "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}" }
 
 @OptIn(ExperimentalSerializationApi::class)
 val ApiJson = Json {

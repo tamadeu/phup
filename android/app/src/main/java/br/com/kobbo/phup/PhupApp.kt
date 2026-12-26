@@ -8,6 +8,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.Accounts
+import br.com.kobbo.phup.data.AndroidAccountStorage
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.data.LinkPreviews
@@ -82,7 +83,7 @@ class PhupApp : Application() {
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(this, HttpApi(url, OkHttpTransport(http)), connected, pushToken, network, scope, linkPreviews)
+            Accounts(AndroidAccountStorage(this), HttpApi(url, OkHttpTransport(http)), connected, pushToken, network, scope, linkPreviews)
         }
     }
 

@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  * antes, a pessoa escolhe a pasta, o que também dispensa a permissão.
  */
 @Composable
-fun rememberSavePhoto(): (path: String) -> Unit {
+actual fun rememberSavePhoto(): (path: String) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var waiting by rememberSaveable { mutableStateOf<String?>(null) }

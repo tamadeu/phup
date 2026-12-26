@@ -14,6 +14,9 @@ interface Http {
     fun open(url: String, headers: Map<String, String>, listener: SocketListener): Socket
 }
 
+/** Para o que não é o servidor do Phup: nada nela diz de quem é a conta. */
+expect val publicWeb: Http
+
 interface Socket {
     /** `false` se a conexão já caiu. */
     fun send(text: String): Boolean

@@ -4,6 +4,7 @@ kotlin = "2.2.21"
 composeMultiplatform = "1.9.3"
 composeMaterial3 = "1.9.0"
 lifecycleMultiplatform = "2.9.6"
+navigationMultiplatform = "2.9.1"
 datetime = "0.7.1"
 kotlinxIo = "0.8.0"
 composeBom = "2025.10.00"
@@ -31,6 +32,7 @@ shared-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", versi
 shared-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
 shared-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
 shared-lifecycle = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleMultiplatform" }
+shared-navigation = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "navigationMultiplatform" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 kotlinx-io = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIo" }

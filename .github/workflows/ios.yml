@@ -3,9 +3,9 @@ name: iPhone
 on:
   push:
     branches: [main]
-    paths: ["ios/**", "android/**", "crypto/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "android/**", "crypto/**", "server/**", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", "android/**", "crypto/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "android/**", "crypto/**", "server/**", ".github/workflows/ios.yml"]
 
 permissions:
   contents: read
@@ -31,13 +31,26 @@ jobs:
           key: konan-${{ hashFiles('android/gradle/libs.versions.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crypto
+          workspaces: |
+            crypto
+            server
       - name: Compilar a criptografia
         run: ios/crypto.sh
       - name: Testar a rede do iPhone
         run: |
           python3 ios/servidor_teste.py &
           cd android && ./gradlew :app:iosSimulatorArm64Test
+      - name: Subir um servidor de teste
+        run: |
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/banco" -U postgres --auth=trust > /dev/null
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/banco" -o "-p 5432" -l "$RUNNER_TEMP/banco.log" -w start
+          cargo build --locked --manifest-path server/Cargo.toml
+          DATABASE_URL=postgres://postgres@localhost:5432/postgres PHUP_SECRET=$(openssl rand -hex 32) PHUP_DEV_LOG_CODES=1 NO_COLOR=1 \
+            nohup server/target/debug/phup-server > /tmp/servidor.log 2>&1 &
+          for _ in $(seq 300); do curl -so /dev/null http://localhost:8080/ && exit 0; sleep 1; done
+          cat /tmp/servidor.log; exit 1
       - name: Criar o projeto do Xcode
         working-directory: ios
         run: |
@@ -50,6 +63,10 @@ jobs:
           xcrun simctl boot "$id"
       - name: Compilar e testar
         working-directory: ios
+        env:
+          # O Xcode passa ao teste o que começa com TEST_RUNNER_, sem esse começo.
+          TEST_RUNNER_PHUP_SERVIDOR: http://localhost:8080
+          TEST_RUNNER_PHUP_REGISTRO: /tmp/servidor.log
         run: |
           set -o pipefail
           xcodebuild test -project Phup.xcodeproj -scheme Phup -destination "id=$SIMULADOR" \
@@ -61,18 +78,27 @@ jobs:
             | while IFS= read -r line; do echo "::error::$line"; done
       - name: Fotografar o app aberto
         run: |
+          foto() {
+            xcrun simctl terminate "$SIMULADOR" br.com.kobbo.phup || true
+            SIMCTL_CHILD_PHUP_SERVIDOR="$2" xcrun simctl launch "$SIMULADOR" br.com.kobbo.phup
+            sleep 12
+            xcrun simctl io "$SIMULADOR" screenshot "iphone-$1.png"
+            # Se ele fechou sozinho, a foto mostraria só a tela inicial do iPhone.
+            xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
+          }
+          # O teste deixou a conta da Ana neste simulador.
+          foto conta http://localhost:8080
+          xcrun simctl uninstall "$SIMULADOR" br.com.kobbo.phup
           xcrun simctl install "$SIMULADOR" ios/build/Build/Products/Debug-iphonesimulator/Phup.app
-          xcrun simctl launch "$SIMULADOR" br.com.kobbo.phup
-          sleep 12
-          xcrun simctl io "$SIMULADOR" screenshot iphone.png
-          # Se ele fechou sozinho, a foto mostraria só a tela inicial do iPhone.
-          xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
-      - name: Deixar uma cópia pequena da foto no registro
+          foto entrada http://localhost:8080
+      - name: Deixar uma cópia pequena das fotos no registro
         run: |
-          sips -s format jpeg -s formatOptions 70 --resampleWidth 700 iphone.png --out iphone.jpg
-          echo "FOTO-INICIO"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
+          for nome in conta entrada; do
+            sips -s format jpeg -s formatOptions 70 --resampleWidth 700 "iphone-$nome.png" --out iphone.jpg
+            echo "FOTO-INICIO $nome"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: phup-iphone-telas
-          path: iphone.png
+          path: iphone-*.png
           if-no-files-found: error

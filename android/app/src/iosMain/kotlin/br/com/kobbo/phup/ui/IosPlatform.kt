@@ -19,18 +19,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.data.PhoneContact
 import br.com.kobbo.phup.data.SharedContact
+import br.com.kobbo.phup.media.share
+import br.com.kobbo.phup.media.shareFile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
-import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
+import platform.UIKit.UIPasteboard
 
-private class Notice(val text: String, val long: Boolean)
+internal class Notice(val text: String, val long: Boolean)
 
-private object IosPlatform : Platform {
+internal object IosPlatform : Platform {
     /** O iPhone não tem um recado que some sozinho: [Notices] desenha um igual ao do Android. */
     val notice = MutableStateFlow<Notice?>(null)
 
@@ -41,8 +44,7 @@ private object IosPlatform : Platform {
     override fun askForHelp() = open("mailto:$SUPPORT?subject=Ajuda%20com%20o%20Phup")
 
     override fun inviteFriends(username: String?) {
-        val sheet = UIActivityViewController(listOf(invitation(username)), null)
-        UIApplication.sharedApplication.keyWindow?.rootViewController?.presentViewController(sheet, animated = true, completion = null)
+        share(invitation(username))
     }
 
     /** Por enquanto vai só o endereço, que abre a mesma conversa. */
@@ -56,7 +58,28 @@ private object IosPlatform : Platform {
     /** O próprio iPhone pergunta antes de ligar. */
     override fun dial(number: String) = open("tel:" + number.filter { it in '0'..'9' || it == '+' })
 
-    private fun open(address: String) {
+    override fun openPage(path: String) = open("$SITE/$path")
+
+    /** O iPhone oferece os apps que abrem o arquivo e também o de guardar em Arquivos. */
+    override fun openFile(path: String, name: String) = shareFile(path, name)
+
+    /** Depende da agenda, que ainda não foi ligada no iPhone. */
+    override fun openPhoneContact(phone: PhoneContact) = notReady()
+
+    override fun copy(text: String) {
+        UIPasteboard.generalPasteboard.string = text
+    }
+
+    /** Os avisos do iPhone chegam em outra etapa. */
+    override fun clearNotifications(chatId: String) = Unit
+
+    override fun store(name: String): LocalStore = Preferences(name)
+
+    override val sendsWhileClosed = false
+    override val exactAlarms = true
+    override fun askForExactAlarms() = Unit
+
+    fun open(address: String) {
         val url = NSURL.URLWithString(address) ?: return
         UIApplication.sharedApplication.openURL(url, emptyMap<Any?, Any>()) { opened ->
             if (!opened) toast("Nenhum app para abrir isso. Procure em $SITE.", long = true)

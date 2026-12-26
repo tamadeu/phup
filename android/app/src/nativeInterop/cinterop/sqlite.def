@@ -1,0 +1,4 @@
+package = phup.sqlite
+headers = sqlite3.h
+headerFilter = sqlite3.h
+linkerOpts = -lsqlite3

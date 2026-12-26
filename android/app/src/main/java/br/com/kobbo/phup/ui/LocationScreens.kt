@@ -85,108 +85,10 @@ import org.maplibre.android.maps.Style
 private const val MINUTE = 60_000L
 private val Times = listOf("15 minutos" to 15 * MINUTE, "1 hora" to 60 * MINUTE, "8 horas" to 480 * MINUTE)
 
-/** A hora atual, renovada de tempos em tempos para os textos não envelhecerem. */
-@Composable
-private fun rememberNow(): Long {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(5_000)
-            value = System.currentTimeMillis()
-        }
-    }
-    return now
-}
-
-private fun Content.Location.status(now: Long): String {
-    val age = (now - place.at).coerceAtLeast(0) / MINUTE
-    val seen = when {
-        age < 1 -> "agora mesmo"
-        age < 60 -> "há $age min"
-        else -> "às ${hourOf(place.at)}"
-    }
-    return when {
-        !shared -> if (place.accuracy > 0) "Margem de ${place.accuracy.roundToInt()} m" else ""
-        isLive(now) -> "${seen.replaceFirstChar { it.uppercase() }} · até ${hourOf(until)}"
-        else -> "Encerrada"
-    }
-}
-
-/** Quem aparece no mapa por uma mensagem. */
-fun Chat.contactOf(message: Message, me: Profile): Contact = when {
-    message.mine -> Contact("eu", me.name, me.avatar, photo = me.photo)
-    message.author != null -> Contact(message.author, message.author, avatar = null, photo = group?.members?.find { it.name == message.author }?.photo)
-    else -> contact
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun LocationContent(
-    content: Content.Location,
-    mine: Boolean,
-    person: Contact,
-    onOptions: (() -> Unit)?,
-    onOpen: () -> Unit,
-    onStop: () -> Unit,
-) {
-    val now = rememberNow()
-    val live = content.isLive(now)
-    Column(
-        Modifier.width(232.dp).combinedClickable(
-            interactionSource = null, indication = null, role = Role.Button,
-            onClickLabel = "Ver no mapa", onLongClickLabel = "Opções", onLongClick = onOptions, onClick = onOpen,
-        ),
-    ) {
-        MapPicture(content.place, person.takeIf { content.shared }, Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(14.dp)))
-        Column(Modifier.padding(start = 7.dp, end = 7.dp, top = 6.dp)) {
-            Text(
-                if (content.shared) "Localização em tempo real" else "Localização",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (mine) PhupColors.OnMine else PhupColors.Ink,
-            )
-            content.status(now).takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = MaterialTheme.typography.labelMedium, color = if (mine) PhupColors.MineMuted else PhupColors.Muted)
-            }
-        }
-        if (mine && live) {
-            Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onStop).heightIn(min = 40.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Parar de mostrar", style = MaterialTheme.typography.labelLarge, color = PhupColors.MineAccent) }
-        }
-    }
-}
-
-/** Lembra, acima do campo de mensagem, que a pessoa está aparecendo para os outros. */
-@Composable
-fun SharingPill(until: Long, onStop: () -> Unit) {
-    if (rememberNow() >= until) return
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .shadow(3.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White)
-            .padding(start = 14.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(PhupIcons.Pin, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(18.dp))
-        Text(
-            "Mostrando onde você está até ${hourOf(until)}",
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        TextButton(onStop) { Text("Parar") }
-    }
-}
-
 /** Escolhe entre mandar o lugar de agora e aparecer em tempo real. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LocationSheet(to: Contact, onDismiss: () -> Unit, onSend: (Place, liveFor: Long?) -> Unit) {
+actual fun LocationSheet(to: Contact, onDismiss: () -> Unit, onSend: (Place, liveFor: Long?) -> Unit) {
     val context = LocalContext.current
     val locator = remember { Locator(context) }
     var checks by remember { mutableIntStateOf(0) }
@@ -269,7 +171,7 @@ fun LocationSheet(to: Contact, onDismiss: () -> Unit, onSend: (Place, liveFor: L
 
 /** O mapa inteiro: a localização tocada e todas as que estão em tempo real na mesma conversa. */
 @Composable
-fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onBack: () -> Unit) {
+actual fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onBack: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
     val context = LocalContext.current

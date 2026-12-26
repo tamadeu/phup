@@ -96,9 +96,8 @@ private object MapPictures {
         }
 }
 
-/** Uma imagem parada do mapa, com [person] ou um alfinete no lugar exato. Sem rede, só o marcador aparece. */
 @Composable
-fun MapPicture(place: Place, person: Contact?, modifier: Modifier = Modifier) {
+actual fun MapPicture(place: Place, person: Contact?, modifier: Modifier) {
     val context = LocalContext.current.applicationContext
     val density = LocalDensity.current.density
     var drawn by remember { mutableStateOf(place) }
@@ -111,17 +110,5 @@ fun MapPicture(place: Place, person: Contact?, modifier: Modifier = Modifier) {
         }
         picture?.let { Image(it.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         MapMarker(person)
-    }
-}
-
-@Composable
-fun MapMarker(person: Contact?, modifier: Modifier = Modifier) {
-    if (person != null) {
-        Box(modifier.shadow(4.dp, CircleShape).background(Color.White, CircleShape).padding(3.dp)) { Avatar(person, 34.dp) }
-    } else {
-        // A ponta do alfinete, e não o meio dele, é que marca o lugar.
-        Box(
-            modifier.offset(y = (-4).dp).shadow(4.dp, CircleShape).background(Color.White, CircleShape).padding(6.dp),
-        ) { Icon(PhupIcons.Pin, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(22.dp)) }
     }
 }

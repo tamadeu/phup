@@ -28,6 +28,8 @@ import platform.Foundation.setHTTPMethod
 import platform.Foundation.setValue
 import platform.darwin.NSObject
 
+actual val publicWeb: Http by lazy { UrlSessionTransport() }
+
 class UrlSessionTransport : Http {
     private val calls = NSURLSession.sessionWithConfiguration(configuration(CALL_TIMEOUT_MS))
     private val files = NSURLSession.sessionWithConfiguration(configuration(FILE_TIMEOUT_MS))

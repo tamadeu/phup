@@ -36,7 +36,9 @@ import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.GifKeyDto
 import br.com.kobbo.phup.data.KlipySearch
 import br.com.kobbo.phup.data.LinkPreview
+import br.com.kobbo.phup.data.KeyChange
 import br.com.kobbo.phup.data.LinkPreviews
+import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.MAX_LINK_PICTURE
 import br.com.kobbo.phup.data.MediaFile
@@ -90,13 +92,12 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import uniffi.phup_crypto.Change
 
 private const val CHAT = "conversa"
 
 private class MemoryStore : ChatStore {
     private var deviceId: String? = null
-    private var crypto = emptyList<Change>()
+    private var crypto = emptyList<KeyChange>()
     private var chats = emptyList<StoredChat>()
     private var uploadedAt = 0L
     private var photos = emptyMap<String, StoredPhoto>()
@@ -133,7 +134,7 @@ private class MemoryStore : ChatStore {
         this.photos = photos
     }
 
-    override fun save(before: List<StoredChat>, after: List<StoredChat>, crypto: List<Change>) {
+    override fun save(before: List<StoredChat>, after: List<StoredChat>, crypto: List<KeyChange>) {
         // O SQLite só regrava o fim da lista e o que mudou no lugar; nada pode sumir ou trocar de posição.
         for (chat in before) {
             val now = after.first { it.id == chat.id }.messages
@@ -144,7 +145,7 @@ private class MemoryStore : ChatStore {
         chats = after
     }
 
-    override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) {
+    override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<KeyChange>) {
         this.deviceId = deviceId
         this.crypto = crypto
         this.chats = chats
@@ -627,7 +628,7 @@ private class Phone(
     val foreground = MutableStateFlow(true)
     val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
     val repository = RemoteChatRepository(
-        api, UserDto(user, user, user), device, store, media, foreground, MutableStateFlow("endereco-$device"), scope,
+        api, UserDto(user, user, user), device, store, LocalFile(media.path), foreground, MutableStateFlow("endereco-$device"), scope,
         onUnauthorized = {
             signedOut = true
             scope.cancel()

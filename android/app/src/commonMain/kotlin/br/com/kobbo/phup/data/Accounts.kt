@@ -1,12 +1,6 @@
 package br.com.kobbo.phup.data
 
-import android.content.Context
-import android.os.Build
-import androidx.core.content.edit
-import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -15,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.io.IOException
 
 sealed interface AccountState {
     data class SignedOut(val notice: String? = null) : AccountState
@@ -22,9 +17,25 @@ sealed interface AccountState {
     class Ready(val repository: ChatRepository) : AccountState
 }
 
+/** O que cada celular guarda de uma conta, sempre na área privada do app e fora do backup do aparelho. */
+interface AccountStorage {
+    /** Como este aparelho aparece para a pessoa. */
+    val deviceName: String
+
+    /** Token, aparelho e perfil. */
+    fun read(): Map<String, String>
+
+    /** Troca tudo de uma vez e só volta com o disco gravado. */
+    fun write(values: Map<String, String>)
+
+    fun openStore(userId: String): ChatStore
+    fun deleteStore(userId: String)
+    fun mediaFolder(userId: String): LocalFile
+}
+
 /** Entrada, perfil e saída. O token fica na área privada do app, que não entra em backup. */
 class Accounts(
-    private val context: Context,
+    private val storage: AccountStorage,
     private val api: HttpApi,
     private val foreground: StateFlow<Boolean>,
     private val pushToken: StateFlow<String?>,
@@ -32,9 +43,9 @@ class Accounts(
     private val scope: CoroutineScope,
     private val linkPreviews: LinkPreviews,
 ) {
-    private val preferences = context.getSharedPreferences("conta", Context.MODE_PRIVATE)
-    private var token: String? = preferences.getString("token", null)
-    private var deviceId: String? = preferences.getString("device_id", null)
+    private val turn = Turn()
+    private var token: String? = storage.read()["token"]
+    private var deviceId: String? = storage.read()["device_id"]
     private var accountScope: CoroutineScope? = null
 
     private val _state = MutableStateFlow(open())
@@ -43,7 +54,7 @@ class Accounts(
     suspend fun requestCode(email: String) = api.requestCode(email)
 
     suspend fun verify(email: String, code: String) {
-        val login = api.verify(email, code, "${Build.MANUFACTURER} ${Build.MODEL}")
+        val login = api.verify(email, code, storage.deviceName)
         token = login.token
         deviceId = login.deviceId
         remember(login.user)
@@ -77,8 +88,8 @@ class Accounts(
         val user = savedUser()
         signOut(notice)
         if (user != null) {
-            context.deleteDatabase(SqliteChatStore.fileName(user.id))
-            scope.launch { mediaFolder(user).deleteRecursively() }
+            storage.deleteStore(user.id)
+            scope.launch(diskDispatcher) { storage.mediaFolder(user.id).deleteAll() }
         }
     }
 
@@ -98,30 +109,23 @@ class Accounts(
     /** A sessão acabou no servidor. As conversas ficam guardadas para quando a pessoa voltar. */
     private fun expire() = signOut("Sua conta foi aberta em outro aparelho. Entre de novo para usar neste.")
 
-    @Synchronized
-    private fun signOut(notice: String?) {
+    private fun signOut(notice: String?) = turn.hold {
         accountScope?.cancel()
         accountScope = null
         token = null
         deviceId = null
-        preferences.edit(commit = true) { clear() }
+        storage.write(emptyMap())
         _state.value = AccountState.SignedOut(notice)
     }
 
-    @Synchronized
-    private fun remember(user: UserDto) {
-        preferences.edit(commit = true) {
-            putString("token", token)
-            putString("device_id", deviceId)
-            putString("user", ApiJson.encodeToString(user))
-        }
+    private fun remember(user: UserDto) = turn.hold {
+        val values = mapOf("token" to token, "device_id" to deviceId, "user" to ApiJson.encodeToString(user))
+        storage.write(buildMap { values.forEach { (key, value) -> if (value != null) put(key, value) } })
         _state.value = open()
     }
 
-    private fun mediaFolder(user: UserDto) = File(context.filesDir, "media-${user.id}")
-
     private fun savedUser(): UserDto? =
-        runCatching { ApiJson.decodeFromString<UserDto>(preferences.getString("user", "")!!) }.getOrNull()
+        runCatching { ApiJson.decodeFromString<UserDto>(storage.read().getValue("user")) }.getOrNull()
 
     private fun open(): AccountState {
         val token = token ?: return AccountState.SignedOut()
@@ -130,13 +134,13 @@ class Accounts(
         val user = savedUser() ?: return AccountState.SignedOut()
         if (user.username == null) return AccountState.MissingProfile
         accountScope?.cancel()
-        val own = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        val own = CoroutineScope(SupervisorJob() + diskDispatcher.limitedParallelism(1))
         accountScope = own
-        val store = SqliteChatStore(context, user.id)
+        val store = storage.openStore(user.id)
         val account = api.withToken(token)
         return AccountState.Ready(
             RemoteChatRepository(
-                account, user, deviceId, store, mediaFolder(user), foreground, pushToken, own, ::expire, network,
+                account, user, deviceId, store, storage.mediaFolder(user.id), foreground, pushToken, own, ::expire, network,
                 guardianship = Guardianship(account), linkPreviews = linkPreviews,
             ),
         )

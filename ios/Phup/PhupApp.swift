@@ -3,6 +3,10 @@ import SwiftUI
 
 @main
 struct PhupMain: App {
+    init() {
+        IosCryptoKt.useCrypto(crypto: Criptografia())
+    }
+
     var body: some Scene {
         WindowGroup {
             // As telas cuidam sozinhas do espaço do teclado e das barras.

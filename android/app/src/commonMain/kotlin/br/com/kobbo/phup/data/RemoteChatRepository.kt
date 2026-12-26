@@ -1,17 +1,8 @@
 package br.com.kobbo.phup.data
 
-import java.io.File
-import java.io.IOException
-import java.io.RandomAccessFile
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.util.Base64
-import java.util.Locale
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.encoding.Base64
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,11 +25,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
+import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.io.IOException
 import kotlinx.serialization.Serializable
-import uniffi.phup_crypto.CryptoException
-import uniffi.phup_crypto.Device
-import uniffi.phup_crypto.InternalException
-import uniffi.phup_crypto.Invitee
 
 /** O que vai dentro da criptografia. */
 @Serializable
@@ -107,7 +102,7 @@ class RemoteChatRepository(
     deviceId: String,
     private val store: ChatStore,
     /** Pasta das fotos e áudios desta conta. */
-    private val media: File,
+    private val media: LocalFile,
     private val foreground: StateFlow<Boolean>,
     /** Endereço deste aparelho no Firebase, quando houver. */
     private val pushToken: StateFlow<String?>,
@@ -115,14 +110,17 @@ class RemoteChatRepository(
     private val onUnauthorized: () -> Unit,
     /** Muda quando o aparelho passa para outra rede. */
     private val network: StateFlow<Long> = MutableStateFlow(0),
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = ::nowMillis,
     override val guardianship: Guardianship? = null,
     override val linkPreviews: LinkPreviews? = null,
 ) : ChatRepository {
 
     override val demo = false
 
-    private val device: Device
+    /** As conversas mudam uma de cada vez, venha o pedido da tela ou do servidor. */
+    private val turn = Turn()
+
+    private val device: CryptoDevice
     private var keysUploadedAt: Long
     private val stored: MutableStateFlow<List<StoredChat>>
 
@@ -143,11 +141,11 @@ class RemoteChatRepository(
         _lists = MutableStateFlow(saved.lists)
         _alertSettings = MutableStateFlow(saved.alerts)
         if (saved.deviceId == deviceId) {
-            device = Device.load(saved.crypto)
+            device = Crypto.loadDevice(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
             stored = MutableStateFlow(saved.chats)
         } else {
-            device = Device.create(user.id, deviceId)
+            device = Crypto.createDevice(user.id, deviceId)
             keysUploadedAt = 0
             val chats = saved.chats.map { chat ->
                 chat.copy(
@@ -197,11 +195,11 @@ class RemoteChatRepository(
     private val flushing = Mutex()
 
     /** Repetir a criação depois de uma falha de rede não pode criar dois grupos. */
-    private var newGroupId = UUID.randomUUID().toString()
+    private var newGroupId = newId()
     private val outbox = Channel<Unit>(Channel.CONFLATED)
 
     /** Mensagens que já aparecem aqui, mas esperam a prévia do link para sair. Se o app fechar antes, elas saem sem. */
-    private val previewing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val previewing = MutableStateFlow(emptySet<String>())
     private val downloads = Channel<Unit>(Channel.CONFLATED)
     private val posts = Channel<Unit>(Channel.CONFLATED)
     private val signals = Channel<CallSignal>(Channel.UNLIMITED)
@@ -246,16 +244,16 @@ class RemoteChatRepository(
         val body = text.trim()
         if (body.isEmpty()) return
         val reply = replyTo?.let { quote(chatId, it) }
-        val message = StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply)
+        val message = StoredMessage(newId(), Kind.Text, mine = true, body, clock(), reply = reply)
         val previews = linkPreviews?.takeIf { preview && it.enabled.value }
         val url = if (previews != null) findLinks(body).firstOrNull()?.url else null
-        if (url != null) previewing += message.key
+        if (url != null) previewing.update { it + message.key }
         enqueue(chatId, message)
         if (url != null) scope.launch {
             try {
                 withTimeoutOrNull(PREVIEW_WAIT) { previews?.read(url) }?.let { keepPreview(chatId, message, it) }
             } finally {
-                previewing -= message.key
+                previewing.update { it - message.key }
                 outbox.trySend(Unit)
             }
         }
@@ -263,7 +261,7 @@ class RemoteChatRepository(
 
     private fun keepPreview(chatId: String, message: StoredMessage, preview: LinkPreview) {
         val picture = try {
-            preview.picture?.let { File(it).readBytes() }?.takeIf { it.size <= MAX_LINK_PICTURE }
+            preview.picture?.let { LocalFile(it).readBytes() }?.takeIf { it.size <= MAX_LINK_PICTURE }
         } catch (_: IOException) {
             null
         }
@@ -274,13 +272,13 @@ class RemoteChatRepository(
         }
     }
 
-    private fun linkPicture(message: StoredMessage) = File(media, "link-${mediaFile(message).name}")
+    private fun linkPicture(message: StoredMessage) = LocalFile(media, "link-${mediaFile(message).name}")
 
     /** `false` se não há foto ou espaço para ela. */
     private fun keepPicture(message: StoredMessage, jpeg: ByteArray?): Boolean {
         if (jpeg == null) return false
         return try {
-            media.mkdirs()
+            media.makeFolders()
             linkPicture(message).writeBytes(jpeg)
             true
         } catch (_: IOException) {
@@ -291,7 +289,7 @@ class RemoteChatRepository(
     override fun sendContact(chatId: String, contact: SharedContact, replyTo: String?) {
         val clean = contact.cleaned() ?: return
         val reply = replyTo?.let { quote(chatId, it) }
-        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Contact, mine = true, ApiJson.encodeToString(clean), clock(), reply = reply))
+        enqueue(chatId, StoredMessage(newId(), Kind.Contact, mine = true, ApiJson.encodeToString(clean), clock(), reply = reply))
     }
 
     private fun quote(chatId: String, messageId: String): StoredReply? {
@@ -326,7 +324,7 @@ class RemoteChatRepository(
         val attached = draft.type != FileType.Photo && draft.type != FileType.Audio
         val message = StoredMessage(
             reply = replyTo?.let { quote(chatId, it) },
-            key = UUID.randomUUID().toString(),
+            key = newId(),
             kind = when (draft.type) {
                 FileType.Photo -> Kind.Photo
                 FileType.Audio -> Kind.Audio
@@ -338,22 +336,22 @@ class RemoteChatRepository(
             text = caption.trim(),
             sentAt = clock(),
             file = StoredFile(
-                id = UUID.randomUUID().toString(),
-                key = Base64.getEncoder().encodeToString(FileCipher.newKey()),
+                id = newId(),
+                key = Base64.encode(FileCipher.newKey()),
                 width = draft.width,
                 height = draft.height,
                 durationMs = draft.durationMs,
                 waveform = draft.waveform,
                 ready = true,
                 name = draft.name,
-                size = if (attached) File(draft.source).length() else 0,
-                parts = if (attached) partsOf(File(draft.source).length()) else 1,
+                size = if (attached) LocalFile(draft.source).length() else 0,
+                parts = if (attached) partsOf(LocalFile(draft.source).length()) else 1,
             ),
         )
         scope.launch {
             try {
-                media.mkdirs()
-                keep(File(draft.source), mediaFile(message))
+                media.makeFolders()
+                keep(LocalFile(draft.source), mediaFile(message))
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }
@@ -362,9 +360,9 @@ class RemoteChatRepository(
     }
 
     /** Um arquivo grande só muda de lugar, sem ocupar o dobro do espaço. */
-    private fun keep(source: File, target: File) {
-        if (source.renameTo(target)) return
-        source.copyTo(target, overwrite = true)
+    private fun keep(source: LocalFile, target: LocalFile) {
+        if (source.moveTo(target)) return
+        source.copyTo(target)
         source.delete()
     }
 
@@ -372,14 +370,14 @@ class RemoteChatRepository(
      * O nome vem de um resumo do id, que a outra pessoa escolhe: ele nunca vira caminho.
      * Só a extensão de um arquivo fica, para os outros apps reconhecerem o tipo.
      */
-    private fun mediaFile(message: StoredMessage): File {
-        val name = UUID.nameUUIDFromBytes("${message.mine}/${message.key}".toByteArray()).toString()
+    private fun mediaFile(message: StoredMessage): LocalFile {
+        val name = idFromName("${message.mine}/${message.key}")
         val extension = if (message.kind == Kind.File) fileExtension(message.file?.name.orEmpty()) else ""
-        return File(media, if (extension.isEmpty()) name else "$name.$extension")
+        return LocalFile(media, if (extension.isEmpty()) name else "$name.$extension")
     }
 
     /** Onde um arquivo se junta enquanto desce. */
-    private fun partialFile(message: StoredMessage) = File(media, "baixando-${mediaFile(message).name}")
+    private fun partialFile(message: StoredMessage) = LocalFile(media, "baixando-${mediaFile(message).name}")
 
     /** Apaga o arquivo daqui e, se ele nem tinha descido, também do servidor. */
     private fun discard(chatId: String, message: StoredMessage) {
@@ -395,12 +393,12 @@ class RemoteChatRepository(
         repeat(file.parts) { api.deleteFile(chatId, file.partId(it)) }
     }
 
-    override val stickers = StickerFolder(File(media, "stickers"))
+    override val stickers = StickerFolder(LocalFile(media, "stickers"))
 
     override fun sendGif(chatId: String, gif: RemoteGif, replyTo: String?) {
         if (!gif.isValid) return
         val reply = replyTo?.let { quote(chatId, it) }
-        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Gif, mine = true, ApiJson.encodeToString(gif), clock(), reply = reply))
+        enqueue(chatId, StoredMessage(newId(), Kind.Gif, mine = true, ApiJson.encodeToString(gif), clock(), reply = reply))
     }
 
     override suspend fun gifSearch() = inScope { api.gifKey() }?.let { KlipySearch(it.url, it.key) }
@@ -428,12 +426,12 @@ class RemoteChatRepository(
         val stored = if (liveFor == null || chatId == StoredChat.SELF) {
             StoredPlace(place)
         } else {
-            val key = Base64.getEncoder().encodeToString(FileCipher.newKey())
-            StoredPlace(place, now + liveFor.coerceIn(60_000, MAX_LIVE), UUID.randomUUID().toString(), key)
+            val key = Base64.encode(FileCipher.newKey())
+            StoredPlace(place, now + liveFor.coerceIn(60_000, MAX_LIVE), newId(), key)
         }
         scope.launch {
             if (stored.until > 0) endSharing(chatId)
-            enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Location, mine = true, ApiJson.encodeToString(stored), now, reply = reply))
+            enqueue(chatId, StoredMessage(newId(), Kind.Location, mine = true, ApiJson.encodeToString(stored), now, reply = reply))
         }
     }
 
@@ -465,9 +463,9 @@ class RemoteChatRepository(
     private suspend fun tellPlace(chatId: String, shown: StoredPlace) {
         val left = (shown.until - clock() + 999) / 1_000
         if (left <= 0) return
-        val update = ApiJson.encodeToString(PlaceUpdate(shown.place, shown.ended)).toByteArray()
+        val update = ApiJson.encodeToString(PlaceUpdate(shown.place, shown.ended)).encodeToByteArray()
         try {
-            api.updatePosition(chatId, shown.id, FileCipher.seal(update, Base64.getDecoder().decode(shown.key), shown.id), left)
+            api.updatePosition(chatId, shown.id, FileCipher.seal(update, Base64.decode(shown.key), shown.id), left)
         } catch (e: ApiException) {
             // Já venceu no servidor, ou a conversa não existe mais para esta conta: não há a quem contar.
             if (e.status != 409 && e.status != 404) throw e
@@ -508,7 +506,7 @@ class RemoteChatRepository(
     private fun receivePlace(chatId: String, id: String, payload: ByteArray) {
         val message = find(chatId)?.messages?.find { !it.mine && it.kind == Kind.Location && it.place?.id == id } ?: return
         val shown = message.place!!
-        val update = FileCipher.open(payload, Base64.getDecoder().decode(shown.key), id)
+        val update = FileCipher.open(payload, Base64.decode(shown.key), id)
             ?.let { runCatching { ApiJson.decodeFromString<PlaceUpdate>(it.decodeToString()) }.getOrNull() }
             ?.takeIf { it.place.isValid } ?: return
         // O servidor poderia repetir uma posição antiga.
@@ -519,7 +517,7 @@ class RemoteChatRepository(
     /** O id entra no endereço do servidor. */
     private fun StoredPlace.isValid(sentAt: Long): Boolean = place.isValid && (
         until == 0L || until - sentAt <= MAX_LIVE + 10 * 60_000 &&
-            runCatching { UUID.fromString(id).toString() == id && Base64.getDecoder().decode(key).size == 32 }.getOrDefault(false)
+            runCatching { isId(id) && Base64.decode(key).size == 32 }.getOrDefault(false)
         )
 
     override fun markRead(chatId: String) {
@@ -559,7 +557,7 @@ class RemoteChatRepository(
 
     // Organizar
 
-    override fun setPinned(chatId: String, pinned: Boolean): Boolean = synchronized(this) {
+    override fun setPinned(chatId: String, pinned: Boolean): Boolean = turn.hold {
         if (pinned && stored.value.count { it.pinnedAt > 0 && it.id != chatId } >= MAX_PINNED) return false
         commit(chatId) { it.copy(pinnedAt = if (pinned) clock() else 0) }
         true
@@ -578,7 +576,7 @@ class RemoteChatRepository(
 
     override fun deleteList(id: String) = keepLists { all -> all.filter { it.id != id } }
 
-    private fun keepLists(change: (List<ChatList>) -> List<ChatList>) = synchronized(this) {
+    private fun keepLists(change: (List<ChatList>) -> List<ChatList>) = turn.hold {
         val after = change(_lists.value)
         store.saveLists(after)
         _lists.value = after
@@ -596,7 +594,7 @@ class RemoteChatRepository(
 
     override val alertSettings: StateFlow<AlertSettings> get() = _alertSettings
 
-    override fun saveAlertSettings(settings: AlertSettings) = synchronized(this) {
+    override fun saveAlertSettings(settings: AlertSettings) = turn.hold {
         store.saveAlerts(settings)
         _alertSettings.value = settings
     }
@@ -611,7 +609,7 @@ class RemoteChatRepository(
                 tellWaiting(it, usernames)
             }
         }
-        newGroupId = UUID.randomUUID().toString()
+        newGroupId = newId()
         announce(chat.id, Kind.GroupCreated, title)
         return chat.id
     }
@@ -658,7 +656,7 @@ class RemoteChatRepository(
         val version = photos.value.getValue(chatId)
         commit(chatId) { it.copy(groupPhotoMine = true, groupPhotoSent = it.versions(version)) }
         val text = if (jpeg == null) REMOVED else ""
-        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.GroupPhoto, mine = true, text, clock()))
+        enqueue(chatId, StoredMessage(newId(), Kind.GroupPhoto, mine = true, text, clock()))
     }
 
     override fun setMyPhoto(jpeg: ByteArray?) {
@@ -671,14 +669,14 @@ class RemoteChatRepository(
     private fun nextPhotoAt(id: String) = maxOf(clock(), (photos.value[id]?.at ?: 0) + 1)
 
     /** Guarda a foto se ela for mais nova que a atual. */
-    private fun keepPhoto(id: String, jpeg: ByteArray?, at: Long): Boolean = synchronized(this) {
+    private fun keepPhoto(id: String, jpeg: ByteArray?, at: Long): Boolean = turn.hold {
         val old = photos.value[id]
         if (at <= (old?.at ?: 0) || (jpeg != null && jpeg.size > MAX_PORTRAIT)) return false
-        val name = if (jpeg == null) "" else "retrato-${UUID.randomUUID()}"
+        val name = if (jpeg == null) "" else "retrato-${newId()}"
         if (jpeg != null) {
             try {
-                media.mkdirs()
-                File(media, name).writeBytes(jpeg)
+                media.makeFolders()
+                LocalFile(media, name).writeBytes(jpeg)
             } catch (_: IOException) {
                 return false // sem espaço no aparelho
             }
@@ -686,11 +684,11 @@ class RemoteChatRepository(
         val all = photos.value + (id to StoredPhoto(name, at))
         store.savePhotos(all)
         photos.value = all
-        if (!old?.file.isNullOrEmpty()) File(media, old!!.file).delete()
+        if (!old?.file.isNullOrEmpty()) LocalFile(media, old!!.file).delete()
         true
     }
 
-    private fun photoPath(id: String) = photos.value[id]?.file?.takeIf { it.isNotEmpty() }?.let { File(media, it).path }
+    private fun photoPath(id: String) = photos.value[id]?.file?.takeIf { it.isNotEmpty() }?.let { LocalFile(media, it).path }
 
     /** A versão da foto junto com o aparelho: quem troca de aparelho precisa receber de novo. */
     private fun StoredChat.versions(photo: StoredPhoto) =
@@ -701,7 +699,7 @@ class RemoteChatRepository(
         if (isSelf || left) return this
         var chat = this
         fun add(kind: Kind, text: String) {
-            chat = chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, text, clock()))
+            chat = chat.copy(messages = chat.messages + StoredMessage(newId(), kind, mine = true, text, clock()))
         }
         photos.value[user.id]?.let { versions(it) }?.let {
             if (it.any { (id, version) -> photoSent[id] != version }) {
@@ -730,7 +728,7 @@ class RemoteChatRepository(
             discard(chatId, message)
             // O que nunca saiu daqui não precisa ser apagado em mais nenhum lugar.
             if (forAll && (message.serverId != null || message.payload != null)) {
-                enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.EraseRequest, mine = true, messageId, clock()))
+                enqueue(chatId, StoredMessage(newId(), Kind.EraseRequest, mine = true, messageId, clock()))
             }
         }
     }
@@ -755,7 +753,7 @@ class RemoteChatRepository(
     private fun announce(chatId: String, kind: Kind, title: String) {
         val name = title.trim().take(MAX_TITLE)
         commit(chatId) { if (kind == Kind.GroupTitle) it else it.copy(title = name, titleAt = clock()) }
-        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), kind, mine = true, name, clock()))
+        enqueue(chatId, StoredMessage(newId(), kind, mine = true, name, clock()))
     }
 
     override fun securityCode(chatId: String, userId: String?): String? {
@@ -820,8 +818,8 @@ class RemoteChatRepository(
     private suspend fun publishKeys() {
         val fresh = clock() - keysUploadedAt < KEYS_MAX_AGE
         if (fresh && api.remainingKeys() >= KEYS_MINIMUM) return
-        val packages = synchronized(this) {
-            val packages = device.keyPackages(KEYS_BATCH.toUInt()) to device.lastResortKeyPackage()
+        val packages = turn.hold {
+            val packages = device.keyPackages(KEYS_BATCH) to device.lastResortKeyPackage()
             // As partes secretas são gravadas antes de alguém poder usar as públicas.
             store.save(stored.value, stored.value, device.takeChanges())
             packages
@@ -926,7 +924,7 @@ class RemoteChatRepository(
     }
 
     private fun notice(text: String) =
-        StoredMessage(UUID.randomUUID().toString(), Kind.Notice, mine = false, text, clock())
+        StoredMessage(newId(), Kind.Notice, mine = false, text, clock())
 
     private suspend fun onEvent(event: EventDto) {
         when (event) {
@@ -1120,7 +1118,7 @@ class RemoteChatRepository(
 
     /** O id entra no endereço do servidor, e a chave precisa ter o tamanho certo. */
     private fun BodyFile.isValid(vararg types: String = arrayOf("photo", "audio")) = runCatching {
-        type in types && size in 0..MAX_FILE && parts in 1..MAX_PARTS && UUID.fromString(id).toString() == id && Base64.getDecoder().decode(key).size == 32
+        type in types && size in 0..MAX_FILE && parts in 1..MAX_PARTS && isId(id) && Base64.decode(key).size == 32
     }.getOrDefault(false)
 
     /** Baixa e abre o que falta, uma parte por vez. Devolve `false` se precisa tentar de novo. */
@@ -1153,27 +1151,22 @@ class RemoteChatRepository(
         } catch (_: IOException) {
             return false
         }
-        val plain = sealed?.let { FileCipher.open(it, Base64.getDecoder().decode(file.key), file.partId(file.done)) }
+        val plain = sealed?.let { FileCipher.open(it, Base64.decode(file.key), file.partId(file.done)) }
         val partial = partialFile(message)
         var next = file.copy(gone = true)
         if (plain != null) {
             try {
-                media.mkdirs()
-                next = RandomAccessFile(partial, "rw").use {
-                    if (it.length() < file.received) {
-                        file.copy(done = 0, received = 0) // o que já tinha descido se perdeu
-                    } else {
-                        it.setLength(file.received)
-                        it.seek(file.received)
-                        it.write(plain)
-                        file.copy(done = file.done + 1, received = file.received + plain.size)
-                    }
+                media.makeFolders()
+                next = if (partial.continueAt(file.received, plain)) {
+                    file.copy(done = file.done + 1, received = file.received + plain.size)
+                } else {
+                    file.copy(done = 0, received = 0) // o que já tinha descido se perdeu
                 }
                 val whole = next.done == next.parts
                 if (message.kind.isAttachment && (next.received > next.size || (whole && next.received != next.size))) {
                     next = file.copy(gone = true)
                 } else if (whole) {
-                    if (!partial.renameTo(mediaFile(message))) return false
+                    if (!partial.moveTo(mediaFile(message))) return false
                     next = next.copy(ready = true)
                 }
             } catch (_: IOException) {
@@ -1238,7 +1231,7 @@ class RemoteChatRepository(
                 val new = device.createGroup(invited)
                 it.copy(
                     candidate = Candidate(
-                        claimed.generation, UUID.randomUUID().toString(), new.group.id,
+                        claimed.generation, newId(), new.group.id,
                         new.group.members.associate { member -> member.userId to member.key }, new.welcome,
                     ),
                 )
@@ -1318,7 +1311,7 @@ class RemoteChatRepository(
             if (chat.left || chat.people.isEmpty()) return true // espera alguém entrar
             // Uma chamada não espera na fila atrás de uma foto.
             val message = chat.messages.firstOrNull { it.pending && it.kind.isCallNote }
-                ?: chat.messages.firstOrNull { it.pending && !it.uploading }?.takeIf { it.key !in previewing }
+                ?: chat.messages.firstOrNull { it.pending && !it.uploading }?.takeIf { it.key !in previewing.value }
             // Um grupo recém-aberto que já falhou espera um pouco, para os dois lados não trocarem chaves sem parar.
             val repair = chat.broken && clock() - chat.groupSince > REPAIR_INTERVAL
             if (message == null && !repair) return true
@@ -1373,7 +1366,7 @@ class RemoteChatRepository(
         }
         val id = file.partId(file.done)
         try {
-            api.uploadFile(chatId, id, FileCipher.seal(plain, Base64.getDecoder().decode(file.key), id))
+            api.uploadFile(chatId, id, FileCipher.seal(plain, Base64.decode(file.key), id))
             val done = file.done + 1
             commit(chatId) { c -> c.change(message.key) { it.with(file = it.file?.copy(done = done, uploaded = done >= file.parts)) } }
         } catch (e: ApiException) {
@@ -1383,11 +1376,8 @@ class RemoteChatRepository(
 
     private fun readPart(message: StoredMessage, file: StoredFile): ByteArray {
         if (file.parts == 1) return mediaFile(message).readBytes()
-        return RandomAccessFile(mediaFile(message), "r").use {
-            val start = file.done.toLong() * FILE_PART
-            it.seek(start)
-            ByteArray(minOf(FILE_PART.toLong(), file.size - start).toInt()).also(it::readFully)
-        }
+        val start = file.done.toLong() * FILE_PART
+        return mediaFile(message).readPart(start, minOf(FILE_PART.toLong(), file.size - start).toInt())
     }
 
     /** Erros passageiros voltam para a fila; se o servidor recusou de vez, insistir não adianta. */
@@ -1447,7 +1437,7 @@ class RemoteChatRepository(
             event = EVENTS[kind],
             title = chat.title.takeIf { chat.group && it.isNotEmpty() },
             titleAt = chat.titleAt,
-            photo = portrait?.let(::photoPath)?.let(::File)?.takeIf { it.exists() }?.readBytes(),
+            photo = portrait?.let(::photoPath)?.let(::LocalFile)?.takeIf { it.exists() }?.readBytes(),
             photoAt = portrait?.let { photos.value[it]?.at } ?: 0,
             target = if (kind == Kind.Reaction) reply?.id else text.takeIf { kind == Kind.EraseRequest || kind.isMoment },
             reply = reply.takeIf { kind != Kind.Reaction },
@@ -1465,12 +1455,12 @@ class RemoteChatRepository(
 
     // Momentos
 
-    private fun momentFile(id: String) = File(media, "momento-" + UUID.nameUUIDFromBytes(id.toByteArray()))
+    private fun momentFile(id: String) = LocalFile(media, "momento-" + idFromName(id))
 
-    private fun keepMoments(change: (StoredMoments) -> StoredMoments) = synchronized(this) {
+    private fun keepMoments(change: (StoredMoments) -> StoredMoments) = turn.hold {
         val before = storedMoments.value
         val after = change(before)
-        if (after == before) return@synchronized
+        if (after == before) return@hold
         store.saveMoments(after)
         storedMoments.value = after
         val left = after.all.map { it.id }.toSet()
@@ -1494,16 +1484,16 @@ class RemoteChatRepository(
 
     override fun postMoment(draft: FileDraft, caption: String) {
         scope.launch {
-            val id = UUID.randomUUID().toString()
+            val id = newId()
             try {
-                media.mkdirs()
-                keep(File(draft.source), momentFile(id))
+                media.makeFolders()
+                keep(LocalFile(draft.source), momentFile(id))
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }
             keepMoments { all ->
                 val moment = StoredMoment(
-                    id, user.id, Base64.getEncoder().encodeToString(FileCipher.newKey()), caption.trim(),
+                    id, user.id, Base64.encode(FileCipher.newKey()), caption.trim(),
                     draft.width, draft.height, clock(), ready = true, seen = true,
                     audience = audience().map { it.id } - all.hiddenFrom,
                 )
@@ -1518,7 +1508,7 @@ class RemoteChatRepository(
         for (moment in storedMoments.value.all.filter { it.author == user.id && !it.uploaded && !it.failed }) {
             val plain = momentFile(moment.id).takeIf { it.exists() }?.readBytes()
             try {
-                if (plain != null) api.uploadMoment(moment.id, FileCipher.seal(plain, Base64.getDecoder().decode(moment.key), moment.id))
+                if (plain != null) api.uploadMoment(moment.id, FileCipher.seal(plain, Base64.decode(moment.key), moment.id))
             } catch (e: ApiException) {
                 if (e.status == 401) {
                     onUnauthorized()
@@ -1546,7 +1536,7 @@ class RemoteChatRepository(
         commitAll { all ->
             all.map { chat ->
                 if (chat.id !in to) return@map chat
-                chat.copy(messages = chat.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, text, clock(), reply = reply))
+                chat.copy(messages = chat.messages + StoredMessage(newId(), kind, mine = true, text, clock(), reply = reply))
             }
         }
         outbox.trySend(Unit)
@@ -1576,7 +1566,7 @@ class RemoteChatRepository(
         val chat = stored.value.find { !it.group && it.peer?.id == moment.author } ?: return
         if (body.isEmpty()) return
         val reply = StoredReply(id, moment.author, moment.caption.take(MAX_QUOTE), moment = true)
-        enqueue(chat.id, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply))
+        enqueue(chat.id, StoredMessage(newId(), Kind.Text, mine = true, body, clock(), reply = reply))
     }
 
     // Segurança
@@ -1635,7 +1625,7 @@ class RemoteChatRepository(
             }
             val kind = Kind.entries[Kind.CallOffer.ordinal + step.ordinal]
             commit(chatId) {
-                it.copy(messages = it.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, ApiJson.encodeToString(note), clock()))
+                it.copy(messages = it.messages + StoredMessage(newId(), kind, mine = true, ApiJson.encodeToString(note), clock()))
             }
             outbox.trySend(Unit)
         }
@@ -1654,7 +1644,7 @@ class RemoteChatRepository(
             }
             val kind = if (note.action == RoomStep.Ring) Kind.CallInvite else Kind.CallTalk
             commit(chatId) {
-                it.copy(messages = it.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, ApiJson.encodeToString(note), clock()))
+                it.copy(messages = it.messages + StoredMessage(newId(), kind, mine = true, ApiJson.encodeToString(note), clock()))
             }
             outbox.trySend(Unit)
         }
@@ -1680,7 +1670,7 @@ class RemoteChatRepository(
     /** Entrega o que chegou junto. O convite de uma chamada que já acabou vira só uma perdida. */
     private fun releaseCalls() {
         releaseRooms()
-        val all = synchronized(this) { arriving.toList().also { arriving.clear() } }
+        val all = turn.hold { arriving.toList().also { arriving.clear() } }
         val ended = all.filter { it.first.step == CallStep.End }.map { it.first.note.id }.toSet()
         for ((signal, sentAt) in all) {
             val late = signal.note.id in ended || clock() - sentAt > CALL_FRESH
@@ -1693,7 +1683,7 @@ class RemoteChatRepository(
     }
 
     private fun releaseRooms() {
-        val all = synchronized(this) { arrivingRooms.toList().also { arrivingRooms.clear() } }
+        val all = turn.hold { arrivingRooms.toList().also { arrivingRooms.clear() } }
         // Quem sobrou em cada chamada, ao fim do que chegou junto.
         val inside = mutableMapOf<String, MutableSet<String>>()
         for (signal in all) {
@@ -1725,7 +1715,7 @@ class RemoteChatRepository(
     private fun toScheduled(all: List<StoredScheduled>) = all.sortedBy { it.sendAt }
         .groupBy({ it.chatId }, { ScheduledMessage(it.id, it.text, it.sendAt) })
 
-    private fun keepScheduled(change: (List<StoredScheduled>) -> List<StoredScheduled>) = synchronized(this) {
+    private fun keepScheduled(change: (List<StoredScheduled>) -> List<StoredScheduled>) = turn.hold {
         val after = change(storedScheduled.value)
         store.saveScheduled(after)
         storedScheduled.value = after
@@ -1735,7 +1725,7 @@ class RemoteChatRepository(
         val body = text.trim()
         if (body.isEmpty()) return
         val reply = replyTo?.let { quote(chatId, it) }
-        keepScheduled { it + StoredScheduled(UUID.randomUUID().toString(), chatId, body, sendAt, reply) }
+        keepScheduled { it + StoredScheduled(newId(), chatId, body, sendAt, reply) }
     }
 
     override fun cancelScheduled(id: String) = keepScheduled { all -> all.filterNot { it.id == id } }
@@ -1799,13 +1789,13 @@ class RemoteChatRepository(
             } catch (_: IOException) {
                 return false
             }
-            val plain = sealed?.let { FileCipher.open(it, Base64.getDecoder().decode(moment.key), moment.id) }
+            val plain = sealed?.let { FileCipher.open(it, Base64.decode(moment.key), moment.id) }
             if (plain == null) {
                 keepMoments { all -> all.copy(all = all.all.filterNot { it.id == moment.id }) }
                 continue
             }
             try {
-                media.mkdirs()
+                media.makeFolders()
                 momentFile(moment.id).writeBytes(plain)
             } catch (_: IOException) {
                 return false // sem espaço
@@ -1886,7 +1876,7 @@ class RemoteChatRepository(
     private fun portraitsForBackup(): Map<String, BackupPhoto> {
         val ids = stored.value.filter { it.group }.map { it.id } + user.id
         return ids.mapNotNull { id ->
-            val file = photoPath(id)?.let(::File)?.takeIf { it.exists() } ?: return@mapNotNull null
+            val file = photoPath(id)?.let(::LocalFile)?.takeIf { it.exists() } ?: return@mapNotNull null
             id to BackupPhoto(photos.value.getValue(id).at, file.readBytes())
         }.toMap()
     }
@@ -2006,7 +1996,7 @@ class RemoteChatRepository(
     private fun commit(chatId: String, change: (StoredChat) -> StoredChat) =
         commitAll { all -> all.map { if (it.id == chatId) change(it) else it } }
 
-    private fun commitAll(change: (List<StoredChat>) -> List<StoredChat>) = synchronized(this) {
+    private fun commitAll(change: (List<StoredChat>) -> List<StoredChat>) = turn.hold {
         val before = stored.value
         val after = change(before)
         store.save(before, after, device.takeChanges())
@@ -2017,8 +2007,6 @@ class RemoteChatRepository(
     private fun <T> crypto(block: () -> T): T? = try {
         block()
     } catch (_: CryptoException) {
-        null
-    } catch (_: InternalException) {
         null
     }
 
@@ -2160,21 +2148,22 @@ class RemoteChatRepository(
         else -> MediaFile.Loading
     }
 
-    private fun time(millis: Long) = at(millis).format(HOUR)
+    private fun time(millis: Long) = clockTime(millis)
 
     private fun day(millis: Long): String {
-        val today = at(clock()).toLocalDate()
-        val date: LocalDate = at(millis).toLocalDate()
+        val today = dateOf(clock())
+        val date = dateOf(millis)
         return when {
-            !date.isBefore(today) -> "Hoje"
-            date == today.minusDays(1) -> "Ontem"
-            date.isAfter(today.minusDays(7)) ->
-                date.dayOfWeek.getDisplayName(TextStyle.SHORT, BRAZIL).replaceFirstChar { it.uppercase() }
-            else -> date.format(DATE)
+            date >= today -> "Hoje"
+            date == today.minus(1, DateTimeUnit.DAY) -> "Ontem"
+            date > today.minus(7, DateTimeUnit.DAY) -> WEEK[date.dayOfWeek.isoDayNumber - 1]
+            else -> listOf(date.day, date.month.number, date.year % 100).joinToString("/") { it.toString().padStart(2, '0') }
         }
     }
 
-    private fun at(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+    @OptIn(ExperimentalTime::class)
+    private fun dateOf(millis: Long): LocalDate =
+        Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.currentSystemDefault()).date
 
     private companion object {
         /** Como cada tipo aparece dentro da mensagem cifrada. */
@@ -2229,8 +2218,6 @@ class RemoteChatRepository(
         const val KEYS_MINIMUM = 10
         const val KEYS_MAX_AGE = 30 * DAY
 
-        val BRAZIL: Locale = Locale.forLanguageTag("pt-BR")
-        val HOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yy")
+        val WEEK = listOf("Seg.", "Ter.", "Qua.", "Qui.", "Sex.", "Sáb.", "Dom.")
     }
 }

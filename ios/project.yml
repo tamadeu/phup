@@ -39,7 +39,7 @@ targets:
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
         LIBRARY_SEARCH_PATHS: $(inherited) $(SRCROOT)/../crypto/target/swift/$(PLATFORM_NAME)
-        OTHER_LDFLAGS: $(inherited) -framework PhupApp -lphup_crypto
+        OTHER_LDFLAGS: $(inherited) -framework PhupApp -lphup_crypto -lsqlite3
     preBuildScripts:
       - name: Compilar as telas em Kotlin
         basedOnDependencyAnalysis: false
@@ -55,6 +55,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: "YES"
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
 schemes:
   Phup:

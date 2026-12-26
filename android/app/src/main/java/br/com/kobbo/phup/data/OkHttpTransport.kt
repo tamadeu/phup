@@ -69,3 +69,8 @@ class OkHttpTransport(private val client: OkHttpClient) : Http {
             .build()
     }
 }
+
+/** Separado da conexão com o Phup, para nada da conta ir junto. */
+val webClient: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build() }
+
+actual val publicWeb: Http by lazy { OkHttpTransport(webClient) }

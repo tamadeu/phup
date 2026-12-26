@@ -1,13 +1,7 @@
 package br.com.kobbo.phup.data
 
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.security.SecureRandom
-import java.text.Normalizer
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
+import kotlinx.io.IOException
 import kotlinx.serialization.Serializable
-import uniffi.phup_crypto.deriveBackupKey
 
 /** O que este aparelho guarda para repetir o backup sem pedir a senha. */
 @Serializable
@@ -93,13 +87,13 @@ fun StoredChat.toBackup() = BackupChat(
  * trancado pela chave. A chave não muda com a senha, e os dois lados ficam presos à conta.
  */
 object BackupFile {
-    private val MAGIC = "PHB1".toByteArray()
+    private val MAGIC = "PHB1".encodeToByteArray()
     private const val SALT = 16
     private const val HEADER = 4 + SALT + 12 + 32 + 16
     const val MAX_SIZE = 20 * 1024 * 1024
 
     fun lock(key: ByteArray, password: String, userId: String): ByteArray {
-        val salt = ByteArray(SALT).also(SecureRandom()::nextBytes)
+        val salt = Crypto.randomBytes(SALT)
         return MAGIC + salt + FileCipher.seal(key, derive(password, salt), "backup-chave/$userId")
     }
 
@@ -114,22 +108,17 @@ object BackupFile {
 
     fun header(file: ByteArray) = file.copyOf(HEADER)
 
-    fun seal(header: ByteArray, key: ByteArray, userId: String, content: BackupContent): ByteArray {
-        val packed = ByteArrayOutputStream()
-        GZIPOutputStream(packed).use { it.write(ApiJson.encodeToString(content).toByteArray()) }
-        return header + FileCipher.seal(packed.toByteArray(), key, "backup/$userId")
-    }
+    fun seal(header: ByteArray, key: ByteArray, userId: String, content: BackupContent): ByteArray =
+        header + FileCipher.seal(gzip(ApiJson.encodeToString(content).encodeToByteArray()), key, "backup/$userId")
 
     /** `null` se o conteúdo foi alterado. */
     fun open(file: ByteArray, key: ByteArray, userId: String): BackupContent? {
         val packed = FileCipher.open(file.copyOfRange(HEADER, file.size), key, "backup/$userId") ?: return null
-        val json = GZIPInputStream(packed.inputStream()).use { it.readBytes() }.decodeToString()
-        return ApiJson.decodeFromString(json)
+        return ApiJson.decodeFromString(gunzip(packed).decodeToString())
     }
 
     // Teclados diferentes podem escrever a mesma letra acentuada de formas diferentes.
-    private fun derive(password: String, salt: ByteArray) =
-        deriveBackupKey(Normalizer.normalize(password, Normalizer.Form.NFKC), salt)
+    private fun derive(password: String, salt: ByteArray) = Crypto.deriveBackupKey(normalize(password), salt)
 }
 
 /** O que falta para a senha aguentar alguém tentando adivinhar. `null` se está boa. */

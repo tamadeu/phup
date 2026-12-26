@@ -118,6 +118,10 @@ kotlin {
             baseName = "PhupApp"
             isStatic = true
         }
+        // O SQLite que já vem no iPhone.
+        target.compilations.getByName("main").cinterops.create("sqlite") {
+            definitionFile.set(file("src/nativeInterop/cinterop/sqlite.def"))
+        }
     }
     compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
 
@@ -141,7 +145,7 @@ kotlin {
             kotlin.srcDir(cargoBindings.map { bindings.get() })
         }
         androidUnitTest { kotlin.srcDir("src/test/java") }
-        iosTest.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies { implementation(kotlin("test")) }
     }
 }
 

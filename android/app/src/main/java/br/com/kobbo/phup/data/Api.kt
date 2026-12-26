@@ -133,6 +133,11 @@ sealed interface EventDto {
     @Serializable
     @SerialName("members")
     data class Members(val chatId: String) : EventDto
+
+    /** Mudou algo na idade, no guardião ou nos pedidos que ele aprova. */
+    @Serializable
+    @SerialName("guardian")
+    data object Guardian : EventDto
 }
 
 /** Resposta de erro do servidor, com texto pronto para mostrar. */
@@ -195,7 +200,7 @@ interface ChatApi {
 const val PAGE_SIZE = 50
 
 /** Versão dos termos que a tela de entrada pede para aceitar. */
-private const val TERMS = "2026-12"
+private const val TERMS = "2026-12-26"
 
 @OptIn(ExperimentalSerializationApi::class)
 val ApiJson = Json {
@@ -217,6 +222,15 @@ class ReportBody(val userId: String, val chatId: String, val reason: ReportReaso
 
 @Serializable
 class ReportedMessage(val text: String, val sentAt: Long)
+
+@Serializable
+private class DocumentBody(val front: Base64Bytes, val back: Base64Bytes? = null)
+
+@Serializable
+private class WardBody(val code: String, val responsible: Boolean)
+
+@Serializable
+private class DecisionBody(val approved: Boolean)
 
 @Serializable
 private class ProfileBody(val name: String, val username: String)
@@ -272,7 +286,7 @@ private class SendReply(
 
 private class SocketClosed : IOException()
 
-class HttpApi(private val baseUrl: String, private val client: OkHttpClient, private val token: String? = null) : ChatApi {
+class HttpApi(private val baseUrl: String, private val client: OkHttpClient, private val token: String? = null) : ChatApi, GuardianApi {
 
     /** Fotos e áudios levam mais tempo que o resto em redes lentas. */
     private val files = client.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
@@ -443,6 +457,35 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     override suspend fun relay(): RelayDto = decode(call("GET", "/calls/relay"))
+
+    override suspend fun guardian(): GuardianStatusDto = decode(call("GET", "/guardian"))
+
+    /** A leitura demora, então espera tanto quanto um arquivo. */
+    override suspend fun sendDocument(front: ByteArray, back: ByteArray?) {
+        execute(files, request("/age").post(encode(DocumentBody(front, back)).toRequestBody(JSON_TYPE)).build())
+    }
+
+    override suspend fun guardianCode(): GuardianCodeDto = decode(call("POST", "/guardian/code", "{}"))
+
+    override suspend fun leaveGuardian() {
+        call("DELETE", "/guardian")
+    }
+
+    override suspend fun wards(): List<WardDto> = decode(call("GET", "/wards"))
+
+    override suspend fun addWard(code: String) {
+        call("POST", "/wards", encode(WardBody(code, responsible = true)))
+    }
+
+    override suspend fun removeWard(id: String) {
+        call("DELETE", "/wards/$id")
+    }
+
+    override suspend fun approvals(wardId: String): List<ApprovalDto> = decode(call("GET", "/wards/$wardId"))
+
+    override suspend fun decide(wardId: String, approvalId: String, approved: Boolean) {
+        call("PUT", "/wards/$wardId/approvals/$approvalId", encode(DecisionBody(approved)))
+    }
 
     private inline fun <T> orNull(block: () -> T): T? = try {
         block()

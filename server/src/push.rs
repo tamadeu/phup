@@ -229,12 +229,44 @@ async fn wake_user(app: &App, user: Uuid, envelope: i64) -> anyhow::Result<()> {
     .bind(envelope)
     .fetch_optional(&app.db)
     .await?;
-    let Some(token) = token else { return Ok(()) };
-    if app.pusher.wake(&token).await? == Outcome::Gone {
+    match token {
+        Some(token) => wake_device(app, &token).await,
+        None => Ok(()),
+    }
+}
+
+async fn wake_device(app: &App, token: &str) -> anyhow::Result<()> {
+    if app.pusher.wake(token).await? == Outcome::Gone {
         sqlx::query("UPDATE sessions SET push_token = NULL WHERE push_token = $1")
-            .bind(&token)
+            .bind(token)
             .execute(&app.db)
             .await?;
     }
     Ok(())
+}
+
+/// Avisa em segundo plano que há um pedido a aprovar. Com o app aberto, ele ignora este aviso.
+pub fn notify_guardian(app: &App, user: Uuid) {
+    if matches!(app.pusher, Pusher::Off) {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        if let Err(error) = wake_guardian(&app, user).await {
+            tracing::warn!("falha ao avisar um guardião: {error:?}");
+        }
+    });
+}
+
+async fn wake_guardian(app: &App, user: Uuid) -> anyhow::Result<()> {
+    let token: Option<String> = sqlx::query_scalar(
+        "SELECT push_token FROM sessions WHERE user_id = $1 AND push_token IS NOT NULL",
+    )
+    .bind(user)
+    .fetch_optional(&app.db)
+    .await?;
+    match token {
+        Some(token) => wake_device(app, &token).await,
+        None => Ok(()),
+    }
 }

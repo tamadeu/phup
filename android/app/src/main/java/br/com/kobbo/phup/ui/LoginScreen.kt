@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.ApiException
@@ -173,8 +175,38 @@ private fun Agreement(agreed: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/** Conta nova: a idade, quando o servidor sabe lê-la de um documento, e depois o perfil. */
 @Composable
-fun ProfileScreen(accounts: Accounts) {
+fun SignUpScreen(accounts: Accounts) {
+    val guardianship = remember { accounts.guardianship() } ?: return
+    val state by guardianship.state.collectAsStateWithLifecycle()
+    val request = rememberRequest()
+    var later by rememberSaveable { mutableStateOf(false) }
+    val photos = rememberDocumentPhotos()
+    val load = { request.run { guardianship.refresh() } }
+    LaunchedEffect(Unit) { load() }
+    val current = state
+    when {
+        current == null -> EntryPage("Só um instante", request.error ?: "Estamos preparando a sua conta.") {
+            PhupButton("Tentar de novo", enabled = true, busy = request.busy, onClick = load)
+            TextButton(accounts::logout, Modifier.align(Alignment.CenterHorizontally)) { Text("Entrar com outro e-mail") }
+        }
+        current.needsDocument && !later -> EntryPage("Confirme a sua idade", AGE_REASON) {
+            DocumentForm(guardianship, onLater = { later = true }, onDone = {})
+            TextButton(
+                {
+                    photos.clear()
+                    accounts.logout()
+                },
+                Modifier.align(Alignment.CenterHorizontally),
+            ) { Text("Entrar com outro e-mail") }
+        }
+        else -> ProfileScreen(accounts)
+    }
+}
+
+@Composable
+private fun ProfileScreen(accounts: Accounts) {
     var name by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     val request = rememberRequest()
@@ -189,7 +221,7 @@ fun ProfileScreen(accounts: Accounts) {
 }
 
 @Composable
-private fun EntryPage(title: String, detail: String, content: @Composable ColumnScope.() -> Unit) {
+fun EntryPage(title: String, detail: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxSize()

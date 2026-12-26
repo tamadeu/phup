@@ -6,8 +6,8 @@ use std::{
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, admin, config::Config, files, hub::Hub, mail::Mailer, moments, panel::Panel,
-    positions, push, router, safety,
+    App, accounts, admin, age, config::Config, files, hub::Hub, mail::Mailer, moments,
+    panel::Panel, positions, push, router, safety,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
@@ -58,6 +58,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(error) = positions::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar posições vencidas: {error:?}");
             }
+            if let Err(error) = age::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar tentativas de documento: {error:?}");
+            }
             if let Err(error) = moments::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar momentos vencidos: {error:?}");
             }
@@ -92,6 +95,10 @@ async fn main() -> anyhow::Result<()> {
         turn: config.turn,
         review: config.review,
         gifs: config.gifs,
+        documents: config
+            .documents
+            .map(|(url, key)| age::Reader::new(url, key))
+            .transpose()?,
         trust_proxy: config.trust_proxy,
     };
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;

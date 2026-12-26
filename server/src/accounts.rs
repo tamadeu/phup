@@ -13,7 +13,7 @@ use crate::{
     auth::Session,
     chats,
     error::{Error, Result},
-    files,
+    files, guardian,
     hub::Event,
     users::normalize_username,
 };
@@ -115,6 +115,7 @@ async fn erase(app: &App, user: Uuid) -> Result<()> {
     ] {
         sqlx::query(table).bind(user).execute(&mut *tx).await?;
     }
+    let related = guardian::forget(&mut tx, user).await?;
     let (email, was_suspended): (Option<String>, bool) = sqlx::query_as(
         "SELECT email, suspended_at IS NOT NULL FROM users WHERE id = $1 FOR UPDATE",
     )
@@ -146,6 +147,7 @@ async fn erase(app: &App, user: Uuid) -> Result<()> {
     .await?;
     tx.commit().await?;
     app.hub.close(user, None);
+    app.hub.send_all(&related, &Event::Guardian);
     for (chat_id, peer) in peers {
         app.hub.send(peer, &Event::Members { chat_id });
     }

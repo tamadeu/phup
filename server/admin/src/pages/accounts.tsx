@@ -8,11 +8,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
 import { get, post, useAction, type Account, type AccountDetails } from "@/lib/api"
-import { actionLabel, formatAgo, formatDate, formatDateTime, formatNumber, formatSize } from "@/lib/format"
+import { actionLabel, formatAgo, formatBirth, formatDate, formatDateTime, formatNumber, formatSize } from "@/lib/format"
 import { ReportTable } from "@/pages/reports"
 
 export function AccountsPage() {
@@ -164,6 +166,7 @@ function AccountView({ id }: { id: string }) {
           ]}
         />
         <p className="text-sm text-muted-foreground">O conteúdo das conversas é cifrado e não aparece aqui, nem com quem a pessoa fala.</p>
+        <Age account={account} details={details} />
         {reports.length > 0 && (
           <section className="flex flex-col gap-2">
             <h2 className="font-semibold">Denúncias recebidas</h2>
@@ -191,6 +194,65 @@ function AccountView({ id }: { id: string }) {
       </div>
       {account.email && <Actions account={account} />}
     </>
+  )
+}
+
+/** A revisão por uma pessoa, prometida na política de privacidade para quando a leitura do documento erra. */
+function Age({ account, details }: { account: Account; details: AccountDetails["details"] }) {
+  const [open, setOpen] = useState(false)
+  const [birth, setBirth] = useState("")
+  const [note, setNote] = useState("")
+  const save = useAction((value: string | null) => post(`/accounts/${account.id}/birth`, { birth: value, note }).then(close), "Idade atualizada")
+  function close() {
+    setOpen(false)
+    setBirth("")
+    setNote("")
+  }
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="font-semibold">Idade</h2>
+      <Facts
+        items={[
+          ["Data de nascimento", details.birth_date ? formatBirth(details.birth_date) : "não confirmada"],
+          ...(details.birth_checked_at ? [["Conferida", formatDateTime(details.birth_checked_at)] as [string, string]] : []),
+          ["Tem guardião", details.has_guardian ? "sim" : "não"],
+          ["É guardiã de", details.wards === 1 ? "1 pessoa" : `${formatNumber(details.wards)} pessoas`],
+        ]}
+      />
+      {account.email && !open && (
+        <Button variant="outline" onClick={() => setOpen(true)}>
+          Corrigir idade
+        </Button>
+      )}
+      {open && (
+        <div className="flex flex-col gap-3 rounded-xl border p-4">
+          <p className="text-sm text-muted-foreground">Use quando a pessoa reclamar que a leitura do documento errou. Não guarde nem anote dados do documento.</p>
+          <Label htmlFor="nascimento">Data de nascimento certa</Label>
+          <Input id="nascimento" type="date" value={birth} onChange={(event) => setBirth(event.target.value)} />
+          <Label htmlFor="motivo">Como você conferiu</Label>
+          <Textarea id="motivo" rows={2} maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Obrigatório. Fica no registro." />
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={close}>
+              Cancelar
+            </Button>
+            <Button disabled={!birth || !note.trim() || save.isPending} onClick={() => save.mutate(birth)}>
+              Salvar data
+            </Button>
+          </div>
+          <Confirm
+            trigger={
+              <Button variant="outline" disabled={!note.trim() || save.isPending}>
+                Pedir novo documento
+              </Button>
+            }
+            title="Pedir um novo documento?"
+            description="A data atual é apagada e a pessoa ganha novas tentativas de envio. Se ela for guardiã de alguém, os vínculos são desfeitos."
+            action="Pedir"
+            onConfirm={() => save.mutate(null)}
+          />
+        </div>
+      )}
+    </section>
   )
 }
 

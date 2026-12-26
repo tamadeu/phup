@@ -24,9 +24,10 @@ use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    App, accounts,
+    App, accounts, age,
     auth::{self, client_ip, hash_token, normalize_email, spend_code},
     error::{Error, Result},
+    hub::Event,
     push::Pusher,
 };
 
@@ -44,6 +45,7 @@ pub fn router() -> Router<App> {
         .route("/overview", get(overview))
         .route("/accounts", get(accounts_page))
         .route("/accounts/{id}", get(account))
+        .route("/accounts/{id}/birth", post(correct_birth))
         .route("/accounts/{id}/{action}", post(act_on_account))
         .route("/reports", get(reports_page))
         .route("/reports/{id}", get(report))
@@ -400,6 +402,11 @@ struct AccountDetails {
     files_size: i64,
     backup_size: Option<i32>,
     backup_at: Option<i64>,
+    birth_date: Option<String>,
+    birth_checked_at: Option<i64>,
+    /// Só se existe: o painel não mostra quem é.
+    has_guardian: bool,
+    wards: i64,
 }
 
 async fn account(State(app): State<App>, _: Admin, Path(id): Path<Uuid>) -> Result<Json<Value>> {
@@ -419,7 +426,11 @@ async fn account(State(app): State<App>, _: Admin, Path(id): Path<Uuid>) -> Resu
             (SELECT count(*) FROM blocks WHERE blocked_id = u.id) AS blocked_by,
             (SELECT count(*) FROM reports WHERE reporter_id = u.id) AS reports_made,
             (SELECT coalesce(sum(size), 0) FROM files WHERE sender_id = u.id) AS files_size,
-            b.size AS backup_size, (extract(epoch FROM b.saved_at) * 1000)::bigint AS backup_at
+            b.size AS backup_size, (extract(epoch FROM b.saved_at) * 1000)::bigint AS backup_at,
+            to_char(u.birth_date, 'YYYY-MM-DD') AS birth_date,
+            (extract(epoch FROM u.birth_checked_at) * 1000)::bigint AS birth_checked_at,
+            u.guardian_id IS NOT NULL AS has_guardian,
+            (SELECT count(*) FROM users w WHERE w.guardian_id = u.id) AS wards
          FROM users u LEFT JOIN backups b ON b.user_id = u.id WHERE u.id = $1",
     )
     .bind(id)
@@ -489,6 +500,50 @@ async fn act_on_account(
     tx.commit().await?;
     if action != "reactivate" {
         app.hub.close(id, None);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Birth {
+    /// AAAA-MM-DD. Vazio apaga a data e libera um novo documento.
+    birth: Option<String>,
+    #[serde(default)]
+    note: String,
+}
+
+/// Revisão humana da idade. A data não vai para o registro, só o motivo.
+async fn correct_birth(
+    State(app): State<App>,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Birth>,
+) -> Result<StatusCode> {
+    let text = check_note(&body.note)?;
+    if text.is_empty() {
+        return Err(Error::invalid(
+            "note_required",
+            "Anote como a idade foi conferida.",
+        ));
+    }
+    let mut tx = app.db.begin().await?;
+    lock_account(&mut tx, id).await?;
+    let released = age::correct(&mut tx, id, body.birth.as_deref()).await?;
+    let action = if body.birth.is_some() {
+        "birth_corrected"
+    } else {
+        "birth_cleared"
+    };
+    note(&mut tx, &admin, action, Some(id), None, text).await?;
+    let guardian: Option<Uuid> = sqlx::query_scalar("SELECT guardian_id FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.hub.send(id, &Event::Guardian);
+    app.hub.send_all(&released, &Event::Guardian);
+    if let Some(guardian) = guardian {
+        app.hub.send(guardian, &Event::Guardian);
     }
     Ok(StatusCode::NO_CONTENT)
 }

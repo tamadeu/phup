@@ -1,26 +1,15 @@
 package br.com.kobbo.phup.data
 
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import okhttp3.Call as HttpCall
-import okhttp3.Callback
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 
 @Serializable
 data class LoginDto(val token: String, val deviceId: String, val user: UserDto)
@@ -240,20 +229,17 @@ private class SendReply(
 
 private class SocketClosed : IOException()
 
-class HttpApi(private val baseUrl: String, private val client: OkHttpClient, private val token: String? = null) : ChatApi, GuardianApi {
-
-    /** Fotos e áudios levam mais tempo que o resto em redes lentas. */
-    private val files = client.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
+class HttpApi(private val baseUrl: String, private val http: Http, private val token: String? = null) : ChatApi, GuardianApi {
 
     /** Só enquanto a conexão está aberta. */
     @Volatile
-    private var socket: WebSocket? = null
+    private var socket: Socket? = null
 
     /** Envios pela conexão aberta que esperam resposta. */
-    private val waiting = ConcurrentHashMap<Long, CompletableDeferred<SentDto>>()
-    private val nextRequest = AtomicLong()
+    private val waiting = MutableStateFlow(emptyMap<Long, CompletableDeferred<SentDto>>())
+    private val nextRequest = MutableStateFlow(1L)
 
-    fun withToken(token: String) = HttpApi(baseUrl, client, token)
+    fun withToken(token: String) = HttpApi(baseUrl, http, token)
 
     suspend fun requestCode(email: String) {
         call("POST", "/auth/code", encode(CodeBody(email)))
@@ -330,19 +316,19 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
      * id é o mesmo, então a mensagem não duplica.
      */
     override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto =
-        sendBySocket(SendCommand("send", nextRequest.incrementAndGet(), chatId, clientId, generation, payload, silent))
+        sendBySocket(SendCommand("send", nextRequest.getAndUpdate { it + 1 }, chatId, clientId, generation, payload, silent))
             ?: sendByHttp(chatId, clientId, generation, payload, silent)
 
     private suspend fun sendBySocket(command: SendCommand): SentDto? {
         val open = socket ?: return null
         val answer = CompletableDeferred<SentDto>()
-        waiting[command.requestId] = answer
+        waiting.update { it + (command.requestId to answer) }
         return try {
             if (open.send(encode(command))) withTimeoutOrNull(SOCKET_WAIT) { answer.await() } else null
         } catch (_: SocketClosed) {
             null
         } finally {
-            waiting -= command.requestId
+            waiting.update { it - command.requestId }
         }
     }
 
@@ -354,7 +340,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
         } catch (_: IllegalArgumentException) {
             return true
         }
-        val request = waiting[reply.requestId] ?: return true
+        val request = waiting.value[reply.requestId] ?: return true
         if (reply.id != null) {
             request.complete(SentDto(reply.id, reply.sentAt))
         } else {
@@ -367,11 +353,11 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
         decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload, silent))))
 
     override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
-        execute(files, request("/chats/$chatId/files/$fileId").put(data.toRequestBody(BINARY_TYPE)).build())
+        file("PUT", "/chats/$chatId/files/$fileId", data)
     }
 
     override suspend fun downloadFile(chatId: String, fileId: String): ByteArray =
-        execute(files, request("/chats/$chatId/files/$fileId").build())
+        file("GET", "/chats/$chatId/files/$fileId")
 
     override suspend fun deleteFile(chatId: String, fileId: String) {
         call("DELETE", "/chats/$chatId/files/$fileId")
@@ -390,10 +376,10 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     }
 
     override suspend fun uploadMoment(id: String, data: ByteArray) {
-        execute(files, request("/moments/$id").put(data.toRequestBody(BINARY_TYPE)).build())
+        file("PUT", "/moments/$id", data)
     }
 
-    override suspend fun downloadMoment(id: String): ByteArray? = orNull { execute(files, request("/moments/$id").build()) }
+    override suspend fun downloadMoment(id: String): ByteArray? = orNull { file("GET", "/moments/$id") }
 
     override suspend fun deleteMoment(id: String) {
         call("DELETE", "/moments/$id")
@@ -402,9 +388,9 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
     override suspend fun backupInfo(): BackupInfoDto? = orNull { decode(call("GET", "/backup/info")) }
 
     override suspend fun saveBackup(data: ByteArray): BackupInfoDto =
-        decode(execute(files, request("/backup").put(data.toRequestBody(BINARY_TYPE)).build()).decodeToString())
+        decode(file("PUT", "/backup", data).decodeToString())
 
-    override suspend fun loadBackup(): ByteArray? = orNull { execute(files, request("/backup").build()) }
+    override suspend fun loadBackup(): ByteArray? = orNull { file("GET", "/backup") }
 
     override suspend fun deleteBackup() {
         call("DELETE", "/backup")
@@ -416,7 +402,7 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     /** A leitura demora, então espera tanto quanto um arquivo. */
     override suspend fun sendDocument(front: ByteArray, back: ByteArray?) {
-        execute(files, request("/age").post(encode(DocumentBody(front, back)).toRequestBody(JSON_TYPE)).build())
+        execute("POST", "/age", encode(DocumentBody(front, back)).encodeToByteArray(), JSON, slow = true)
     }
 
     override suspend fun guardianCode(): GuardianCodeDto = decode(call("POST", "/guardian/code", "{}"))
@@ -449,28 +435,28 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     override suspend fun listen(onOpen: suspend () -> Unit, onEvent: suspend (EventDto) -> Unit) {
         val frames = Channel<String?>(Channel.UNLIMITED) // null avisa que a conexão abriu
-        val listener = object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                socket = webSocket
+        val listener = object : SocketListener {
+            override fun onOpen(socket: Socket) {
+                this@HttpApi.socket = socket
                 frames.trySend(null)
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
+            override fun onMessage(text: String) {
                 if (!answer(text)) frames.trySend(text)
             }
 
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            override fun onClosed(status: Int?, cause: Throwable?) {
                 closed()
-                webSocket.close(1000, null)
-                frames.close()
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                closed()
-                frames.close(if (response?.code == 401) ApiException(401, "unauthorized", "Sua sessão terminou.") else IOException(t))
+                frames.close(
+                    when {
+                        status == 401 -> ApiException(401, "unauthorized", "Sua sessão terminou.")
+                        cause != null -> IOException(cause)
+                        else -> null
+                    },
+                )
             }
         }
-        val opened = client.newWebSocket(request("/ws").build(), listener)
+        val opened = http.open("$baseUrl/v1/ws", headers, listener)
         try {
             for (frame in frames) {
                 if (frame == null) {
@@ -486,49 +472,34 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
             }
         } finally {
             closed()
-            opened.cancel()
+            opened.close()
         }
     }
 
     private fun closed() {
         socket = null
-        waiting.values.forEach { it.completeExceptionally(SocketClosed()) }
+        waiting.value.values.forEach { it.completeExceptionally(SocketClosed()) }
     }
 
     override fun sendTyping(chatId: String) {
         socket?.send(encode(TypingCommand("typing", chatId)))
     }
 
-    private fun request(path: String) = Request.Builder().url("$baseUrl/v1$path").apply {
-        if (token != null) header("Authorization", "Bearer $token")
+    private val headers = if (token != null) mapOf("Authorization" to "Bearer $token") else emptyMap()
+
+    private suspend fun call(method: String, path: String, body: String? = null): String =
+        execute(method, path, body?.encodeToByteArray(), JSON).decodeToString()
+
+    /** Fotos e áudios levam mais tempo que o resto em redes lentas. */
+    private suspend fun file(method: String, path: String, data: ByteArray? = null): ByteArray =
+        execute(method, path, data, "application/octet-stream", slow = true)
+
+    private suspend fun execute(method: String, path: String, body: ByteArray?, type: String, slow: Boolean = false): ByteArray {
+        val sent = if (body != null) headers + ("Content-Type" to type) else headers
+        val reply = http.execute(method, "$baseUrl/v1$path", sent, body, slow)
+        if (reply.status !in 200..299) throw apiException(reply.status, reply.body.decodeToString())
+        return reply.body
     }
-
-    private suspend fun call(method: String, path: String, body: String? = null): String {
-        val request = request(path).method(method, body?.toRequestBody(JSON_TYPE)).build()
-        return execute(client, request).decodeToString()
-    }
-
-    private suspend fun execute(client: OkHttpClient, request: Request): ByteArray =
-        suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: HttpCall, e: IOException) {
-                    continuation.resumeWithException(e)
-                }
-
-                override fun onResponse(call: HttpCall, response: Response) {
-                    val result = runCatching {
-                        response.use {
-                            val bytes = it.body?.bytes() ?: ByteArray(0)
-                            if (!it.isSuccessful) throw apiException(it.code, bytes.decodeToString())
-                            bytes
-                        }
-                    }
-                    result.fold(continuation::resume, continuation::resumeWithException)
-                }
-            })
-        }
 
     private fun apiException(status: Int, body: String): ApiException {
         val error = runCatching { ApiJson.decodeFromString<ErrorBody>(body) }.getOrNull()
@@ -545,12 +516,6 @@ class HttpApi(private val baseUrl: String, private val client: OkHttpClient, pri
 
     companion object {
         private const val SOCKET_WAIT = 4_000L
-        private val BINARY_TYPE = "application/octet-stream".toMediaType()
-        private val JSON_TYPE = "application/json".toMediaType()
-
-        fun client(): OkHttpClient = OkHttpClient.Builder()
-            .callTimeout(20, TimeUnit.SECONDS)
-            .pingInterval(25, TimeUnit.SECONDS)
-            .build()
+        private const val JSON = "application/json"
     }
 }

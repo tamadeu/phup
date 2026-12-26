@@ -140,6 +140,7 @@ kotlin {
             kotlin.srcDir(cargoBindings.map { bindings.get() })
         }
         androidUnitTest { kotlin.srcDir("src/test/java") }
+        iosTest.dependencies { implementation(kotlin("test")) }
     }
 }
 

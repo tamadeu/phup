@@ -10,6 +10,7 @@ import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
+import br.com.kobbo.phup.data.OkHttpTransport
 import br.com.kobbo.phup.location.LocationHost
 import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
@@ -52,7 +53,7 @@ class PhupApp : Application() {
 
     val pushToken = MutableStateFlow<String?>(null)
 
-    private val http by lazy { HttpApi.client() }
+    private val http by lazy { OkHttpTransport.client() }
 
     /** Rede em uso, por onde a conexão com o servidor passa. */
     private val network by lazy {
@@ -75,7 +76,7 @@ class PhupApp : Application() {
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(this, HttpApi(url, http), connected, pushToken, network, scope)
+            Accounts(this, HttpApi(url, OkHttpTransport(http)), connected, pushToken, network, scope)
         }
     }
 

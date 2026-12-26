@@ -146,6 +146,9 @@ class Rtc:
             def cs(): c.states.append(c.pc.connectionState)
         run(mk())
     def tell(c,on):
+        for _ in range(50):
+            if c.ch.readyState=='open': break
+            time.sleep(.2)
         async def go(): c.ch.send(json.dumps({'camera':on}))
         run(go())
     def pic(c,n): c.last and c.last.to_image().save(f'shots/{n}.png')

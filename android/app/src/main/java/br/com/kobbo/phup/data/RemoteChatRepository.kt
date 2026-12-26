@@ -115,6 +115,7 @@ class RemoteChatRepository(
     private val storedMoments: MutableStateFlow<StoredMoments>
     private val storedScheduled: MutableStateFlow<List<StoredScheduled>>
     private val _lists: MutableStateFlow<List<ChatList>>
+    private val _alertSettings: MutableStateFlow<AlertSettings>
 
     init {
         val saved = store.load()
@@ -123,6 +124,7 @@ class RemoteChatRepository(
         storedMoments = MutableStateFlow(saved.moments)
         storedScheduled = MutableStateFlow(saved.scheduled)
         _lists = MutableStateFlow(saved.lists)
+        _alertSettings = MutableStateFlow(saved.alerts)
         if (saved.deviceId == deviceId) {
             device = Device.load(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -516,6 +518,17 @@ class RemoteChatRepository(
         val name = phone?.name?.trim()?.take(60)
         if (phone != null && name.isNullOrEmpty()) return
         commit(chatId) { if (it.group || it.isSelf) it else it.copy(phone = phone?.copy(name = name!!)) }
+    }
+
+    override fun setFavorite(chatId: String, favorite: Boolean) = commit(chatId) { if (it.isSelf) it else it.copy(favorite = favorite) }
+
+    override fun setAlerts(chatId: String, alerts: ChatAlerts) = commit(chatId) { if (it.isSelf) it else it.copy(alerts = alerts) }
+
+    override val alertSettings: StateFlow<AlertSettings> get() = _alertSettings
+
+    override fun saveAlertSettings(settings: AlertSettings) = synchronized(this) {
+        store.saveAlerts(settings)
+        _alertSettings.value = settings
     }
 
     /** O nome da agenda, pelo id da pessoa. Vale também nos grupos. */
@@ -1814,6 +1827,8 @@ class RemoteChatRepository(
             groupPhotoMine = chat.groupPhotoMine,
             pinnedAt = if (local.pinnedAt > 0) local.pinnedAt else chat.pinnedAt,
             phone = local.phone ?: chat.phone,
+            favorite = local.favorite || chat.favorite,
+            alerts = if (local.alerts == ChatAlerts()) chat.alerts else local.alerts,
         )
     }
 
@@ -1896,6 +1911,8 @@ class RemoteChatRepository(
                 firstUnread = chat.firstUnread,
                 group = if (chat.group) toGroupInfo(chat) else null,
                 pinned = chat.pinnedAt > 0,
+                favorite = chat.favorite,
+                alerts = chat.alerts,
             )
         }
 

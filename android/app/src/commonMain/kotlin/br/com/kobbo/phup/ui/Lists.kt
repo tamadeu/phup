@@ -45,6 +45,7 @@ import kotlin.uuid.Uuid
 // Os ids das listas da pessoa são UUIDs, então estes não se confundem com nenhum.
 const val ALL = "tudo"
 const val GROUPS = "grupos"
+const val FAVORITES = "favoritos"
 
 /** Tocar de novo na lista aberta a edita. */
 @Composable
@@ -55,6 +56,9 @@ fun ListChips(chats: List<Chat>, lists: List<ChatList>, selected: String, onSele
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Chip("Tudo", selected == ALL) { onSelect(ALL) }
+        if (selected == FAVORITES || chats.any { it.favorite }) {
+            Chip("Favoritos", selected == FAVORITES, unread = chats.count { it.favorite && it.unread > 0 }) { onSelect(FAVORITES) }
+        }
         Chip("Grupos", selected == GROUPS) { onSelect(GROUPS) }
         lists.forEach { list ->
             val open = selected == list.id

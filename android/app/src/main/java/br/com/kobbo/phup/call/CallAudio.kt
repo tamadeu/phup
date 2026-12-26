@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.VibrationEffect
@@ -47,15 +48,18 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = route()
     }
 
-    /** [audible] é falso quando não há como mostrar quem liga. */
-    fun follow(call: CallState?, audible: Boolean) {
+    /**
+     * [audible] é falso quando não há como mostrar quem liga ou a pessoa não quer ouvir.
+     * [ringtone] é o toque desta conversa: vazio não toca, e `null` é o do celular.
+     */
+    fun follow(call: CallState?, audible: Boolean, ringtone: String?) {
         val phase = call?.phase?.takeIf { it != Phase.Ended }
-        ring(phase == Phase.Incoming && audible)
+        ring(phase == Phase.Incoming && audible, ringtone)
         talk(phase != null && phase != Phase.Incoming, call?.speaker == true)
         waitingTone(phase == Phase.Calling)
     }
 
-    private fun ring(on: Boolean) {
+    private fun ring(on: Boolean, ringtone: String?) {
         if (on == ringing) return
         ringing = on
         if (!on) {
@@ -66,7 +70,12 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
         }
         if (audio.ringerMode != AudioManager.RINGER_MODE_SILENT) vibrate()
         if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-        val sound = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE) ?: return
+        if (ringtone != null && (ringtone.isEmpty() || play(Uri.parse(ringtone)))) return
+        // O toque escolhido pode ter sido apagado do celular.
+        RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)?.let(::play)
+    }
+
+    private fun play(sound: Uri): Boolean {
         val player = MediaPlayer()
         try {
             player.setAudioAttributes(RINGTONE)
@@ -75,11 +84,13 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
             player.setOnPreparedListener { it.start() }
             player.prepareAsync()
             ringer = player
+            return true
         } catch (_: IOException) {
             player.release()
         } catch (_: SecurityException) {
             player.release() // toque guardado onde o app não lê
         }
+        return false
     }
 
     private fun vibrate() = vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 900, 1_100), 0), RINGTONE)

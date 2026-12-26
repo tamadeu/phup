@@ -23,6 +23,7 @@ fun PhupNavigation(
 ) {
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
+    val openAlerts = { id: String -> nav.navigate("alerts/$id") { launchSingleTop = true } }
     val context = LocalContext.current
     val openCall = { id: String, video: Boolean ->
         if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.startActivity(CallActivity.call(context, id, video))
@@ -46,6 +47,7 @@ fun PhupNavigation(
                 onLogout = onLogout,
                 onEditList = { id, chat -> nav.navigate("list/${id ?: "nova"}?chat=${chat ?: "-"}") { launchSingleTop = true } },
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
+                onAlerts = { id -> if (id == null) nav.navigate("alerts") { launchSingleTop = true } else openAlerts(id) },
             )
         }
         composable("list/{id}?chat={chat}") { entry ->
@@ -55,6 +57,10 @@ fun PhupNavigation(
                 entry.arguments?.getString("chat")?.takeIf { it != "-" },
                 nav::popBackStack,
             )
+        }
+        composable("alerts") { AlertsScreen(repository, nav::popBackStack, openAlerts) }
+        composable("alerts/{id}") { entry ->
+            ChatAlertsScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
         }
         composable("privacy") { PrivacyScreen(repository, nav::popBackStack, onDeleteAccount) }
         repository.guardianship?.let { guardianship ->
@@ -97,6 +103,7 @@ fun PhupNavigation(
                 onBack = nav::popBackStack,
                 onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
                 onCall = { video -> openCall(id, video) },
+                onAlerts = { openAlerts(id) },
                 onClear = {
                     nav.popBackStack("home", inclusive = false)
                     repository.clearChat(id)
@@ -116,6 +123,7 @@ fun PhupNavigation(
                 repository = repository,
                 chatId = id,
                 onBack = nav::popBackStack,
+                onAlerts = { openAlerts(id) },
                 onAdd = { nav.navigate("group/$id/add") { launchSingleTop = true } },
                 onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
             )

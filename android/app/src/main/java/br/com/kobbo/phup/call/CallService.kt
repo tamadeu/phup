@@ -55,7 +55,7 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
             var shown: String? = null
             center.state.collect { call ->
                 val audible = app.inForeground || manager.areNotificationsEnabled()
-                audio.follow(call, audible)
+                audio.follow(call, audible && (call == null || rings(app, call)), call?.let { chatOf(app, it) }?.alerts?.ringtone?.uri)
                 if (call != null && call.live && call.id != shown) {
                     shown = call.id
                     startService(call)
@@ -70,7 +70,8 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
         ContextCompat.startForegroundService(app, Intent(app, CallService::class.java))
     } catch (_: IllegalStateException) {
         // O Android não deixou abrir o serviço a partir do segundo plano: o aviso sozinho ainda permite atender.
-        notify(app, call)
+        // Sem tocar não há aviso que o Android aceite aqui: a chamada fica só como perdida.
+        if (rings(app, call)) notify(app, call)
     }
 
     /** Durante a chamada o app segue conectado, e então o servidor não acorda o aparelho para avisar das mensagens. */
@@ -78,15 +79,25 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
         combine(center.state.map { it != null }.distinctUntilChanged(), app.repository) { busy, repository -> repository.takeIf { busy } }
             .distinctUntilChanged()
             .collectLatest { repository ->
-                val known = repository?.chats?.value?.associate { it.contact.id to it.unread }.orEmpty().toMutableMap()
-                repository?.chats?.collect { chats ->
+                if (repository == null) return@collectLatest
+                val known = repository.chats.value.associate { it.contact.id to it.unread }.toMutableMap()
+                repository.chats.collect { chats ->
                     for (chat in chats) {
-                        if (chat.unread > (known[chat.contact.id] ?: 0) && (!app.inForeground || app.onlyCallWindow)) Notifier.show(app, chat)
+                        val news = chat.unread > (known[chat.contact.id] ?: 0) && (!app.inForeground || app.onlyCallWindow)
+                        if (news && repository.alertSettings.value.allows(chat, System.currentTimeMillis())) Notifier.show(app, chat)
                         known[chat.contact.id] = chat.unread
                     }
                 }
             }
     }
+}
+
+private fun chatOf(app: PhupApp, call: CallState) = app.currentRepository?.chats?.value?.find { it.contact.id == call.contact.id }
+
+/** Falso quando a pessoa só quer ouvir os favoritos: a chamada aparece, mas não toca. */
+private fun rings(app: PhupApp, call: CallState): Boolean {
+    val chat = chatOf(app, call) ?: return true
+    return call.outgoing || app.currentRepository?.alertSettings?.value?.rings(chat) != false
 }
 
 class CallService : Service() {
@@ -154,7 +165,8 @@ private fun notification(context: Context, call: CallState?): Notification {
     val unchanging = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     val open = PendingIntent.getActivity(context, 0, CallActivity.show(context), unchanging)
     val calling = call?.phase == Phase.Incoming
-    val builder = NotificationCompat.Builder(context, if (calling && !app.inForeground) INCOMING else ONGOING)
+    val alerting = call != null && calling && !app.inForeground && rings(app, call)
+    val builder = NotificationCompat.Builder(context, if (alerting) INCOMING else ONGOING)
         .setSmallIcon(R.drawable.ic_notification)
         .setColor(ContextCompat.getColor(context, R.color.brand))
         .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -172,7 +184,7 @@ private fun notification(context: Context, call: CallState?): Notification {
             .setContentText(call.status())
             .setPriority(NotificationCompat.PRIORITY_MAX)
         // Com a tela bloqueada, abre a chamada direto.
-        if (!app.inForeground) builder.setFullScreenIntent(open, true)
+        if (alerting) builder.setFullScreenIntent(open, true)
     } else {
         builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp).setIsVideo(call.video)).setContentText(call.status())
         call.activeSince?.let { builder.setWhen(it).setUsesChronometer(true).setShowWhen(true) }

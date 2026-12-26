@@ -64,6 +64,9 @@ class CallActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
+            center.state.map { it?.crowded == true }.distinctUntilChanged().collect { crowded -> if (crowded) warn(NO_ROOM) }
+        }
+        lifecycleScope.launch {
             center.state.collectLatest { call ->
                 if (call != null) return@collectLatest
                 while (waiting != null) delay(500) // a pergunta das permissões está aberta
@@ -140,6 +143,7 @@ class CallActivity : ComponentActivity() {
         val call = center.state.value ?: return
         when {
             !on -> center.camera(false)
+            call.group && !call.fitsVideo -> warn(NO_ROOM)
             call.phase == Phase.Active && !call.canVideo -> warn("${call.contact.name} precisa atualizar o Phup para usar vídeo.")
             else -> ask(listOf(Manifest.permission.CAMERA)) {
                 if (allowed(Manifest.permission.CAMERA)) center.camera(true) else warn(NO_CAMERA)
@@ -175,7 +179,8 @@ class CallActivity : ComponentActivity() {
     companion object {
         private const val CHAT_ID = "ligar_para"
         private const val VIDEO = "com_video"
-        private const val NO_CAMERA = "A outra pessoa não vai ver você. Para mudar isso, libere a câmera nas configurações do Android."
+        private const val NO_CAMERA = "Ninguém vai ver você. Para mudar isso, libere a câmera nas configurações do Android."
+        private const val NO_ROOM = "Com mais de $MAX_WITH_VIDEO pessoas, a chamada segue só com voz."
         private const val ANSWER = "br.com.kobbo.phup.ATENDER"
 
         fun show(context: Context): Intent =

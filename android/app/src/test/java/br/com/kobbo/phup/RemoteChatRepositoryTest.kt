@@ -2,7 +2,12 @@ package br.com.kobbo.phup
 
 import br.com.kobbo.phup.call.CallCenter
 import br.com.kobbo.phup.call.CallException
+import br.com.kobbo.phup.call.CallLink
 import br.com.kobbo.phup.call.CallPeer
+import br.com.kobbo.phup.call.CallRoom
+import br.com.kobbo.phup.call.CameraEvents
+import br.com.kobbo.phup.call.LinkEvents
+import br.com.kobbo.phup.call.MAX_WITH_VIDEO
 import br.com.kobbo.phup.call.PeerEvents
 import br.com.kobbo.phup.call.Phase
 import br.com.kobbo.phup.call.status
@@ -73,6 +78,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -541,6 +547,60 @@ private class FakePeer(private val user: String, private val number: Int, val ev
     }
 }
 
+/** Uma chamada em grupo sem som. Cada oferta e cada resposta dizem de quem são. */
+private class FakeRoom(private val user: String, val events: CameraEvents) : CallRoom {
+    inner class Link(val events: LinkEvents) : CallLink {
+        val heard = mutableListOf<String>()
+        var offers = 0
+        var told = 0
+        var closed = false
+
+        override suspend fun offer(restart: Boolean) = "oferta-$user-${++offers}"
+        override suspend fun answer(offer: String): String {
+            check(!closed)
+            heard += offer
+            return "resposta-$user"
+        }
+        override suspend fun accept(answer: String) {
+            check(!closed)
+            heard += answer
+        }
+        override fun tellCamera() {
+            told++
+        }
+        override fun close() {
+            check(!closed)
+            closed = true
+        }
+    }
+
+    val links = mutableMapOf<String, Link>()
+    val open get() = links.filterValues { !it.closed }
+    var people = 0
+    var muted = false
+    var camera = false
+    var closed = false
+
+    override fun link(person: String, events: LinkEvents): CallLink {
+        check(links[person]?.closed != false)
+        return Link(events).also { links[person] = it }
+    }
+    override fun share(people: Int) {
+        this.people = people
+    }
+    override fun mute(muted: Boolean) {
+        this.muted = muted
+    }
+    override fun camera(on: Boolean) {
+        camera = on
+    }
+    override fun flipCamera() = events.flipped(false)
+    override fun close() {
+        check(open.isEmpty())
+        closed = true
+    }
+}
+
 private class MemorySettings : LocalStore {
     private val values = mutableMapOf<String, String>()
     override fun get(key: String) = values[key]
@@ -581,10 +641,14 @@ private class Phone(
     fun chat(id: String) = repository.chats.value.single { it.contact.id == id }
     fun texts(id: String) = chat(id).messages.map { it.content.summary() }
 
+    val rooms = mutableListOf<FakeRoom>()
+    val room get() = rooms.last()
+    val inCall get() = calls.state.value?.people.orEmpty().filter { it.connected }.map { it.name }.toSet()
     val peers = mutableListOf<FakePeer>()
     val calls = CallCenter(
         scope, flowOf(repository),
         newPeer = { _, events -> FakePeer(user, peers.size, events).also { peers += it } },
+        newRoom = { _, events -> FakeRoom(user, events).also { rooms += it } },
         headset = { headset },
         clock = { 1_000_000_000L + test.currentTime },
     )
@@ -1809,6 +1873,245 @@ class RemoteChatRepositoryTest {
         assertEquals(null, beto.phase)
         assertEquals(emptyList<String>(), beto.texts)
         assertEquals(listOf("Chamada de voz não completada"), ana.texts)
+    }
+
+    /** Um grupo com todo mundo e as chaves já trocadas. */
+    private fun TestScope.callGroup(vararg names: String): Pair<String, List<Phone>> {
+        val phones = names.map { Phone(this, server, it, "${it}1") }
+        runCurrent()
+        var id = ""
+        phones[0].scope.launch { id = phones[0].repository.createGroup("Praia", names.drop(1)) }
+        runCurrent()
+        phones[0].say("oi", id)
+        runCurrent()
+        for (phone in phones.drop(1)) phone.repository.markRead(id)
+        runCurrent()
+        return id to phones
+    }
+
+    /** Liga de verdade as conexões que os dois lados já combinaram. */
+    private fun TestScope.connect(phones: List<Phone>) {
+        for (phone in phones) phone.rooms.lastOrNull()?.open?.values?.filter { it.heard.isNotEmpty() }?.forEach { it.events.connected(true) }
+        runCurrent()
+    }
+
+    @Test
+    fun `chamada em grupo liga cada par e acaba quando sobra um`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio")
+        val (ana, beto, caio) = phones
+        val wakes = server.wakes
+        beto.calls.call(id)
+        runCurrent()
+        assertEquals(Phase.Calling, beto.phase)
+        assertEquals(Phase.Incoming to Phase.Incoming, ana.phase to caio.phase)
+        assertEquals("Chamada de voz de Beto", ana.call.status())
+        assertEquals("Praia", ana.call.contact.name)
+
+        ana.calls.answer()
+        runCurrent()
+        connect(phones)
+        assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
+        caio.calls.answer()
+        runCurrent()
+        connect(phones)
+        assertEquals(setOf("Beto", "Caio"), ana.inCall)
+        assertEquals(setOf("Ana", "Caio"), beto.inCall)
+        assertEquals(setOf("Ana", "Beto"), caio.inCall)
+        // Quem tem o menor id propõe, e ninguém ouve o que era de outro par.
+        assertEquals(listOf("resposta-beto"), ana.room.links.getValue("beto").heard)
+        assertEquals(listOf("oferta-ana-1"), beto.room.links.getValue("ana").heard)
+        assertEquals(listOf("oferta-beto-1"), caio.room.links.getValue("beto").heard)
+        assertEquals(2, ana.room.people)
+        assertEquals(wakes + 1, server.wakes) // só o convite acorda os aparelhos
+        assertTrue(server.everything.none { "oferta" in String(it.payload, Charsets.ISO_8859_1) })
+
+        advanceTimeBy(60_000)
+        ana.calls.hangUp()
+        runCurrent()
+        assertEquals(setOf("Caio"), beto.inCall)
+        assertTrue(ana.room.closed && beto.room.links.getValue("ana").closed)
+        assertEquals(setOf("beto", "caio"), ana.calls.ongoing.value.getValue(id).people)
+        caio.calls.hangUp()
+        runCurrent()
+        assertEquals(CallOutcome.Answered, beto.outcome)
+        for (phone in phones) {
+            assertEquals("Chamada de voz, 1:00", phone.texts(id).last())
+            assertEquals(0, phone.chat(id).unread)
+            assertTrue(phone.calls.ongoing.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun `quem perde ou recusa pode entrar depois`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio")
+        val (ana, beto, caio) = phones
+        ana.calls.call(id)
+        runCurrent()
+        beto.calls.answer()
+        runCurrent()
+        connect(phones)
+        advanceTimeBy(CallCenter.NO_ANSWER + 1)
+        runCurrent()
+        assertEquals(CallOutcome.Missed, caio.outcome)
+        assertEquals("Chamada de voz perdida", caio.texts(id).last())
+        assertEquals(1, caio.chat(id).unread)
+
+        // Muito depois, o grupo ainda sabe da chamada.
+        advanceTimeBy(20 * 60_000)
+        runCurrent()
+        assertEquals(setOf("ana", "beto"), caio.calls.ongoing.value.getValue(id).people)
+        caio.calls.call(id)
+        runCurrent()
+        assertEquals(ana.call.id, caio.call.id)
+        connect(phones)
+        assertEquals(setOf("Ana", "Beto"), caio.inCall)
+        advanceTimeBy(5_000)
+        caio.calls.hangUp()
+        runCurrent()
+        assertEquals("Chamada de voz, 0:05", caio.texts(id).last())
+        assertEquals(0, caio.chat(id).unread)
+        assertEquals(1, caio.repository.calls.value.size)
+
+        // Sair e voltar soma na mesma chamada.
+        advanceTimeBy(CallCenter.GOODBYE + 1)
+        caio.calls.call(id)
+        runCurrent()
+        connect(phones)
+        assertEquals(setOf("Beto", "Caio"), ana.inCall)
+        advanceTimeBy(5_000)
+        caio.calls.hangUp()
+        runCurrent()
+        assertEquals("Chamada de voz, 0:10", caio.texts(id).last())
+    }
+
+    @Test
+    fun `duas pessoas chamam o grupo ao mesmo tempo`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio")
+        val (ana, beto, caio) = phones
+        ana.calls.call(id)
+        beto.calls.call(id)
+        runCurrent()
+        connect(phones)
+        assertEquals(ana.call.id, beto.call.id)
+        assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
+        assertEquals(Phase.Incoming to ana.call.id, caio.phase to caio.call.id)
+        caio.calls.answer()
+        runCurrent()
+        connect(phones)
+        assertEquals(setOf("Ana", "Beto"), caio.inCall)
+    }
+
+    @Test
+    fun `ninguem do grupo atende, e quem chamou desiste`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio")
+        val (ana, beto, caio) = phones
+        ana.calls.call(id)
+        runCurrent()
+        beto.calls.hangUp()
+        runCurrent()
+        assertEquals(Phase.Calling to Phase.Incoming, ana.phase to caio.phase)
+        ana.calls.hangUp()
+        runCurrent()
+        assertEquals(CallOutcome.Missed to CallOutcome.Missed, ana.outcome to caio.outcome)
+        assertEquals("Chamada de voz recusada", beto.texts(id).last())
+        assertTrue(caio.calls.ongoing.value.isEmpty())
+
+        // Sem rede, nada sai, nem depois.
+        advanceTimeBy(CallCenter.GOODBYE + 1)
+        ana.api.drop()
+        runCurrent()
+        ana.calls.call(id)
+        runCurrent()
+        assertEquals(CallOutcome.Failed, ana.outcome)
+        ana.api.online = true
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(null to null, beto.phase to caio.phase)
+    }
+
+    @Test
+    fun `quem some da chamada volta sozinho ou sai dela`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio")
+        val (ana, beto, caio) = phones
+        ana.calls.call(id)
+        runCurrent()
+        for (phone in listOf(beto, caio)) phone.calls.answer()
+        runCurrent()
+        connect(phones)
+        ana.room.open.getValue("caio").events.connected(false)
+        caio.room.open.getValue("ana").events.connected(false)
+        advanceTimeBy(CallCenter.SHORT_LOSS + 1)
+        runCurrent()
+        assertEquals(Phase.Active, ana.phase) // o Beto segue ouvindo
+        assertEquals("oferta-ana-2", caio.room.open.getValue("ana").heard.last())
+        connect(phones)
+        assertEquals(setOf("Beto", "Caio"), ana.inCall)
+
+        // O aparelho do Caio desligou de repente.
+        caio.api.drop()
+        caio.scope.cancel()
+        ana.room.open.getValue("caio").events.connected(false)
+        beto.room.open.getValue("caio").events.connected(false)
+        advanceTimeBy(CallCenter.RECOVERY + 1)
+        runCurrent()
+        assertEquals(listOf("Beto"), ana.call.people.map { it.name })
+        assertEquals(1, ana.room.people)
+        assertEquals(Phase.Active to Phase.Active, ana.phase to beto.phase)
+    }
+
+    @Test
+    fun `quem sai do grupo sai da chamada`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio")
+        val (ana, beto, caio) = phones
+        ana.calls.call(id)
+        runCurrent()
+        for (phone in listOf(beto, caio)) phone.calls.answer()
+        runCurrent()
+        connect(phones)
+        ana.scope.launch { ana.repository.removeMember(id, "caio") }
+        runCurrent()
+        assertEquals(setOf("Beto"), ana.inCall)
+        assertEquals(setOf("Ana"), beto.inCall)
+        assertTrue(ana.room.links.getValue("caio").closed && beto.room.links.getValue("caio").closed)
+        assertTrue(caio.room.closed)
+        assertEquals(Phase.Ended, caio.phase)
+    }
+
+    @Test
+    fun `o video do grupo tem limite de pessoas`() = runTest {
+        val (id, phones) = callGroup("ana", "beto", "caio", "duda", "enzo")
+        for (phone in phones) phone.calls.onScreen("tela", true)
+        phones[0].calls.call(id, video = true)
+        runCurrent()
+        val inside = phones.take(MAX_WITH_VIDEO)
+        for (phone in inside.drop(1)) phone.calls.answer(camera = true)
+        runCurrent()
+        connect(phones)
+        assertTrue(inside.all { it.room.camera && it.call.speaker && it.inCall.size == 3 })
+        val enzo = phones.last()
+        enzo.calls.answer()
+        runCurrent()
+        assertEquals("A chamada já está cheia", enzo.call.status())
+        assertTrue(enzo.rooms.isEmpty())
+
+        // Se alguém entra mesmo assim, o vídeo dá lugar à voz.
+        inside.forEach { it.calls.hangUp() }
+        advanceTimeBy(CallCenter.NO_ANSWER)
+        runCurrent()
+        phones[0].calls.call(id)
+        runCurrent()
+        for (phone in inside.drop(1)) phone.calls.answer()
+        runCurrent()
+        connect(phones)
+        phones[0].calls.camera(true)
+        enzo.calls.answer()
+        runCurrent()
+        connect(phones)
+        assertEquals(4, phones[0].inCall.size)
+        assertTrue(!phones[0].room.camera && !phones[0].call.camera && phones[0].call.crowded)
+        phones[1].calls.camera(true)
+        runCurrent()
+        assertFalse(phones[1].call.camera)
     }
 
     @Test

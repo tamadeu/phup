@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.kobbo.phup.call.OngoingCall
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
@@ -122,6 +123,7 @@ import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -133,7 +135,7 @@ private const val CLOCK_AFTER = 1_500L
 private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
 
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -275,6 +277,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
                 ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader)
+                val call = ongoing.collectAsStateWithLifecycle().value[chatId]
+                if (call != null && group?.left == false) JoinBar(call, group) { onCall(chatId, call.video) }
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -644,12 +648,31 @@ private fun ChatHeader(
                 )
             }
         }
-        // Por enquanto, só entre duas pessoas.
-        if (!contact.isSelf && !contact.isGroup && contact.reachable) {
+        val canCall = if (contact.isGroup) group != null && !group.left && group.members.size > 1 else !contact.isSelf && contact.reachable
+        if (canCall) {
             RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id, true) })
             RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id, false) })
         }
     }
+}
+
+/** O grupo está em uma chamada, e dá para entrar nela. */
+@Composable
+private fun JoinBar(call: OngoingCall, group: GroupInfo, onJoin: () -> Unit) {
+    val names = group.members.filter { it.id in call.people }.joinToString { it.name.substringBefore(' ') }
+    Text(
+        "${if (call.video) "Chamada de vídeo" else "Chamada de voz"} com $names. ${if (call.full) "Está cheia." else "Toque para entrar."}",
+        style = MaterialTheme.typography.labelLarge,
+        color = Color.White,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PhupColors.Answer)
+            .clickable(enabled = !call.full, role = Role.Button, onClick = onJoin)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
 }
 
 /** Aviso do próprio app no meio da conversa. */

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +66,7 @@ import br.com.kobbo.phup.call.Phase
 import br.com.kobbo.phup.call.RtcEngine
 import br.com.kobbo.phup.call.status
 import br.com.kobbo.phup.data.ChatRepository
+import br.com.kobbo.phup.data.Contact
 import kotlinx.coroutines.delay
 
 /** O que os botões da chamada fazem. */
@@ -105,12 +107,16 @@ fun CallScreen(center: CallCenter, rtc: RtcEngine, floating: Boolean, onAnswer: 
         onDispose { view.keepScreenOn = false }
     }
     // Enquanto ninguém atende, quem liga se vê na tela inteira.
+    val speaking = call.people.firstOrNull { it.camera }?.id
+    val guest = remember(call.id, speaking) { speaking?.let(rtc::feedOf) }
     val big = when {
+        call.group && call.theirCamera -> guest
         call.theirCamera -> rtc.theirs
         call.camera && call.activeSince == null -> rtc.mine
         else -> null
     }
     when {
+        call.group && !floating && call.people.isNotEmpty() -> GroupCallView(call, status, rtc, actions)
         floating -> FloatingCall(call, big, rtc)
         big != null -> VideoCall(call, status, big, rtc, actions)
         else -> Box {
@@ -203,6 +209,68 @@ private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine
                 CallControls(call, ended = !call.live, actions, overVideo = true)
             }
         }
+    }
+}
+
+/** Um quadro para cada pessoa, com a própria no fim. */
+@Composable
+private fun GroupCallView(call: CallState, status: String, rtc: RtcEngine, actions: CallActions) {
+    LightStatusBarIcons()
+    val tiles = call.people.map { it.id } + ME
+    val columns = if (tiles.size <= 3) 1 else 2
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(8.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(call.contact.name, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$status · ${tiles.size} pessoas", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (row in tiles.chunked(columns)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (id in row) {
+                        key(id) {
+                            val tile = Modifier.weight(1f).fillMaxHeight()
+                            val person = call.people.find { it.id == id }
+                            if (person == null) {
+                                Tile("Você", photo = null, rtc.mine.takeIf { call.camera }, call, rtc, tile, note = if (call.muted) "sem som" else null)
+                            } else {
+                                val feed = remember(call.id, id) { rtc.feedOf(id) }
+                                Tile(person.name, person.photo, feed.takeIf { person.camera }, call, rtc, tile, note = if (person.connected) null else "conectando…")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            CallControls(call, ended = !call.live, actions, overVideo = true)
+        }
+    }
+}
+
+private const val ME = "eu"
+
+@Composable
+private fun Tile(name: String, photo: String?, feed: Feed?, call: CallState, rtc: RtcEngine, modifier: Modifier, note: String?) {
+    val label = if (note == null) name else "$name, $note"
+    Box(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+        if (feed != null) {
+            CallPicture(call, feed, rtc, Modifier.fillMaxSize())
+        } else {
+            Avatar(Contact(name, name, avatar = null, photo = photo), 72.dp)
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -350,7 +418,7 @@ fun WithCallBar(center: CallCenter, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         if (current != null) {
             Text(
-                "Em chamada com ${current.contact.name}. Toque para voltar.",
+                "Em chamada ${if (current.group) "em" else "com"} ${current.contact.name}. Toque para voltar.",
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White,
                 textAlign = TextAlign.Center,

@@ -168,7 +168,7 @@ fun HomeScreen(
     if (picking) {
         ContactPicker(
             title = tab.action,
-            contacts = chats.map { it.contact }.filterNot { it.isSelf || (tab == Tab.Calls && !repository.demo && (it.isGroup || !it.reachable)) }.sortedBy { it.name },
+            contacts = chats.map { it.contact }.filterNot { it.isSelf || (tab == Tab.Calls && !repository.demo && (!it.reachable || chats.any { chat -> chat.contact.id == it.id && it.isGroup && (chat.group?.left != false || chat.group.members.size < 2) })) }.sortedBy { it.name },
             self = if (tab == Tab.Chats && !repository.demo) me else null,
             onSelf = {
                 picking = false

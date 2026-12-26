@@ -14,7 +14,7 @@ import br.com.kobbo.phup.ui.LoginScreen
 import br.com.kobbo.phup.ui.NotificationPermission
 import br.com.kobbo.phup.ui.PhupNavigation
 import br.com.kobbo.phup.ui.PhupTheme
-import br.com.kobbo.phup.ui.ProfileScreen
+import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.WithCallBar
 import br.com.kobbo.phup.ui.showBehindSystemBars
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,7 +60,7 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
     val state by accounts.state.collectAsStateWithLifecycle()
     when (val current = state) {
         is AccountState.SignedOut -> LoginScreen(accounts, current.notice)
-        AccountState.MissingProfile -> ProfileScreen(accounts)
+        AccountState.MissingProfile -> SignUpScreen(accounts)
         // Outra conta, outra navegação: nada da sessão anterior sobra na tela.
         is AccountState.Ready -> key(current) {
             NotificationPermission()

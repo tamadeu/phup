@@ -100,6 +100,7 @@ actual fun PhotoSourceSheet(
     onRemove: (() -> Unit)?,
     more: @Composable () -> Unit,
     gifs: Boolean,
+    side: Int,
     onPhoto: (FileDraft) -> Unit,
 ) {
     LaunchedEffect(open) {

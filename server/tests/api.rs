@@ -7,7 +7,7 @@ use std::{
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{
-    App, accounts, backup,
+    App, accounts, age, backup,
     calls::Turn,
     files,
     hub::Hub,
@@ -57,6 +57,7 @@ impl Server {
                 key: "chave".into(),
             }),
             review: Some(("revisor@exemplo.com".into(), "246810".into())),
+            documents: Some(age::Reader::new(didit().await, "chave-didit".into()).unwrap()),
             trust_proxy: false,
             admins: ["chefe@exemplo.com".to_owned()].into(),
             panel: Arc::default(),
@@ -1668,6 +1669,47 @@ async fn painel_busca_e_desconecta_contas(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn painel_corrige_a_idade(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae) = (server.person("leo").await, server.person("mae").await);
+    set_age(&db, &leo, 14).await;
+    set_age(&db, &mae, 40).await;
+    assert_eq!(server.link(&leo, &mae).await.0, 204);
+    let boss = Boss::enter(&server).await;
+    let path = format!("/accounts/{}/birth", mae.id);
+
+    for (birth, note) in [
+        ("1980-05-01", ""),
+        ("1980-02-31", "x"),
+        ("ontem", "x"),
+        ("2024-01-01", "x"),
+        ("1850-01-01", "x"),
+    ] {
+        let body = json!({ "birth": birth, "note": note });
+        assert_eq!(boss.post(&path, body).await, 422, "{birth}");
+    }
+    let body = json!({ "birth": "1980-05-01", "note": "Conferido por e-mail" });
+    assert_eq!(boss.post(&path, body).await, 204);
+    let seen = boss.get(&format!("/accounts/{}", mae.id)).await;
+    assert_eq!(seen["details"]["birth_date"], "1980-05-01");
+    assert_eq!(seen["details"]["wards"], 1);
+    assert_eq!(seen["log"][0]["action"], "birth_corrected");
+    assert_eq!(
+        server.get("/guardian", &leo.token).await["guardian"]["username"],
+        "mae"
+    );
+
+    // Sem a idade confirmada, ela deixa de ser guardiã e pode mandar outro documento.
+    let body = json!({ "birth": null, "note": "Documento trocado" });
+    assert_eq!(boss.post(&path, body).await, 204);
+    assert_eq!(server.get("/guardian", &mae.token).await["verified"], false);
+    assert_eq!(
+        server.get("/guardian", &leo.token).await["guardian"],
+        Value::Null
+    );
+}
+
+#[sqlx::test]
 async fn revisor_entra_com_codigo_fixo_sem_email(db: PgPool) {
     let server = Server::start(db).await;
     let email = json!({ "email": "revisor@exemplo.com" });
@@ -1784,4 +1826,347 @@ async fn chave_dos_gifs_so_para_quem_entrou(db: PgPool) {
     assert_eq!(server.get("/gifs", &ana.token).await, search);
     let (status, _) = server.call(Method::GET, "/gifs", "", Value::Null).await;
     assert_eq!(status, 401);
+}
+
+// Guardião
+
+/// O que a leitura do documento vai gravar.
+async fn set_age(db: &PgPool, person: &Person, years: i32) {
+    sqlx::query(
+        "UPDATE users SET birth_date = current_date - make_interval(years => $2) WHERE id = $1::uuid",
+    )
+    .bind(&person.id)
+    .bind(years)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+impl Server {
+    async fn link(&self, minor: &Person, guardian: &Person) -> (StatusCode, Value) {
+        let (status, body) = self.post("/guardian/code", &minor.token, json!({})).await;
+        assert_eq!(status, 200, "{body}");
+        let body = json!({ "code": body["code"], "responsible": true });
+        self.post("/wards", &guardian.token, body).await
+    }
+
+    async fn decide(&self, guardian: &Person, minor: &Person, index: usize, approved: bool) {
+        let approvals = self
+            .get(&format!("/wards/{}", minor.id), &guardian.token)
+            .await;
+        let id = approvals[index]["id"].as_str().unwrap();
+        let path = format!("/wards/{}/approvals/{id}", minor.id);
+        let (status, body) = self
+            .call(
+                Method::PUT,
+                &path,
+                &guardian.token,
+                json!({ "approved": approved }),
+            )
+            .await;
+        assert_eq!(status, 204, "{body}");
+    }
+
+    async fn try_chat(&self, from: &Person, username: &str) -> Value {
+        let body = json!({ "username": username });
+        self.post("/chats", &from.token, body).await.1["code"].clone()
+    }
+}
+
+#[sqlx::test]
+async fn menor_de_16_so_conversa_com_guardiao_e_contato_aprovado(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, beto) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("beto").await,
+    );
+    set_age(&db, &leo, 14).await;
+    assert_eq!(server.try_chat(&leo, "beto").await, "guardian_required");
+
+    // Só vira guardião quem comprovou ser adulto.
+    let (status, body) = server.link(&leo, &mae).await;
+    assert_eq!(
+        (status.as_u16(), &body["code"]),
+        (409, &json!("guardian_not_adult"))
+    );
+    set_age(&db, &mae, 40).await;
+    assert_eq!(server.link(&leo, &mae).await.0, 204);
+    let status = server.get("/guardian", &leo.token).await;
+    assert_eq!(status["guardian"]["username"], "mae");
+    assert_eq!(status["required"], true);
+    assert_eq!(status["documents"], true);
+    let (_, _) = server
+        .call(
+            Method::PUT,
+            "/push",
+            &mae.token,
+            json!({ "token": "celular-da-mae" }),
+        )
+        .await;
+
+    // Com o guardião, não precisa de aprovação.
+    server.chat(&leo, "mae").await;
+
+    // O pedido de antes do vínculo já espera a resposta.
+    let mut mae_ws = server.socket(&mae).await;
+    let mut beto_ws = server.socket(&beto).await;
+    assert_eq!(server.try_chat(&leo, "beto").await, "approval_pending");
+    assert_eq!(server.try_chat(&beto, "leo").await, "approval_pending");
+    let wards = server.get("/wards", &mae.token).await;
+    assert_eq!(wards[0]["pending"], 1);
+    server.decide(&mae, &leo, 0, true).await;
+    assert_eq!(mae_ws.next().await.unwrap()["type"], "guardian");
+    let event = beto_ws.next().await.unwrap();
+    assert_eq!(event["type"], "members");
+
+    let chat = server.chat(&leo, "beto").await;
+    assert_eq!(event["chat_id"], chat);
+    server.publish(&beto, &["p1"]).await;
+    assert_eq!(server.open(&leo, &chat, 1).await.0, 204);
+    server.say(&leo, &chat, 1, "oi").await;
+    server.say(&beto, &chat, 1, "oi, leo").await;
+
+    // Mudar de ideia para a conversa dos dois lados, sem contar a quem está do outro.
+    server.decide(&mae, &leo, 0, false).await;
+    let path = format!("/chats/{chat}/messages");
+    for (person, code) in [(&leo, "contact_refused"), (&beto, "contact_paused")] {
+        let (_, body) = server.post(&path, &person.token, message(1, "ei")).await;
+        assert_eq!(body["code"], code);
+    }
+    assert_eq!(server.try_chat(&beto, "leo").await, "approval_pending");
+
+    // O celular do guardião é avisado uma vez por pedido novo.
+    let eva = server.person("eva").await;
+    server.pushes.lock().unwrap().clear();
+    for _ in 0..2 {
+        assert_eq!(server.try_chat(&eva, "leo").await, "approval_pending");
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(*server.pushes.lock().unwrap(), ["celular-da-mae"]);
+}
+
+#[sqlx::test]
+async fn aprovacao_e_so_do_guardiao_do_adolescente(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, beto) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("beto").await,
+    );
+    set_age(&db, &leo, 14).await;
+    set_age(&db, &mae, 40).await;
+    set_age(&db, &beto, 40).await;
+    server.link(&leo, &mae).await;
+    server.try_chat(&beto, "leo").await;
+    let path = format!("/wards/{}", leo.id);
+    let approvals = server.get(&path, &mae.token).await;
+    assert_eq!(approvals[0]["people"][0]["username"], "beto");
+    let decision = format!("{path}/approvals/{}", approvals[0]["id"].as_str().unwrap());
+    for person in [&beto, &leo] {
+        let (status, _) = server
+            .call(Method::GET, &path, &person.token, Value::Null)
+            .await;
+        assert_eq!(status, 404);
+        let (status, _) = server
+            .call(
+                Method::PUT,
+                &decision,
+                &person.token,
+                json!({ "approved": true }),
+            )
+            .await;
+        assert_eq!(status, 404);
+    }
+
+    // O adolescente não desfaz o vínculo antes dos 16, nem troca de guardião.
+    let (status, _) = server
+        .call(Method::DELETE, "/guardian", &leo.token, Value::Null)
+        .await;
+    assert_eq!(status, 409);
+    let (status, _) = server.post("/guardian/code", &leo.token, json!({})).await;
+    assert_eq!(status, 409);
+    set_age(&db, &leo, 16).await;
+    let (status, _) = server
+        .call(Method::DELETE, "/guardian", &leo.token, Value::Null)
+        .await;
+    assert_eq!(status, 204);
+    server.chat(&leo, "beto").await;
+}
+
+#[sqlx::test]
+async fn grupo_espera_a_aprovacao_de_cada_guardiao(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, beto) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("beto").await,
+    );
+    server.person("caio").await;
+    set_age(&db, &leo, 14).await;
+    set_age(&db, &mae, 40).await;
+    server.link(&leo, &mae).await;
+
+    let members = async |chat: &str| {
+        let listed = server.get("/chats?groups=true", &beto.token).await;
+        let chats = listed.as_array().unwrap().clone();
+        let found = chats.iter().find(|c| c["id"] == chat).unwrap();
+        found["members"].as_array().unwrap().len()
+    };
+    let chat = server.group(&beto, &["leo", "caio"]).await;
+    assert_eq!(members(&chat).await, 2);
+    server.decide(&mae, &leo, 0, true).await;
+    assert_eq!(members(&chat).await, 3);
+    server.decide(&mae, &leo, 0, false).await;
+    assert_eq!(members(&chat).await, 2);
+
+    // Só com quem depende de aprovação, o grupo existe e espera.
+    let alone = server.group(&beto, &["leo"]).await;
+    assert_eq!(members(&alone).await, 1);
+
+    // O adolescente só leva para um grupo quem já foi aprovado.
+    let path = format!("/groups/{}", Uuid::new_v4());
+    let body = json!({ "usernames": ["mae", "beto"] });
+    let (_, refused) = server.call(Method::PUT, &path, &leo.token, body).await;
+    assert_eq!(refused["code"], "contact_not_approved");
+    server.group(&leo, &["mae"]).await;
+}
+
+#[sqlx::test]
+async fn dois_adolescentes_precisam_dos_dois_guardioes(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, bia, pai) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("bia").await,
+        server.person("pai").await,
+    );
+    for (minor, adult) in [(&leo, &mae), (&bia, &pai)] {
+        set_age(&db, minor, 14).await;
+        set_age(&db, adult, 40).await;
+        server.link(minor, adult).await;
+    }
+    assert_eq!(server.try_chat(&leo, "bia").await, "approval_pending");
+    server.decide(&mae, &leo, 0, true).await;
+    assert_eq!(server.try_chat(&leo, "bia").await, "approval_pending");
+    server.decide(&pai, &bia, 0, true).await;
+    server.chat(&leo, "bia").await;
+
+    // Sem o guardião, a conta volta a esperar.
+    server
+        .call(Method::DELETE, "/account", &mae.token, Value::Null)
+        .await;
+    assert_eq!(server.try_chat(&leo, "bia").await, "guardian_required");
+    assert_eq!(
+        server.get("/guardian", &leo.token).await["guardian"],
+        Value::Null
+    );
+}
+
+// Documento
+
+/// Uma Didit de mentira. A "foto" traz a resposta depois dos primeiros bytes de um JPEG.
+async fn didit() -> String {
+    use axum::{Json, Router, body::Bytes, extract::DefaultBodyLimit, http, routing::post};
+    let router = Router::new().route(
+        "/v3/id-verification/",
+        post(async |headers: http::HeaderMap, body: Bytes| {
+            assert_eq!(headers["x-api-key"], "chave-didit");
+            let text = String::from_utf8_lossy(&body);
+            // As fotos não podem ficar guardadas lá.
+            let (_, rest) = text.split_once("name=\"save_api_request\"").unwrap();
+            assert!(rest.trim_start().starts_with("false"));
+            let (_, rest) = text.split_once("<<").unwrap();
+            let (answer, _) = rest.split_once(">>").unwrap();
+            let answer: Value = serde_json::from_str(answer).unwrap();
+            let status = answer["http"].as_u64().unwrap_or(200) as u16;
+            (http::StatusCode::from_u16(status).unwrap(), Json(answer))
+        })
+        .layer(DefaultBodyLimit::disable()),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    url
+}
+
+fn photo(answer: Value) -> Value {
+    let mut bytes = b"\xFF\xD8\xFF".to_vec();
+    bytes.extend(format!("<<{answer}>>").bytes());
+    json!({ "front": base64::engine::general_purpose::STANDARD.encode(bytes) })
+}
+
+fn approved(birth: &str, name: &str) -> Value {
+    json!({ "id_verification": {
+        "status": "Approved", "date_of_birth": birth, "full_name": name, "warnings": []
+    }})
+}
+
+#[sqlx::test]
+async fn documento_confirma_a_idade_uma_vez(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    let send = async |answer: Value| {
+        let (status, body) = server.post("/age", &ana.token, photo(answer)).await;
+        (
+            status.as_u16(),
+            body["code"].as_str().unwrap_or("").to_owned(),
+        )
+    };
+    let refused = |risk: &str| {
+        json!({ "id_verification": {
+            "status": "Declined", "date_of_birth": "1990-05-01",
+            "warnings": [{ "risk": risk, "log_type": "error" }]
+        }})
+    };
+    let (_, body) = server
+        .post("/age", &ana.token, json!({ "front": b64("texto") }))
+        .await;
+    assert_eq!(body["code"], "document_invalid");
+    // Falhas do serviço e a chave do sandbox não gastam tentativas nem confirmam ninguém.
+    for _ in 0..6 {
+        assert_eq!(send(json!({ "http": 403 })).await.0, 502);
+        assert_eq!(send(approved("1990-05-01", "Sandbox User")).await.0, 502);
+    }
+    assert_eq!(
+        send(refused("DOCUMENT_EXPIRED")).await,
+        (422, "document_expired".into())
+    );
+    assert_eq!(
+        send(refused("SCREEN_CAPTURE_DETECTED")).await,
+        (422, "document_not_original".into())
+    );
+    assert_eq!(
+        send(json!({ "http": 400, "error": "COULD_NOT_RECOGNIZE_DOCUMENT" })).await,
+        (422, "document_unreadable".into())
+    );
+    assert_eq!(
+        send(approved("2024-01-01", "Ana")).await,
+        (409, "too_young".into())
+    );
+    assert_eq!(server.get("/guardian", &ana.token).await["verified"], false);
+    assert_eq!(send(approved("1990-05-01", "Ana")).await.0, 204);
+    let status = server.get("/guardian", &ana.token).await;
+    assert_eq!(
+        (&status["verified"], &status["adult"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(
+        send(approved("2012-05-01", "Ana")).await,
+        (409, "already_verified".into())
+    );
+
+    let beto = server.person("beto").await;
+    for expected in [422, 422, 422, 422, 422, 429] {
+        let (status, _) = server
+            .post("/age", &beto.token, photo(refused("DOCUMENT_EXPIRED")))
+            .await;
+        assert_eq!(status, expected);
+    }
+    sqlx::query("UPDATE document_checks SET created_at = now() - interval '25 hours' WHERE user_id = $1::uuid")
+        .bind(&beto.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(age::delete_expired(&db).await.unwrap(), 5);
 }

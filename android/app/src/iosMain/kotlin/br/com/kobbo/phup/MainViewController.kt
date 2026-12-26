@@ -59,6 +59,7 @@ private fun Screens() {
         scheme = scheme,
         onAppearance = { choosingColors = true },
         onBackup = { platform.notReady() },
+        onGuardian = { platform.notReady() },
         onPrivacy = { platform.notReady() },
         onNewGroup = { platform.notReady() },
         onLogout = null,

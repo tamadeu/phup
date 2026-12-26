@@ -84,6 +84,7 @@ actual fun PhotoSourceSheet(
     onRemove: (() -> Unit)?,
     more: @Composable () -> Unit,
     gifs: Boolean,
+    side: Int,
     onPhoto: (FileDraft) -> Unit,
 ) {
     val context = LocalContext.current
@@ -93,7 +94,7 @@ actual fun PhotoSourceSheet(
 
     fun use(uri: Uri, after: () -> Unit = {}) {
         scope.launch {
-            val photo = if (gifs) importPicture(context, uri, stickers = false) else importPhoto(context, uri)?.let { Result.success(it) }
+            val photo = if (gifs) importPicture(context, uri, stickers = false) else importPhoto(context, uri, side)?.let { Result.success(it) }
             after()
             val problem = if (photo == null) "Não foi possível abrir a foto" else photo.exceptionOrNull()?.message
             if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show() else onPhoto(photo!!.getOrThrow())

@@ -32,6 +32,17 @@ class WakeService : FirebaseMessagingService() {
                 }
             }
         }
+        // Pode ser um pedido para o guardião, que não é uma mensagem.
+        val asked = runBlocking {
+            withTimeoutOrNull(4_000) {
+                try {
+                    account.repository.guardianship?.refresh()?.pending
+                } catch (_: IOException) {
+                    null
+                }
+            }
+        }
+        if (asked != null && !app.inForeground) Notifier.showApprovals(app, asked)
         when {
             app.inForeground -> return
             chats == null -> Notifier.showUnknown(app)

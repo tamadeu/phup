@@ -142,6 +142,10 @@ export type AccountDetails = {
     files_size: number
     backup_size: number | null
     backup_at: number | null
+    birth_date: string | null
+    birth_checked_at: number | null
+    has_guardian: boolean
+    wards: number
   }
   reports: Report[]
   log: LogEntry[]

@@ -80,6 +80,7 @@ fun HomeScreen(
     scheme: Scheme,
     onAppearance: () -> Unit,
     onBackup: () -> Unit,
+    onGuardian: () -> Unit,
     onPrivacy: () -> Unit,
     onNewGroup: () -> Unit,
     onLogout: (() -> Unit)?,
@@ -93,6 +94,7 @@ fun HomeScreen(
     val calls by repository.calls.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val lists by repository.lists.collectAsStateWithLifecycle()
+    val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
     var attaching by rememberSaveable { mutableStateOf(false) }
     var newMoment by remember { mutableStateOf<FileDraft?>(null) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { newMoment = it })
@@ -116,7 +118,7 @@ fun HomeScreen(
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onPrivacy, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -130,7 +132,10 @@ fun HomeScreen(
                     else -> platform.notReady()
                 }
             },
-            dots = if (moments.any { !it.allSeen }) setOf(Tab.Moments) else emptySet(),
+            dots = setOfNotNull(
+                Tab.Moments.takeIf { moments.any { !it.allSeen } },
+                Tab.You.takeIf { guardian != null && (guardian.pending > 0 || guardian.needsGuardian) },
+            ),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
         newMoment?.let { photo -> Box(Modifier.imePadding()) { NewMoment(repository, photo) { newMoment = null } } }
@@ -619,6 +624,7 @@ private fun YouTab(
     onAppearance: () -> Unit,
     repository: ChatRepository,
     onBackup: () -> Unit,
+    onGuardian: () -> Unit,
     onPrivacy: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
@@ -626,6 +632,7 @@ private fun YouTab(
     var changingPhoto by rememberSaveable { mutableStateOf(false) }
     if (onPhoto != null) PortraitSheet(changingPhoto, me.photo != null, onDismiss = { changingPhoto = false }, onPhoto)
     val backup by repository.backup.collectAsStateWithLifecycle()
+    val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
     var leaving by rememberSaveable { mutableStateOf(false) }
     val platform = rememberPlatform()
     TabPage(
@@ -650,6 +657,7 @@ private fun YouTab(
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
                 Setting(PhupIcons.Bell, "Notificações") { platform.openNotificationSettings() }
+                if (guardian?.available == true) Setting(PhupIcons.People, "Idade e guardião", guardian.summary, onGuardian)
                 Setting(PhupIcons.Shield, "Privacidade", onClick = onPrivacy)
             }
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {

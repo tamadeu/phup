@@ -27,6 +27,7 @@ import org.jetbrains.compose.resources.DrawableResource
 class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override val demo = true
+    override val guardianship = null
     override val me = MutableStateFlow(Profile("Talles", null, Res.drawable.avatar_eu))
 
     private val nextId = MutableStateFlow(1L)

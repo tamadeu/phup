@@ -1,6 +1,6 @@
 use anyhow::{Context, bail};
 
-use crate::{auth::normalize_email, calls::Turn, gifs::Search, push::ApnsKey};
+use crate::{age, auth::normalize_email, calls::Turn, gifs::Search, push::ApnsKey};
 
 pub struct Config {
     pub database_url: String,
@@ -20,6 +20,8 @@ pub struct Config {
     pub review: Option<(String, String)>,
     /// Busca de GIFs no Klipy.
     pub gifs: Option<Search>,
+    /// Endereço e chave da Didit, que lê os documentos.
+    pub documents: Option<(String, String)>,
     /// Quem entra no painel de administração. Sem ninguém, ele não existe.
     pub admins: Vec<String>,
     /// Onde estão as páginas do painel, já compiladas.
@@ -61,6 +63,8 @@ impl Config {
             bail!("ADMIN_EMAILS: o e-mail de REVIEW_LOGIN não pode administrar");
         }
         Ok(Self {
+            documents: optional("DIDIT_API_KEY")
+                .map(|key| (optional("DIDIT_URL").unwrap_or(age::URL.into()), key)),
             admins,
             admin_dir: optional("ADMIN_DIR").unwrap_or("/admin".into()),
             database_url: required("DATABASE_URL")?,

@@ -100,6 +100,7 @@ class RemoteChatRepository(
     /** Muda quando o aparelho passa para outra rede. */
     private val network: StateFlow<Long> = MutableStateFlow(0),
     private val clock: () -> Long = System::currentTimeMillis,
+    override val guardianship: Guardianship? = null,
 ) : ChatRepository {
 
     override val demo = false
@@ -522,7 +523,10 @@ class RemoteChatRepository(
 
     override suspend fun createGroup(title: String, usernames: List<String>): String {
         val chat = syncing.withLock {
-            api.createGroup(newGroupId, usernames).also { addChat(it, invited = false) }
+            api.createGroup(newGroupId, usernames).also {
+                addChat(it, invited = false)
+                tellWaiting(it, usernames)
+            }
         }
         newGroupId = UUID.randomUUID().toString()
         announce(chat.id, Kind.GroupCreated, title)
@@ -530,9 +534,23 @@ class RemoteChatRepository(
     }
 
     override suspend fun addMembers(chatId: String, usernames: List<String>) {
-        syncing.withLock { sync(api.addMembers(chatId, usernames)) }
+        syncing.withLock {
+            val chat = api.addMembers(chatId, usernames)
+            sync(chat)
+            tellWaiting(chat, usernames)
+        }
         // Já abre as chaves novas e conta o nome do grupo a quem entrou.
         find(chatId)?.let { announce(chatId, Kind.GroupTitle, it.title) }
+    }
+
+    /** Quem depende de um guardião só entra no grupo depois que ele aprova. */
+    private fun tellWaiting(chat: ChatDto, usernames: List<String>) {
+        val inside = chat.members.mapNotNull { it.username?.lowercase() }.toSet()
+        val waiting = usernames.map { it.trim().removePrefix("@").lowercase() }.filter { it !in inside }
+        if (waiting.isEmpty()) return
+        val names = waiting.joinToString(", ") { "@$it" }
+        val text = if (waiting.size == 1) "$names entra no grupo quando o convite for aceito." else "Entram no grupo quando o convite for aceito: $names."
+        commit(chat.id) { it.copy(messages = it.messages + notice(text)) }
     }
 
     override suspend fun removeMember(chatId: String, userId: String) {
@@ -674,6 +692,7 @@ class RemoteChatRepository(
                         registerPush()
                         publishKeys()
                         sync()
+                        attempt { guardianship?.refresh() }
                         attempt { tellEnded() }
                         attempt { lookForBackup() }
                         wait = 1_000L
@@ -861,6 +880,7 @@ class RemoteChatRepository(
                 sync()
                 outbox.trySend(Unit)
             }
+            EventDto.Guardian -> attempt { guardianship?.refresh() }
         }
     }
 

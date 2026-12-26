@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.graphics.drawable.IconCompat
 import br.com.kobbo.phup.MainActivity
 import br.com.kobbo.phup.R
@@ -26,6 +27,10 @@ object Notifier {
     private const val CHANNEL = "mensagens"
     private const val ID = 1
     private const val UNKNOWN = "geral"
+
+    /** No lugar do id de uma conversa, abre a tela do guardião. */
+    const val GUARDIAN = "guardiao"
+    private const val APPROVALS = "pedidos"
 
     fun createChannel(context: Context) {
         val channel = NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_HIGH)
@@ -82,7 +87,29 @@ object Notifier {
         cancel(UNKNOWN, ID)
     }
 
-    fun cancelAll(context: Context) = NotificationManagerCompat.from(context).cancelAll()
+    fun cancelAll(context: Context) {
+        seenApprovals(context, 0)
+        NotificationManagerCompat.from(context).cancelAll()
+    }
+
+    /** Avisa o guardião só quando os pedidos aumentam, e não a cada mensagem que chega. */
+    fun showApprovals(context: Context, pending: Int) {
+        if (pending <= seenApprovals(context, pending)) return
+        val notification = builder(context, GUARDIAN)
+            .setContentTitle("Guardião")
+            .setContentText(if (pending == 1) "Há 1 pedido esperando a sua aprovação" else "Há $pending pedidos esperando a sua aprovação")
+            .build()
+        post(context, GUARDIAN, notification)
+    }
+
+    /** Guarda quantos pedidos a pessoa já conhece e devolve quantos ela conhecia. */
+    fun seenApprovals(context: Context, pending: Int): Int {
+        if (pending == 0) NotificationManagerCompat.from(context).cancel(GUARDIAN, ID)
+        val preferences = context.getSharedPreferences("avisos", Context.MODE_PRIVATE)
+        val before = preferences.getInt(APPROVALS, 0)
+        if (before != pending) preferences.edit { putInt(APPROVALS, pending) }
+        return before
+    }
 
     fun openSettings(context: Context) {
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

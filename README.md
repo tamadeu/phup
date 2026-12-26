@@ -47,6 +47,21 @@ O que ela não cobre:
 
 O app repete a cópia uma vez por dia, quando está aberto, e oferece a restauração ao entrar em um aparelho novo.
 
+## Guardião
+
+Quem tem menos de 16 anos só conversa depois que um adulto se vincula à conta como guardião. Dos 16 aos 18, o vínculo é opcional. O guardião aprova cada contato e cada grupo, e pode mudar de ideia depois. Ele não lê as mensagens, que seguem cifradas de ponta a ponta, e não vê o nome dos grupos, que o servidor também não conhece.
+
+A regra depende da data de nascimento, lida de um documento pela Didit quando a variável `DIDIT_API_KEY` existe. As fotos passam pelo servidor sem serem gravadas, e a Didit recebe o pedido de não guardá-las. Sem a variável, o app não mostra nada disso, e enquanto a data estiver vazia a conta funciona como antes.
+
+Com ela, o app pede o documento na criação da conta, e quem já usa o Phup confirma em Você > Idade e guardião. O pedido é só do app: o servidor ainda aceita contas sem idade confirmada. Antes de ligar em produção, desligue o uso dos dados para treinar modelos no painel da Didit, em Organization Settings > General > Privacy and data use: a política de privacidade promete isso, e a Didit deixa ligado por padrão.
+
+Para testar um documento, sem banco e sem guardar nada:
+
+```sh
+cd server
+DIDIT_API_KEY=... cargo run --example documento -- frente.jpg verso.jpg
+```
+
 ## Servidor
 
 O login é por código de 6 números enviado por e-mail, sem senha. As mensagens entram por HTTP e saem por WebSocket.

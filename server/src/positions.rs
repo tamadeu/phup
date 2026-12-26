@@ -15,6 +15,7 @@ use crate::{
     auth::Session,
     chats::others,
     error::{Error, Result},
+    guardian,
     hub::Event,
     keys::Blob,
     safety,
@@ -53,6 +54,7 @@ pub async fn update(
     }
     let receivers = others(&app.db, chat, session.user_id).await?;
     let mut tx = app.db.begin().await?;
+    guardian::check_chat(&mut tx, chat, session.user_id).await?;
     // A pessoa bloqueada não fica sabendo: para ela, tudo segue normal.
     if safety::between(&mut tx, chat, session.user_id).await? != (false, false) {
         return Ok(StatusCode::NO_CONTENT);

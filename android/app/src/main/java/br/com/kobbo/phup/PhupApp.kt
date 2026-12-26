@@ -97,6 +97,7 @@ class PhupApp : Application() {
         Notifier.createChannel(this)
         startFirebase()
         keepAlarm()
+        watchApprovals()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 visible.value = true
@@ -119,6 +120,16 @@ class PhupApp : Application() {
                 ?: flowOf(null)
         }
         scope.launch { combine(next, foreground) { at, _ -> at }.collect { Schedule.set(this@PhupApp, it) } }
+    }
+
+    /** Com o app aberto, o guardião já vê os pedidos: só os que vierem depois viram notificação. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun watchApprovals() {
+        val state = repository.flatMapLatest { it?.guardianship?.state ?: flowOf(null) }
+        scope.launch {
+            combine(state, foreground) { current, shown -> current?.pending.takeIf { shown } }
+                .collect { if (it != null) Notifier.seenApprovals(this@PhupApp, it) }
+        }
     }
 
     private fun startFirebase() {

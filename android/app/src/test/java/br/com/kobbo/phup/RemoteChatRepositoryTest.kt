@@ -201,6 +201,9 @@ private class FakeServer {
     inner class FakeApi(private val user: String) : ChatApi {
         var online = true
         var loseNextReply = false
+
+        /** Dependem de um guardião e ficam de fora do grupo até ele aprovar. */
+        var held = emptySet<String>()
         private var expired = false
         private var events: Channel<EventDto>? = null
         val packages = mutableListOf<ByteArray>()
@@ -279,7 +282,7 @@ private class FakeServer {
         override suspend fun createGroup(id: String, usernames: List<String>): ChatDto {
             check()
             val chat = chats.getOrPut(id) {
-                FakeChat(id, true, (listOf(FakeMember(user, admin = true)) + usernames.map { FakeMember(it) }).toMutableList())
+                FakeChat(id, true, (listOf(FakeMember(user, admin = true)) + (usernames - held).map { FakeMember(it) }).toMutableList())
             }
             chat.tell(EventDto.Members(id))
             reply()
@@ -597,6 +600,16 @@ class RemoteChatRepositoryTest {
         val code = ana.repository.securityCode(CHAT)
         assertNotNull(code)
         assertEquals(code, beto.repository.securityCode(CHAT))
+    }
+
+    @Test
+    fun `quem depende do guardiao aparece como convidado do grupo`() = runTest {
+        val (ana, _) = phones()
+        ana.api.held = setOf("leo")
+        val id = ana.repository.createGroup("Praia", listOf("beto", "leo"))
+        runCurrent()
+        assertTrue(ana.texts(id).any { it == "@leo entra no grupo quando o convite for aceito." })
+        assertTrue(ana.texts(id).none { "@beto" in it })
     }
 
     @Test

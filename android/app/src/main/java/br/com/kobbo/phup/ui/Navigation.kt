@@ -10,6 +10,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import br.com.kobbo.phup.call.CallActivity
 import br.com.kobbo.phup.data.ChatRepository
+import br.com.kobbo.phup.push.Notifier
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
@@ -39,6 +40,7 @@ fun PhupNavigation(
                 scheme = scheme,
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
                 onBackup = { nav.navigate("backup") { launchSingleTop = true } },
+                onGuardian = { nav.navigate("guardian") { launchSingleTop = true } },
                 onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onLogout = onLogout,
@@ -55,6 +57,19 @@ fun PhupNavigation(
             )
         }
         composable("privacy") { PrivacyScreen(repository, nav::popBackStack, onDeleteAccount) }
+        repository.guardianship?.let { guardianship ->
+            composable("guardian") {
+                GuardianScreen(
+                    guardianship, nav::popBackStack,
+                    onAge = { nav.navigate("age") { launchSingleTop = true } },
+                    onWard = { nav.navigate("ward/$it") { launchSingleTop = true } },
+                )
+            }
+            composable("age") { AgeScreen(guardianship, nav::popBackStack) }
+            composable("ward/{id}") { entry ->
+                WardScreen(guardianship, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
+            }
+        }
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
@@ -121,10 +136,20 @@ fun PhupNavigation(
         if (backup.offer) nav.navigate("restore") { launchSingleTop = true }
     }
 
+    // Quem precisa de um guardião não conversa sem ele: a tela que resolve isso abre sozinha.
+    val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(guardian?.needsGuardian) {
+        if (guardian?.needsGuardian == true) nav.navigate("guardian") { launchSingleTop = true }
+    }
+
     // Depois do NavHost, que precisa existir para a navegação funcionar.
     LaunchedEffect(requested) {
         val id = requested ?: return@LaunchedEffect
         requestedChat.value = null
+        if (id == Notifier.GUARDIAN) {
+            if (repository.guardianship != null) nav.navigate("guardian") { launchSingleTop = true }
+            return@LaunchedEffect
+        }
         if (repository.chats.value.none { it.contact.id == id }) return@LaunchedEffect
         nav.navigate("chat/$id") {
             popUpTo("home")

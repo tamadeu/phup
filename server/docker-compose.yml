@@ -21,6 +21,7 @@ services:
       REPORT_EMAIL: ${REPORT_EMAIL:-contato@kobbo.com.br}
       REVIEW_LOGIN: ${REVIEW_LOGIN:-}
       KLIPY_KEY: ${KLIPY_KEY:-}
+      DIDIT_API_KEY: ${DIDIT_API_KEY:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       TRUST_PROXY: "true"
     expose:

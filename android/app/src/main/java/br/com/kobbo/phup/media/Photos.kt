@@ -27,7 +27,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val MAX_SIDE = 1600
+/** As letras miúdas de um documento precisam de mais pontos. */
+const val DOCUMENT_SIDE = 2400
 private const val QUALITY = 82
 private const val PORTRAIT_SIDE = 320
 
@@ -39,9 +40,9 @@ actual fun deleteFile(path: String) {
  * Prepara uma foto para enviar: reduz e regrava como JPEG. Regravar também tira os dados
  * escondidos no arquivo original, como o lugar onde a foto foi feita.
  */
-suspend fun importPhoto(context: Context, uri: Uri): FileDraft? = withContext(Dispatchers.IO) {
+suspend fun importPhoto(context: Context, uri: Uri, side: Int = PHOTO_SIDE): FileDraft? = withContext(Dispatchers.IO) {
     try {
-        val bitmap = decode(context, uri)
+        val bitmap = decode(context, uri, side)
         val file = File.createTempFile("foto", ".jpg", context.cacheDir)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
         FileDraft(FileType.Photo, file.path, bitmap.width, bitmap.height)
@@ -63,12 +64,12 @@ actual suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispat
         .firstOrNull { it.size <= MAX_PORTRAIT }
 }
 
-private fun decode(context: Context, uri: Uri): Bitmap {
+private fun decode(context: Context, uri: Uri, side: Int): Bitmap {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         // Já aplica a rotação gravada pela câmera.
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val scale = MAX_SIDE.toFloat() / max(info.size.width, info.size.height)
+            val scale = side.toFloat() / max(info.size.width, info.size.height)
             if (scale < 1) {
                 decoder.setTargetSize(scaled(info.size.width, scale), scaled(info.size.height, scale))
             }
@@ -79,7 +80,7 @@ private fun decode(context: Context, uri: Uri): Bitmap {
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     read { BitmapFactory.decodeStream(it, null, bounds) }
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, MAX_SIDE) }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, side) }
     val raw = read { BitmapFactory.decodeStream(it, null, options) } ?: throw IOException("foto inválida")
     val degrees = when (read { ExifInterface(it) }.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
         ExifInterface.ORIENTATION_ROTATE_90 -> 90f
@@ -87,7 +88,7 @@ private fun decode(context: Context, uri: Uri): Bitmap {
         ExifInterface.ORIENTATION_ROTATE_270 -> 270f
         else -> 0f
     }
-    val scale = (MAX_SIDE.toFloat() / max(raw.width, raw.height)).coerceAtMost(1f)
+    val scale = (side.toFloat() / max(raw.width, raw.height)).coerceAtMost(1f)
     val matrix = Matrix().apply {
         postScale(scale, scale)
         postRotate(degrees)

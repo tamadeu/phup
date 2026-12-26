@@ -2,6 +2,7 @@ package br.com.kobbo.phup.ui
 
 import androidx.compose.runtime.Composable
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.media.PHOTO_SIDE
 
 /** As páginas públicas são sempre as de produção, que é onde as lojas também as procuram. */
 const val SITE = "https://phup.kobbo.com.br"
@@ -44,5 +45,7 @@ expect fun PhotoSourceSheet(
     more: @Composable () -> Unit = {},
     /** Entrega GIFs como estão, em vez de só o primeiro quadro. */
     gifs: Boolean = false,
+    /** O lado maior da foto entregue, em pontos. */
+    side: Int = PHOTO_SIDE,
     onPhoto: (FileDraft) -> Unit,
 )

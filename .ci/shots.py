@@ -197,11 +197,9 @@ def up(c,t=25):
     while 'connected' not in c.states and time.time()-t0<t: time.sleep(.2)
     print('CONECTOU em %.1fs'%(time.time()-t0),c.states)
 def ctl(label):
-    if not has(label): at(540,1100)
-    for _ in range(4):
-        m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
+    for _ in range(6):
+        at(540,1100); m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
         if m: a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); at((a+c)//2,(b+d)//2); return
-        at(540,1100)
     print('NAO ACHEI controle',label)
 def tasks(): t=adb('shell','dumpsys','activity','activities').decode(errors='replace'); return 'JANELINHA' if re.search(r'Task\{[^\n]*mode=pinned',t) else re.findall(r'topResumedActivity=.*?/(\S+)',t)
 def ring(video=True,flag=None,p=bia):
@@ -218,7 +216,7 @@ try:
     ctl('Câmera'); time.sleep(2); print('SEM CAMERA',flow(c),c.heard[-1:],cam()); shot('11-sem-minha-camera'); ctl('Câmera'); time.sleep(3); print('COM CAMERA',flow(c),c.heard[-1:])
     adb('shell','input','keyevent','3'); time.sleep(3); shot('12-janelinha'); print('JANELINHA',flow(c),tasks(),cam())
     bia.say('Mensagem durante a janelinha',False); time.sleep(3); shot('13-aviso-na-janelinha')
-    start(); time.sleep(1); shot('14-app-com-janelinha'); tap('Em chamada com Bia Nogueira. Toque para voltar.'); time.sleep(3); shot('15-de-volta'); print('DE VOLTA',flow(c),tasks())
+    start(); time.sleep(1); shot('14-app-com-janelinha'); at(540,178); time.sleep(3); shot('15-de-volta'); print('DE VOLTA',flow(c),tasks())
     adb('shell','input','keyevent','223'); time.sleep(4); print('TELA APAGADA',flow(c),c.heard[-1:],cam()); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','wm','dismiss-keyguard'); time.sleep(5); print('TELA ACESA',flow(c),c.heard[-1:],cam(),tasks()); shot('16-tela-acesa'); adb('shell','input','keyevent','3'); time.sleep(3); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('16b-aviso'); tap('Bia Nogueira'); time.sleep(3); shot('16c-pelo-aviso'); print('PELO AVISO DA CHAMADA',tasks())
     adb('shell','settings','put','system','accelerometer_rotation','0'); adb('shell','settings','put','system','user_rotation','1'); time.sleep(4); shot('17-deitado'); print('DEITADO',flow(c)); c.pic('18-bia-ve-deitado'); adb('shell','settings','put','system','user_rotation','0'); time.sleep(3)
     c.tell(False); time.sleep(2); shot('19-bia-desligou')

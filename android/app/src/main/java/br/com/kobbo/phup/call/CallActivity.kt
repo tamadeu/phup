@@ -81,7 +81,6 @@ class CallActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
-        if (isInPictureInPictureMode) lifecycleScope.launch { expand() }
     }
 
     override fun onStart() {
@@ -124,14 +123,6 @@ class CallActivity : ComponentActivity() {
         canShrink && enterPictureInPictureMode(window(true))
     } catch (_: IllegalStateException) {
         false
-    }
-
-    /** O Android entrega o pedido de voltar à janelinha, mas a deixa pequena. Uma tela nova toma o lugar dela. */
-    private suspend fun expand() {
-        delay(400)
-        if (!isInPictureInPictureMode || center.state.value == null) return
-        finish()
-        application.startActivity(show(this))
     }
 
     private fun handle(intent: Intent) {

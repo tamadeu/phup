@@ -66,12 +66,14 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
         scope.launch { announceOthers() }
     }
 
-    private fun startService(call: CallState) = try {
-        ContextCompat.startForegroundService(app, Intent(app, CallService::class.java))
-    } catch (_: IllegalStateException) {
-        // O Android não deixou abrir o serviço a partir do segundo plano: o aviso sozinho ainda permite atender.
-        // Sem tocar não há aviso que o Android aceite aqui: a chamada fica só como perdida.
-        if (rings(app, call)) notify(app, call)
+    private fun startService(call: CallState) {
+        try {
+            ContextCompat.startForegroundService(app, Intent(app, CallService::class.java))
+        } catch (_: IllegalStateException) {
+            // O Android não deixou abrir o serviço a partir do segundo plano: o aviso sozinho ainda permite atender.
+            // Sem tocar não há aviso que ele aceite aqui, e a chamada fica só como perdida.
+            if (rings(app, call)) notify(app, call)
+        }
     }
 
     /** Durante a chamada o app segue conectado, e então o servidor não acorda o aparelho para avisar das mensagens. */

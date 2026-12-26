@@ -4,6 +4,7 @@ import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApiJson
 import br.com.kobbo.phup.data.EventDto
 import br.com.kobbo.phup.data.HttpApi
+import br.com.kobbo.phup.data.OkHttpTransport
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,7 @@ class HttpApiTest {
                 }),
             )
             server.enqueue(MockResponse().setBody("""{"id":9,"sent_at":1}"""))
-            val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpClient(), "token")
+            val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpTransport(OkHttpClient()), "token")
             runBlocking(Dispatchers.IO) {
                 val open = CompletableDeferred<Unit>()
                 val connection = launch { runCatching { api.listen(onOpen = { open.complete(Unit) }, onEvent = {}) } }
@@ -75,7 +76,7 @@ class HttpApiTest {
         server.enqueue(MockResponse().setResponseCode(204))
         server.enqueue(MockResponse().setBody("""{"verified":true,"adult":false,"required":true,"guardian":{"id":"m","username":"mae","name":"Marta"},"documents":true}"""))
         server.enqueue(MockResponse().setBody("""[{"id":"p","status":"pending","created_at":1,"group":false,"people":[{"id":"b","username":"beto","name":"Beto"}],"asked_by":null}]"""))
-        val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpClient(), "token")
+        val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpTransport(OkHttpClient()), "token")
         runBlocking {
             api.sendDocument(byteArrayOf(1, 2, 3), null)
             val sent = server.takeRequest()

@@ -34,6 +34,10 @@ jobs:
           workspaces: crypto
       - name: Compilar a criptografia
         run: ios/crypto.sh
+      - name: Testar a rede do iPhone
+        run: |
+          python3 ios/servidor_teste.py &
+          cd android && ./gradlew :app:iosSimulatorArm64Test
       - name: Criar o projeto do Xcode
         working-directory: ios
         run: |

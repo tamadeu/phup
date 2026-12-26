@@ -48,6 +48,10 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.media.rememberPhoto
 import org.jetbrains.compose.resources.painterResource
 
+/** Os balões da conversa: o canto menor aponta para quem falou. */
+val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
+val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
+
 val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable

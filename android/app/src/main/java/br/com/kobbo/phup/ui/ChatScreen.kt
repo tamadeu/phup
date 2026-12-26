@@ -130,8 +130,6 @@ private const val MAX_TEXT = 4_000
 private const val CLOCK_AFTER = 1_500L
 
 private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
-val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
-val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 @Composable
 fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, onDetails: () -> Unit) {

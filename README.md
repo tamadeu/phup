@@ -53,7 +53,7 @@ Quem tem menos de 16 anos só conversa depois que um adulto se vincula à conta 
 
 A regra depende da data de nascimento, lida de um documento pela Didit quando a variável `DIDIT_API_KEY` existe. As fotos passam pelo servidor sem serem gravadas, e a Didit recebe o pedido de não guardá-las. Sem a variável, o app não mostra nada disso, e enquanto a data estiver vazia a conta funciona como antes.
 
-Com ela, o app pede o documento na criação da conta, e quem já usa o Phup confirma em Você > Idade e guardião. O pedido é só do app: o servidor ainda aceita contas sem idade confirmada. Antes de ligar em produção, atualize a política de privacidade, que ainda não fala do documento.
+Com ela, o app pede o documento na criação da conta, e quem já usa o Phup confirma em Você > Idade e guardião. O pedido é só do app: o servidor ainda aceita contas sem idade confirmada. Antes de ligar em produção, desligue o uso dos dados para treinar modelos no painel da Didit, em Organization Settings > General > Privacy and data use: a política de privacidade promete isso, e a Didit deixa ligado por padrão.
 
 Para testar um documento, sem banco e sem guardar nada:
 

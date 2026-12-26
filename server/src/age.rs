@@ -9,6 +9,7 @@ use anyhow::{Context, anyhow, bail};
 use axum::{Json, extract::State, http::StatusCode};
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
@@ -298,4 +299,13 @@ async fn start(app: &App, user: Uuid) -> Result<Uuid> {
         .await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// As tentativas só servem para o limite do dia.
+pub async fn delete_expired(db: &PgPool) -> sqlx::Result<u64> {
+    let result =
+        sqlx::query("DELETE FROM document_checks WHERE created_at < now() - interval '1 day'")
+            .execute(db)
+            .await?;
+    Ok(result.rows_affected())
 }

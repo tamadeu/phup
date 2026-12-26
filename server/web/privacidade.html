@@ -11,12 +11,13 @@
 <header><a href="/">Phup</a></header>
 <main>
 <h1>Política de privacidade</h1>
-<p class="muted">Vale a partir de 25 de dezembro de 2026.</p>
+<p class="muted">Vale a partir de 26 de dezembro de 2026.</p>
 <p>O Phup é um aplicativo de mensagens da Kobbo, responsável pelos seus dados. Dúvidas e pedidos: <a href="mailto:contato@kobbo.com.br">contato@kobbo.com.br</a>.</p>
 
 <h2>Em resumo</h2>
 <ul>
 <li>Suas mensagens, fotos, áudios, arquivos, localizações, momentos e chamadas são cifrados no seu aparelho. Nós não conseguimos ler, ver nem ouvir.</li>
+<li>Usamos o seu documento só para ler a data de nascimento. Não guardamos as fotos dele.</li>
 <li>Não vendemos dados, não mostramos anúncios e não usamos rastreadores de publicidade.</li>
 <li>Você pode excluir sua conta quando quiser, no app ou em <a href="/excluir-conta">phup.kobbo.com.br/excluir-conta</a>.</li>
 </ul>
@@ -26,6 +27,9 @@
 <tr><th>Dado</th><th>Para quê</th><th>Por quanto tempo</th></tr>
 <tr><td>E-mail</td><td>Entrar na conta</td><td>Enquanto a conta existir</td></tr>
 <tr><td>Nome e nome de usuário</td><td>Mostrar quem você é e permitir que encontrem você</td><td>Enquanto a conta existir</td></tr>
+<tr><td>Data de nascimento lida do seu documento, e quando ela foi conferida</td><td>Aplicar as regras de idade e proteger crianças e adolescentes</td><td>Enquanto a conta existir</td></tr>
+<tr><td>Horário de cada envio do documento, sem as fotos</td><td>Limitar as tentativas</td><td>Cerca de um dia</td></tr>
+<tr><td>Quem é o guardião de um adolescente, desde quando, e os contatos e grupos que ele aprovou ou recusou</td><td>Deixar o responsável acompanhar com quem o adolescente conversa</td><td>O vínculo, até ser desfeito. As decisões, enquanto a conta do adolescente existir</td></tr>
 <tr><td>Modelo do aparelho, chaves públicas de criptografia e código de notificação do Firebase</td><td>Manter você conectado, cifrar as mensagens e avisar quando chega alguma</td><td>Até você sair ou trocar de aparelho</td></tr>
 <tr><td>Endereço IP usado ao pedir um código de acesso</td><td>Evitar abuso</td><td>Cerca de uma hora</td></tr>
 <tr><td>Com quem você conversa, em que grupos está, e até onde as mensagens chegaram e foram lidas</td><td>Entregar as mensagens</td><td>Enquanto a conta existir</td></tr>
@@ -40,6 +44,15 @@
 </table>
 <p>A foto de perfil viaja cifrada, dentro das mensagens. Nós não temos acesso a ela.</p>
 <p>Para cuidar do serviço e responder às denúncias, a equipe da Kobbo consulta em um painel restrito os dados da conta e o total de conversas e grupos, sem ver com quem você fala. Guardamos o que a equipe faz ali por até um ano, e só o número de contas ativas em cada dia, sem dizer quais.</p>
+
+<h2>Idade e documento</h2>
+<p>Para saber a sua idade, o Phup pode pedir uma foto do RG ou da CNH. Não pedimos selfie e não fazemos reconhecimento do seu rosto. As fotos passam pelo nosso servidor, sem serem gravadas, e vão para a Didit, empresa que lê o documento de forma automática e confere se ele é original. Pedimos a ela que não guarde as fotos nem o resultado, e não autorizamos o uso deles para treinar sistemas.</p>
+<p>Da resposta, guardamos só a data de nascimento. Nome, número do documento e os outros dados são descartados. No aparelho, as fotos ficam em uma pasta temporária do app até o envio.</p>
+<p>Se o documento for recusado e você achar que foi um erro, escreva para <a href="mailto:contato@kobbo.com.br">contato@kobbo.com.br</a>, sem anexar o documento, e uma pessoa da equipe vai rever o caso.</p>
+
+<h2>Guardião</h2>
+<p>Quem tem menos de 16 anos só conversa no Phup depois de vincular a conta de um responsável legal, o guardião. Dos 16 aos 17 anos, o vínculo é opcional e o adolescente pode desfazê-lo. O guardião precisa ter 18 anos ou mais e declarar que é o responsável.</p>
+<p>O guardião vê o nome e o usuário de quem conversa com o adolescente, ou quer conversar, e de quem está nos grupos dele. Ele aprova ou recusa cada contato e cada grupo. Ele não lê as mensagens, não vê fotos, chamadas nem localização, e não vê o nome dos grupos.</p>
 
 <h2>Chamadas de voz e vídeo</h2>
 <p>O som e a imagem são cifrados entre os aparelhos e não são gravados. Quando a rede permite, vão direto de um para o outro, e então cada aparelho conhece o endereço IP do outro. Quando não permite, passam por um serviço nosso, que vê os endereços IP, o horário, a duração e a quantidade de dados, mas não consegue ver nem ouvir.</p>
@@ -56,11 +69,13 @@
 <p>A busca de GIFs usa o serviço Klipy, e só começa quando você abre a aba GIFs. O aparelho fala direto com ele, que então conhece o endereço IP, o que foi buscado e os GIFs carregados, mas não recebe seu nome nem sua conta. Quem recebe um GIF da busca também o carrega do Klipy ao abrir a conversa. GIFs da galeria ou do teclado e stickers vão cifrados, como as fotos.</p>
 
 <h2>O que fica só no seu aparelho</h2>
-<p>O histórico das conversas, as fotos, os áudios, os arquivos e as localizações recebidos e as chaves que abrem suas mensagens. O app só usa o microfone para gravar áudios e fazer chamadas, só usa a câmera nas chamadas de vídeo e quando você escolhe tirar uma foto, e só recebe as fotos que você escolhe ou tira e os arquivos que você escolhe.</p>
+<p>O histórico das conversas, as fotos, os áudios, os arquivos e as localizações recebidos e as chaves que abrem suas mensagens. O app só usa o microfone para gravar áudios e fazer chamadas, só usa a câmera nas chamadas de vídeo e quando você escolhe tirar uma foto, inclusive do documento, e só recebe as fotos que você escolhe ou tira e os arquivos que você escolhe.</p>
 
 <h2>Com quem compartilhamos</h2>
 <ul>
 <li><strong>Outras pessoas no Phup</strong> veem seu nome e seu usuário. Quem conversa com você vê também sua foto e se você recebeu e leu as mensagens.</li>
+<li><strong>O guardião</strong> de um adolescente vê os contatos e os grupos dele, como explicado acima.</li>
+<li><strong>Didit</strong> lê o documento que confirma a idade, como explicado acima. O processamento pode acontecer fora do Brasil, por padrão na União Europeia.</li>
 <li><strong>Google (Firebase)</strong> entrega o aviso de que há algo novo. O aviso vai sem o conteúdo e sem o nome de quem escreveu.</li>
 <li><strong>Klipy</strong> fornece a busca de GIFs, como explicado acima.</li>
 <li><strong>OpenFreeMap</strong> fornece os mapas, como explicado acima.</li>
@@ -76,7 +91,7 @@
 <p>Excluir a conta apaga na hora o que está na tabela acima, com três exceções. As denúncias seguem o prazo delas. Se a conta estava suspensa, guardamos um código derivado do e-mail, para impedir a volta. E resta um identificador sem nome nem e-mail, para as conversas das outras pessoas não se quebrarem. O que você já enviou continua nos aparelhos de quem recebeu.</p>
 
 <h2>Crianças e adolescentes</h2>
-<p>O Phup é para quem tem 13 anos ou mais. Entre 13 e 17 anos, é preciso ter a autorização de um responsável. Se você sabe de uma criança com menos de 13 anos usando o app, avise a gente, e excluiremos a conta. Veja também nossas <a href="/seguranca-infantil">regras de segurança infantil</a>.</p>
+<p>O Phup é para quem tem 13 anos ou mais. Entre 13 e 17 anos, é preciso ter a autorização de um responsável. Antes dos 16, esse responsável precisa ser o guardião da conta, como explicado acima. Usamos os dados de crianças e adolescentes só para o serviço funcionar e para protegê-los, nunca para publicidade. Se você sabe de uma criança com menos de 13 anos usando o app, avise a gente, e excluiremos a conta. Veja também nossas <a href="/seguranca-infantil">regras de segurança infantil</a>.</p>
 
 <h2>Mudanças</h2>
 <p>Se esta política mudar, a nova versão será publicada aqui, com a data. Mudanças importantes serão avisadas no app ou por e-mail.</p>

@@ -2028,4 +2028,10 @@ async fn documento_confirma_a_idade_uma_vez(db: PgPool) {
             .await;
         assert_eq!(status, expected);
     }
+    sqlx::query("UPDATE document_checks SET created_at = now() - interval '25 hours' WHERE user_id = $1::uuid")
+        .bind(&beto.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(age::delete_expired(&db).await.unwrap(), 5);
 }

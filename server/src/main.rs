@@ -58,6 +58,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(error) = positions::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar posições vencidas: {error:?}");
             }
+            if let Err(error) = age::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar tentativas de documento: {error:?}");
+            }
             if let Err(error) = moments::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar momentos vencidos: {error:?}");
             }

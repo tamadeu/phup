@@ -200,7 +200,7 @@ interface ChatApi {
 const val PAGE_SIZE = 50
 
 /** Versão dos termos que a tela de entrada pede para aceitar. */
-private const val TERMS = "2026-12"
+private const val TERMS = "2026-12-26"
 
 @OptIn(ExperimentalSerializationApi::class)
 val ApiJson = Json {

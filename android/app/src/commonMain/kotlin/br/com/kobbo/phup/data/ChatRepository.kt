@@ -13,6 +13,18 @@ enum class CallStep { Offer, Answer, End }
 /** Um passo de uma chamada, já aberto. */
 class CallSignal(val chatId: String, val step: CallStep, val note: CallNote, /** Lugar na fila do servidor. */ val serverId: Long = 0)
 
+/** Um passo de uma chamada em grupo, já aberto. */
+class RoomSignal(
+    val chatId: String,
+    /** Id de quem enviou, conferido pela criptografia. */
+    val from: String,
+    val note: RoomNote,
+    val serverId: Long = 0,
+    val sentAt: Long = 0,
+    /** Um convite antigo, ou de uma chamada que já acabou: não toca. */
+    val late: Boolean = false,
+)
+
 interface ChatRepository {
     /** Dados fictícios: libera as telas que ainda não têm servidor. */
     val demo: Boolean
@@ -156,9 +168,11 @@ interface ChatRepository {
     /** O que chega das outras pessoas. Cada passo sai uma vez, então só um lugar pode escutar. */
     val callSignals: Flow<CallSignal>
     fun sendCallSignal(chatId: String, step: CallStep, note: CallNote)
+    val roomSignals: Flow<RoomSignal>
+    fun sendRoomNote(chatId: String, note: RoomNote)
     suspend fun relay(): RelayDto
 
-    /** Guarda a chamada na conversa. Repetir com o mesmo [id] não muda nada. */
+    /** Guarda a chamada na conversa. Repetir com o mesmo [id] só muda algo em grupos, onde dá para entrar depois ou voltar. */
     fun recordCall(chatId: String, id: String, outgoing: Boolean, record: CallRecord, startedAt: Long, serverId: Long)
 
     // Agendar

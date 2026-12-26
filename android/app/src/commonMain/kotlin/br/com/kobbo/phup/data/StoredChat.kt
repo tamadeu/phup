@@ -30,6 +30,9 @@ enum class Kind {
     // Combinam uma chamada. O texto é um [CallNote], apagado depois do envio.
     CallOffer, CallAnswer, CallEnd,
 
+    // O mesmo em grupos, com um [RoomNote]. Só o convite acorda os aparelhos.
+    CallInvite, CallTalk,
+
     /** Pede para apagar a mensagem cujo id está no texto. */
     EraseRequest,
 
@@ -50,8 +53,14 @@ enum class Kind {
     /** Trata dos Momentos e só vale em conversas a dois. */
     val isMoment get() = this in Moment..MomentErased
 
-    /** Só vale em conversas a dois. */
-    val isCallNote get() = this in CallOffer..CallEnd
+    /** Combina uma chamada, a dois ou em grupo. */
+    val isCallNote get() = this in CallOffer..CallTalk
+
+    /** Só vale em grupos. */
+    val isRoomNote get() = this == CallInvite || this == CallTalk
+
+    fun allowedIn(group: Boolean) = if (group) !isMoment && (!isCallNote || isRoomNote)
+        else this == Profile || this == EraseRequest || this == Reaction || isMoment || (isCallNote && !isRoomNote)
 
     /** Não aparece na conversa. */
     val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest ||
@@ -131,6 +140,34 @@ data class CallNote(
     /** Quem liga pede uma chamada de vídeo. */
     val video: Boolean = false,
 )
+
+enum class RoomStep {
+    /** Começou uma chamada. É o único passo que faz tocar. */
+    Ring,
+    Join,
+
+    /** Está na chamada: em resposta a [Join], ou a todos, de tempos em tempos. */
+    Here,
+    Offer, Answer, Leave,
+}
+
+/** O que vai na mensagem cifrada para combinar uma chamada em grupo. Todo o grupo recebe. */
+@Serializable
+data class RoomNote(
+    val id: String,
+    /** Um [RoomStep]. Em texto, para um passo de uma versão mais nova não estragar a mensagem. */
+    val step: String,
+    /** A quem se dirige. Vazio vale para todos. */
+    val to: String = "",
+    /** Qual das conexões entre as duas pessoas. */
+    val link: String = "",
+    val sdp: String = "",
+    val video: Boolean = false,
+    /** Quem está na chamada com quem envia. */
+    val people: List<String> = emptyList(),
+) {
+    val action get() = RoomStep.entries.find { it.name == step }
+}
 
 @Serializable
 data class CallRecord(val outcome: CallOutcome, val durationMs: Long = 0, val video: Boolean = false)

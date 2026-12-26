@@ -12,7 +12,7 @@ services:
       - --relay-ip=144.91.77.113
       - --listening-port=3478
       - --min-port=49160
-      - --max-port=49260
+      - --max-port=49660
       - --realm=phup.kobbo.com.br
       - --fingerprint
       - --use-auth-secret
@@ -30,5 +30,6 @@ services:
       - --denied-peer-ip=169.254.0.0-169.254.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
-      - --user-quota=12
-      - --total-quota=100
+      # Em uma chamada em grupo, cada pessoa abre um caminho para cada uma das outras, por UDP e por TCP.
+      - --user-quota=40
+      - --total-quota=500

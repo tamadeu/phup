@@ -60,6 +60,7 @@ private class Body(
     val moment: BodyFile? = null,
     val reply: StoredReply? = null,
     val call: CallNote? = null,
+    val room: RoomNote? = null,
     // Fora de [file] pelo mesmo motivo. O texto conta às versões até a 1.0 o que elas não sabem mostrar.
     val attachment: BodyFile? = null,
     val location: StoredPlace? = null,
@@ -187,6 +188,10 @@ class RemoteChatRepository(
 
     /** Sinais recebidos que ainda não foram entregues, com a hora em que passaram pelo servidor. */
     private val arriving = mutableListOf<Pair<CallSignal, Long>>()
+
+    private val rooms = Channel<RoomSignal>(Channel.UNLIMITED)
+    override val roomSignals = rooms.receiveAsFlow()
+    private val arrivingRooms = mutableListOf<RoomSignal>()
 
     init {
         scope.launch { pushToken.collect { attempt { registerPush() } } }
@@ -939,7 +944,7 @@ class RemoteChatRepository(
             kind = when {
                 body == null -> Kind.Unreadable
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
-                    ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment || it.isCallNote } ?: Kind.Hidden
+                    ?.takeIf { it.allowedIn(group) } ?: Kind.Hidden
                 location != null -> Kind.Location
                 gif != null -> Kind.Gif
                 file == null -> Kind.Text
@@ -984,6 +989,9 @@ class RemoteChatRepository(
                 val step = CallStep.entries[message.kind.ordinal - Kind.CallOffer.ordinal]
                 arriving += CallSignal(id, step, note, envelope.id) to envelope.sentAt
             }
+            Kind.CallInvite, Kind.CallTalk -> body?.room
+                ?.takeIf { it.id.length in 1..64 && it.link.length <= 64 && (it.action == RoomStep.Ring) == (message.kind == Kind.CallInvite) }
+                ?.let { arrivingRooms += RoomSignal(id, envelope.senderId, it, envelope.id, envelope.sentAt) }
             Kind.MomentErased -> keepMoments { all -> all.copy(all = all.all.filterNot { it.id == message.text && it.author == envelope.senderId }) }
             else -> Unit
         }
@@ -1250,7 +1258,7 @@ class RemoteChatRepository(
                 sealed
             }
             try {
-                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent && message.kind != Kind.CallOffer)
+                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent && message.kind != Kind.CallOffer && message.kind != Kind.CallInvite)
                 commit(chatId) { c ->
                     val done = c.change(message.key) {
                         val kept = if (it.kind.isCallNote) it.erased(it.kind) else it
@@ -1349,7 +1357,8 @@ class RemoteChatRepository(
             // Se ele já venceu ou foi apagado, a mensagem segue vazia, e quem recebe a ignora.
             moment = moment?.let { BodyFile("photo", it.id, it.key, it.width, it.height) },
             // Já enviado uma vez, ele fica vazio: a chamada de antes não toca de novo em um aparelho novo.
-            call = text.takeIf { kind.isCallNote && it.isNotEmpty() }?.let { ApiJson.decodeFromString<CallNote>(it) },
+            call = text.takeIf { kind.isCallNote && !kind.isRoomNote && it.isNotEmpty() }?.let { ApiJson.decodeFromString<CallNote>(it) },
+            room = text.takeIf { kind.isRoomNote && it.isNotEmpty() }?.let { ApiJson.decodeFromString<RoomNote>(it) },
         )
     }
 
@@ -1530,11 +1539,37 @@ class RemoteChatRepository(
         }
     }
 
+    override fun sendRoomNote(chatId: String, note: RoomNote) {
+        scope.launch {
+            if (note.action == RoomStep.Leave) {
+                // O que ainda não saiu daqui não vale mais. Se nem a entrada saiu, ninguém precisa saber da saída.
+                val unsent = find(chatId)?.messages.orEmpty()
+                    .filter { it.pending && it.kind.isRoomNote && it.payload == null }
+                    .associateWith { ApiJson.decodeFromString<RoomNote>(it.text) }
+                    .filterValues { it.id == note.id }
+                commit(chatId) { c -> unsent.keys.fold(c) { all, old -> all.change(old.key) { it.with(failed = true) } } }
+                if (unsent.values.any { it.action == RoomStep.Ring || it.action == RoomStep.Join }) return@launch
+            }
+            val kind = if (note.action == RoomStep.Ring) Kind.CallInvite else Kind.CallTalk
+            commit(chatId) {
+                it.copy(messages = it.messages + StoredMessage(UUID.randomUUID().toString(), kind, mine = true, ApiJson.encodeToString(note), clock()))
+            }
+            outbox.trySend(Unit)
+        }
+    }
+
     override suspend fun relay() = inScope { api.relay() }
 
     override fun recordCall(chatId: String, id: String, outgoing: Boolean, record: CallRecord, startedAt: Long, serverId: Long) {
         commit(chatId) { chat ->
-            if (chat.messages.any { it.key == id }) return@commit chat
+            val known = chat.messages.find { it.key == id }
+            if (known != null) {
+                // Em um grupo dá para entrar depois de perder o toque, ou sair e voltar: os tempos se somam.
+                val before = known.callRecord
+                if (!chat.group || before == null || record.outcome != CallOutcome.Answered) return@commit chat
+                val total = record.copy(durationMs = before.durationMs + record.durationMs, video = before.video || record.video)
+                return@commit chat.copy(messages = chat.messages.map { if (it.key == id) it.with(text = ApiJson.encodeToString(total)) else it })
+            }
             val message = StoredMessage(id, Kind.Call, outgoing, ApiJson.encodeToString(record), startedAt, serverId)
             chat.copy(messages = chat.messages + message, hidden = false)
         }
@@ -1542,6 +1577,7 @@ class RemoteChatRepository(
 
     /** Entrega o que chegou junto. O convite de uma chamada que já acabou vira só uma perdida. */
     private fun releaseCalls() {
+        releaseRooms()
         val all = synchronized(this) { arriving.toList().also { arriving.clear() } }
         val ended = all.filter { it.first.step == CallStep.End }.map { it.first.note.id }.toSet()
         for ((signal, sentAt) in all) {
@@ -1551,6 +1587,20 @@ class RemoteChatRepository(
             } else {
                 signals.trySend(signal)
             }
+        }
+    }
+
+    private fun releaseRooms() {
+        val all = synchronized(this) { arrivingRooms.toList().also { arrivingRooms.clear() } }
+        // Quem sobrou em cada chamada, ao fim do que chegou junto.
+        val inside = mutableMapOf<String, MutableSet<String>>()
+        for (signal in all) {
+            val people = inside.getOrPut(signal.note.id) { mutableSetOf() }
+            if (signal.note.action == RoomStep.Leave) people -= signal.from else people += signal.from
+        }
+        for (it in all) {
+            val late = clock() - it.sentAt > CALL_FRESH || inside.getValue(it.note.id).isEmpty()
+            rooms.trySend(RoomSignal(it.chatId, it.from, it.note, it.serverId, minOf(it.sentAt, clock()), late))
         }
     }
 
@@ -2026,6 +2076,8 @@ class RemoteChatRepository(
             Kind.CallOffer to "call_offer",
             Kind.CallAnswer to "call_answer",
             Kind.CallEnd to "call_end",
+            Kind.CallInvite to "call_invite",
+            Kind.CallTalk to "call_talk",
             Kind.Moment to "moment",
             Kind.MomentSeen to "moment_seen",
             Kind.MomentErased to "moment_erased",

@@ -22,6 +22,7 @@ App de conversas da Kobbo.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
 - Chamadas de voz e vídeo são combinadas por mensagens cifradas, que levam a impressão digital das chaves do som e da imagem. Os dois vão cifrados (DTLS-SRTP) direto entre os dois aparelhos ou, quando a rede não deixa, pelo coturn, que os repassa sem conseguir ver nem ouvir. Se vão direto, cada aparelho conhece o endereço IP do outro.
+- Em uma chamada em grupo, cada par de aparelhos tem a própria conexão, cifrada como nas chamadas a dois, e nada passa por um servidor de mídia. Por isso cabem até 8 pessoas em voz e 4 com vídeo. As mensagens que combinam as conexões vão para o grupo inteiro: o aparelho de quem não entrou também as recebe, e nelas estão os endereços IP de quem entrou. O app não os mostra.
 - Apagar para todos é um pedido cifrado, que o app de quem recebeu cumpre. Quem já viu a mensagem pode ter guardado uma cópia.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
@@ -100,14 +101,14 @@ npm run dev                   # ou com atualização na hora, em localhost:5173/
 
 `server/turn/docker-compose.yml` é o coturn, que liga dois aparelhos quando eles não se alcançam direto. Ele repassa o som e a imagem já cifrados. Publique como um serviço separado, com a variável `TURN_SECRET` (`openssl rand -hex 32`), e ponha **o mesmo valor** no servidor do Phup. Ajuste os endereços IP para os do seu servidor.
 
-Cada lado manda no máximo 1,2 Mbps de vídeo. Uma hora de chamada com as duas câmeras, quando passa pelo coturn, usa até uns 2 GB do servidor, somando entrada e saída.
+Cada lado manda no máximo 1,2 Mbps de vídeo. Uma hora de chamada com as duas câmeras, quando passa pelo coturn, usa até uns 2 GB do servidor, somando entrada e saída. Em grupo, cada pessoa divide esse mesmo teto entre as outras: com 4 câmeras, são até uns 4,5 GB por hora se todas passarem pelo coturn.
 
-Libere no firewall 3478 (TCP e UDP) e 49160 a 49260 (UDP). Com o ufw:
+Libere no firewall 3478 (TCP e UDP) e 49160 a 49660 (UDP). Com o ufw:
 
 ```sh
 sudo ufw allow 3478/tcp
 sudo ufw allow 3478/udp
-sudo ufw allow 49160:49260/udp
+sudo ufw allow 49160:49660/udp
 ```
 
 ## App

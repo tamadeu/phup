@@ -9,15 +9,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import br.com.kobbo.phup.call.CallActivity
+import br.com.kobbo.phup.call.OngoingCall
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.push.Notifier
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun PhupNavigation(
     repository: ChatRepository,
     settings: ThemeSettings,
     requestedChat: MutableStateFlow<String?>,
+    /** As chamadas em andamento nos grupos. */
+    ongoing: StateFlow<Map<String, OngoingCall>>,
     onLogout: (() -> Unit)?,
     onDeleteAccount: (suspend () -> Unit)?,
 ) {
@@ -76,6 +80,7 @@ fun PhupNavigation(
             ChatScreen(
                 repository, id, nav::popBackStack, openCall,
                 onMap = { nav.navigate("map/$id/$it") { launchSingleTop = true } },
+                ongoing = ongoing,
             ) {
                 val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
                 nav.navigate(if (group) "group/$id" else "contact/$id") { launchSingleTop = true }

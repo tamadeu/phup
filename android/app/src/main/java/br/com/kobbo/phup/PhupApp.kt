@@ -86,7 +86,7 @@ class PhupApp : Application() {
 
     val rtc by lazy { RtcEngine(this) }
     val calls by lazy {
-        CallCenter(CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository, rtc::open, headset = { hasHeadset(this) })
+        CallCenter(CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository, rtc::open, rtc::openRoom, headset = { hasHeadset(this) })
     }
 
     override fun onCreate() {

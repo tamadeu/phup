@@ -110,6 +110,10 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override val callSignals = emptyFlow<CallSignal>()
 
+    override val roomSignals = emptyFlow<RoomSignal>()
+
+    override fun sendRoomNote(chatId: String, note: RoomNote) = Unit
+
     override fun sendCallSignal(chatId: String, step: CallStep, note: CallNote) = Unit
 
     override suspend fun setBlocked(chatId: String, blocked: Boolean) {

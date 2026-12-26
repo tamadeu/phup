@@ -1,0 +1,4 @@
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+Success COMECO
+Success FIM

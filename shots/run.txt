@@ -1,5 +1,0 @@
-b'Performing Streamed Install\nSuccess\n'
-BIA [(None, 'historico importante', None)]
-Success COMECO
-CODIGO IGUAL DOS DOIS LADOS True 12
-Success FIM

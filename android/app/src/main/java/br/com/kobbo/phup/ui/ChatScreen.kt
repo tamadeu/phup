@@ -676,7 +676,7 @@ fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "O mesmo desenho e os mesmos números aparecem no aparelho de $name, em Perfil. " +
+                        "O mesmo desenho e os mesmos números aparecem no aparelho de $name, no perfil com o seu nome. " +
                             "Compare pessoalmente ou em uma ligação: se forem iguais, ninguém está no meio da conversa.",
                         style = MaterialTheme.typography.bodyMedium,
                     )

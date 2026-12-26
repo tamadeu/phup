@@ -134,30 +134,18 @@ def photo(p,i,cor):
 w=wave.open('a.wav','wb'); w.setparams((1,2,16000,0,'NONE','')); w.writeframes(b''.join(int(9000*math.sin(i*.17)).to_bytes(2,'little',signed=True) for i in range(16000*12))); w.close(); s.run('ffmpeg -y -loglevel error -i a.wav a.m4a',shell=True)
 def audio(p): say(p,'',file=sfile(p,open('a.m4a','rb').read(),False,type='audio',duration_ms=12000,waveform=W))
 tap('Bia Nogueira'); time.sleep(2); tap('Mensagem'); 
-back(1); tap('Bia Nogueira'); time.sleep(3); shot('01-vazio'); tap('Áudios'); shot('02-vazio-audios'); back()
 for i,c in enumerate([(191,221,251),(255,122,89),(18,58,122),(255,210,120),(120,200,170),(159,201,244),(200,160,230)]): photo(bia,i,c)
 audio(bia); audio(bia)
 pdf=b'%PDF-1.4 teste '*900
 attach(bia,pdf,'Contrato de aluguel assinado 2027.pdf'); attach(bia,b'x'*4000,'planilha.xlsx'); attach(bia,os.urandom(12*1024*1024),'video da praia.mp4'); time.sleep(8); back(3)
 start(); tap('Nova conversa'); tap('Novo grupo'); time.sleep(1); tap('Nome do grupo'); typ('Viagem'); back(); tap('Bia Nogueira',True); shot('03-grupo'); tap('Criar grupo'); time.sleep(4); shot('04-grupo'); back(3); start()
-tap('Bia Nogueira'); time.sleep(3); tap('Bia Nogueira'); time.sleep(3); shot('05-perfil')
+tap('Bia Nogueira'); time.sleep(3); tap('Bia Nogueira'); time.sleep(3); shot('05-perfil'); tap('Ver foto') if False else adb('shell','input','tap','200','770'); time.sleep(2); shot('05b-foto'); back()
 def swipe(a=1700,b=700): adb('shell','input','swipe','500',str(a),'500',str(b),'500'); time.sleep(1.5)
 swipe(); shot('06-rolou'); swipe(); shot('07-fotos-fim'); swipe(700,2000); swipe(700,2000)
-tap('Áudios'); swipe(); shot('08-audios'); tap('Ouvir áudio'); shot('09-tocando'); tap('Arquivos'); shot('10-arquivos'); tap('video da praia.mp4'); time.sleep(6); shot('11-baixou'); tap('Grupos'); shot('12-grupos'); tap('Viagem'); time.sleep(3); shot('13-abriu-grupo'); back(2); start()
-tap('Bia Nogueira'); time.sleep(3); tap('Bia Nogueira'); time.sleep(3)
-tap('Comparar'); shot('14-comparar')
-n=' '.join(x for e in nodes() for x in [e.get('text') or ''] if re.match(r'\d{5}  ',x)).split()
-def bia_code():
-    c=bia.chat(False); me=[m for m in c['members'] if m['id']!=bia.uid][0]['id'] if 'members' in c else c['peer']['id']
-    return bia.d.safety_number(me,KEYS[me]).split()
-try: print('CODIGO IGUAL DOS DOIS LADOS',n==bia_code(),len(n))
-except Exception as x: print('CODIGO',repr(x),bia.chat(False),n)
-tap('Fechar'); tap('Mais opções'); shot('15-menu'); tap('Bloquear'); time.sleep(1); shot('16-bloquear'); tap('Bloquear',True); time.sleep(3); shot('17-bloqueada'); tap('Mais opções'); shot('18-menu-bloqueada'); tap('Desbloquear'); time.sleep(1); tap('Desbloquear',True); time.sleep(3)
-tap('Ver foto') if has('Ver foto') else None
 adb('shell','settings','put','system','accelerometer_rotation','0'); adb('shell','settings','put','system','user_rotation','1'); time.sleep(4); shot('19-deitado'); adb('shell','settings','put','system','user_rotation','0'); time.sleep(3)
 adb('shell','settings','put','system','font_scale','1.5'); time.sleep(4); shot('20-letra-grande'); swipe(); shot('21-letra-grande-abas'); adb('shell','settings','put','system','font_scale','1.0'); time.sleep(3)
-back(4); start(); tap('Você'); time.sleep(1); tap('Aparência'); time.sleep(1); tap('Algodão'); time.sleep(1); back(); tap('Conversas'); tap('Bia Nogueira'); time.sleep(2); tap('Bia Nogueira'); time.sleep(3); shot('22-algodao'); back(3); start()
-# Caio sem foto e sem mensagem; depois a conversa comigo
-tap('Nova conversa'); tap('Usuário da pessoa'); typ('caio'); tap('Abrir conversa',True); time.sleep(3); tap('Caio Duarte'); time.sleep(3); shot('23-sem-codigo'); back(1); tap('Mensagem'); typ('oi'); tap('Enviar'); time.sleep(3); back(); tap('Caio Duarte'); time.sleep(3); shot('24-sem-foto'); back(3); start()
-tap('Nova conversa'); time.sleep(1); shot('25-nova'); [tap(e.get('text')) for e in nodes() if '(você)' in (e.get('text') or '')][:1]; time.sleep(3); [tap(e.get('text')) for e in nodes() if '(você)' in (e.get('text') or '')][:1]; time.sleep(3); shot('26-recados'); tap('Mais opções'); shot('27-menu-recados')
+swipe(700,2000); shot('22-normal-de-novo'); back(4); start(); tap('Viagem'); time.sleep(2); tap('Viagem'); time.sleep(2); shot('23-dados-do-grupo'); tap('Bia Nogueira'); time.sleep(1); shot('24-pessoa'); tap('Código de segurança'); shot('25-codigo-no-grupo'); tap('Fechar'); back(4); start()
+adb('shell','content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); rid=re.findall(r'_id=(\d+)',adb('shell','content query --uri content://com.android.contacts/raw_contacts --projection _id').decode())[-1]
+adb('shell',f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:'Biazinha do Vôlei'"); adb('shell',f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:11999990000")
+tap('Bia Nogueira'); time.sleep(2); tap('Bia Nogueira'); time.sleep(2); tap('Mais opções'); tap('Vincular a um contato do celular'); time.sleep(4); shot('26-agenda'); tap('Biazinha do Vôlei'); time.sleep(3); shot('27-vinculada'); tap('Mais opções'); shot('28-menu-vinculada'); tap('Desvincular'); time.sleep(1); tap('Desvincular',True); time.sleep(2); shot('29-desvinculada')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E')); print('Success FIM')

@@ -12,7 +12,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -190,7 +189,11 @@ fun PhupTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
     val scheme by settings.scheme.collectAsStateWithLifecycle()
     val palette = scheme.palette
     val activity = LocalActivity.current as? ComponentActivity
-    LaunchedEffect(palette) { activity?.showBehindSystemBars(palette) }
+    // Na hora, e não depois: uma tela com LightStatusBarIcons vem em seguida e precisa ter a última palavra.
+    DisposableEffect(palette) {
+        activity?.showBehindSystemBars(palette)
+        onDispose {}
+    }
     val colors = lightColorScheme(
         primary = palette.accent,
         onPrimary = Color.White,

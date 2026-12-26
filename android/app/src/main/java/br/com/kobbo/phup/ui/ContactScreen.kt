@@ -1,5 +1,6 @@
 package br.com.kobbo.phup.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -40,6 +42,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +58,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -122,9 +126,13 @@ fun ContactScreen(
     val files = remember(chat.messages) { chat.messages.asReversed().filter { it.content is Content.File && it.content.file != MediaFile.Gone } }
     val playback = rememberPlayback()
     if (seal != null) LightStatusBarIcons()
+    val list = rememberLazyListState()
+    val passedCover by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val bar by animateFloatAsState(if (passedCover) 1f else 0f, label = "topo")
 
     Box(Modifier.fillMaxSize().background(Color.White)) {
         LazyColumn(
+            state = list,
             contentPadding = PaddingValues(
                 top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp,
@@ -132,6 +140,8 @@ fun ContactScreen(
         ) {
             item {
                 Cover(contact, seal, onCall) { contact.photo?.let { viewing = it to "" } }
+            }
+            item {
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
                     Text(contact.name, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 35.sp), color = PhupColors.OnNote)
                     if (contact.isSelf) {
@@ -181,8 +191,28 @@ fun ContactScreen(
         }
         // Ao rolar, nada passa por baixo da hora e da bateria.
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(if (seal != null) SealDark else PhupColors.Header))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .drawBehind { drawRect(Color.White, alpha = bar) }
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             FloatingButton(PhupIcons.Back, "Voltar", onBack)
+            Box(Modifier.weight(1f)) {
+                if (passedCover) {
+                    Text(
+                        contact.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = PhupColors.OnNote,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer { alpha = bar },
+                    )
+                }
+            }
             FloatingButton(PhupIcons.More, "Mais opções") { showingOptions = true }
         }
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }

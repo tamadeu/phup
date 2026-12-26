@@ -1,0 +1,174 @@
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+Task exception was never retrieved
+future: <Task finished name='Task-6' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-7' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+Task exception was never retrieved
+future: <Task finished name='Task-47560' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-47561' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+Task exception was never retrieved
+future: <Task finished name='Task-49808' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-49809' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-52630' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+Task exception was never retrieved
+future: <Task finished name='Task-53401' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-53400' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+Task exception was never retrieved
+future: <Task finished name='Task-54854' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-54855' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CONVITE em 0.4s video True tamanho 4734
+camera ['Client Package Name: br.com.kobbo.phup,']
+CONECTOU em 0.4s ['connecting', 'connected']
+DO APP 7.2 imagens/s (360, 640) som 200 avisos ['{"camera":true}']
+som no app [('AudioOut_D,', '12-26 00:38:24', -26.6), ('AudioOut_D,', '12-26 00:38:24', -26.6), ('AudioOut_D,', '12-26 00:38:25', -26.6)] ['types=0x00000084']
+VIROU 6.0 imagens/s (720, 1280) som 201
+SEM CAMERA 0.0 imagens/s (540, 960) som 202 ['{}'] camera fechada
+COM CAMERA 6.2 imagens/s (540, 960) som 200 ['{"camera":true}']
+JANELINHA 7.2 imagens/s (540, 960) som 200 JANELINHA ['Client Package Name: br.com.kobbo.phup,']
+DE VOLTA 8.2 imagens/s (720, 1280) som 202 JANELINHA
+TELA APAGADA 0.0 imagens/s (720, 1280) som 200 ['{}'] camera fechada
+TELA ACESA 8.0 imagens/s (720, 1280) som 201 ['{"camera":true}'] ['Client Package Name: br.com.kobbo.phup,'] JANELINHA
+NAO ACHEI Bia Nogueira
+PELO AVISO DA CHAMADA JANELINHA
+DEITADO 8.0 imagens/s (720, 1280) som 200
+fim camera fechada []
+antes de atender camera fechada
+CONECTOU em 0.2s ['connecting', 'connected']
+SEM CAMERA 0.0 imagens/s None som 200 ['{}'] camera fechada
+LIGUEI 7.0 imagens/s (540, 960) som 204 ['{"camera":true}']
+JANELINHA
+fim camera fechada ['.MainActivity']
+CONECTOU em 0.2s ['connecting', 'connected']
+VOZ 0.0 imagens/s None som 199 ['{}'] camera fechada
+AS DUAS 6.5 imagens/s (540, 960) som 199
+FIM {'id': 'abdb90c2-f5f3-4845-bfdf-66dc8a1e6d92', 'reason': 'hangup'}
+CONECTOU em 0.2s ['connecting', 'connected']
+ANTIGA 153
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+CONECTOU em 0.2s ['connecting', 'connected']
+PELO AVISO 5.8 imagens/s (720, 1280) som 200 ['Client Package Name: br.com.kobbo.phup,']
+fim camera fechada
+WAKE se.iid.FirebaseInstanceIdReceiver (has extras) }
+Broadcast completed: result=-1
+
+CONECTOU em 0.2s ['connecting', 'connected']
+BLOQUEADA 5.8 imagens/s (540, 960) som 200 ['Client Package Name: br.com.kobbo.phup,']
+NAO ACHEI Chamadas
+NAO ACHEI Nova chamada

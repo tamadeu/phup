@@ -2,13 +2,16 @@ package br.com.kobbo.phup.push
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationChannelGroupCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -20,6 +23,7 @@ import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Chat
 import br.com.kobbo.phup.data.Content
+import br.com.kobbo.phup.data.Vibration
 import br.com.kobbo.phup.data.summary
 
 object Notifier {
@@ -32,12 +36,58 @@ object Notifier {
     const val GUARDIAN = "guardiao"
     private const val APPROVALS = "pedidos"
 
+    /** Sem som nem ícone na barra: só aparece para quem abre a lista de avisos. */
+    private const val QUIET = "silenciadas"
+    private const val CUSTOM = "conversas"
+
     fun createChannel(context: Context) {
         val channel = NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_HIGH)
             .setName("Mensagens")
             .setDescription("Avisa quando alguém escreve para você")
             .build()
-        NotificationManagerCompat.from(context).createNotificationChannel(channel)
+        val quiet = NotificationChannelCompat.Builder(QUIET, NotificationManagerCompat.IMPORTANCE_MIN)
+            .setName("Conversas silenciadas")
+            .setDescription("Conta, sem som, as mensagens das conversas que não avisam")
+            .setShowBadge(false)
+            .build()
+        NotificationManagerCompat.from(context).createNotificationChannelsCompat(listOf(channel, quiet))
+    }
+
+    private fun channelsOf(chatId: String) = "conversa:$chatId:"
+
+    /**
+     * O canal que toca do jeito escolhido para esta conversa. O Android não deixa o app mudar o som de um canal
+     * que já existe, então cada combinação tem o seu, e o anterior sai.
+     */
+    private fun channelOf(context: Context, chat: Chat): String {
+        val manager = NotificationManagerCompat.from(context)
+        val prefix = channelsOf(chat.contact.id)
+        val alerts = chat.alerts
+        val id = if (alerts.hasOwnTone) prefix + "${alerts.vibration}/${alerts.sound?.uri}".hashCode().toUInt().toString(16) else CHANNEL
+        manager.notificationChannelsCompat.filter { it.id.startsWith(prefix) && it.id != id }.forEach { manager.deleteNotificationChannel(it.id) }
+        if (id == CHANNEL) return id
+
+        manager.createNotificationChannelGroup(NotificationChannelGroupCompat.Builder(CUSTOM).setName("Conversas personalizadas").build())
+        fun channel(sound: Uri?) = NotificationChannelCompat.Builder(id, NotificationManagerCompat.IMPORTANCE_HIGH)
+            .setName(chat.contact.name)
+            .setGroup(CUSTOM)
+            .setSound(sound, Notification.AUDIO_ATTRIBUTES_DEFAULT)
+            .apply {
+                when (alerts.vibration) {
+                    Vibration.Standard -> Unit
+                    Vibration.Short -> setVibrationEnabled(true).setVibrationPattern(longArrayOf(0, 120))
+                    Vibration.Long -> setVibrationEnabled(true).setVibrationPattern(longArrayOf(0, 700, 250, 700))
+                }
+            }
+            .build()
+        val chosen = alerts.sound
+        val sound = if (chosen == null) Settings.System.DEFAULT_NOTIFICATION_URI else chosen.uri.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+        try {
+            manager.createNotificationChannel(channel(sound))
+        } catch (_: SecurityException) {
+            manager.createNotificationChannel(channel(Settings.System.DEFAULT_NOTIFICATION_URI)) // som que o app não pode usar
+        }
+        return id
     }
 
     /** Uma notificação por conversa, com as mensagens ainda não lidas. */
@@ -56,12 +106,11 @@ object Notifier {
                 }
                 style.addMessage(it.content.summary(), it.sentAt, author ?: person)
             }
-        val hidden = builder(context, chat.contact.id)
-            .setContentTitle("Phup")
-            .setContentText(if (chat.unread == 1) "1 mensagem nova" else "${chat.unread} mensagens novas")
-            .build()
-        val notification = builder(context, chat.contact.id)
-            .setStyle(style)
+        val channel = channelOf(context, chat)
+        val count = if (chat.unread == 1) "1 mensagem nova" else "${chat.unread} mensagens novas"
+        val hidden = builder(context, chat.contact.id, channel).setContentTitle("Phup").setContentText(count).build()
+        val notification = builder(context, chat.contact.id, channel)
+            .apply { if (chat.alerts.hideText) setContentTitle(chat.contact.name).setContentText(count) else setStyle(style) }
             // Com a opção de esconder conteúdo no Android, a tela bloqueada mostra só a versão sem texto.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(hidden)
@@ -73,23 +122,42 @@ object Notifier {
     private fun icon(photo: String?) = photo?.let(BitmapFactory::decodeFile)?.let(IconCompat::createWithBitmap)
 
     /** O aviso chegou, mas não deu para buscar a mensagem. */
-    fun showUnknown(context: Context) = post(
+    fun showUnknown(context: Context, quiet: Boolean) = post(
         context,
         UNKNOWN,
-        builder(context, chatId = null)
+        builder(context, chatId = null, if (quiet) QUIET else CHANNEL)
             .setContentTitle("Phup")
             .setContentText("Você pode ter mensagens novas")
             .build(),
     )
 
+    /**
+     * Um aviso só, discreto, para tudo o que chegou em conversas que não avisam. Se nada aparecesse, o Google
+     * passaria a atrasar as mensagens deste aparelho, e com elas as chamadas e os favoritos.
+     */
+    fun showQuiet(context: Context, unread: Int) = post(
+        context,
+        QUIET,
+        builder(context, chatId = null, QUIET)
+            .setContentTitle("Conversas silenciadas")
+            .setContentText(if (unread == 1) "1 mensagem nova" else "$unread mensagens novas")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build(),
+    )
+
     fun cancel(context: Context, chatId: String) = NotificationManagerCompat.from(context).run {
         cancel(chatId, ID)
+        cancel(QUIET, ID)
         cancel(UNKNOWN, ID)
     }
 
     fun cancelAll(context: Context) {
         seenApprovals(context, 0)
-        NotificationManagerCompat.from(context).cancelAll()
+        NotificationManagerCompat.from(context).run {
+            cancelAll()
+            // Leva junto os canais das conversas, que têm o nome de cada uma.
+            deleteNotificationChannelGroup(CUSTOM)
+        }
     }
 
     /** Avisa o guardião só quando os pedidos aumentam, e não a cada mensagem que chega. */
@@ -117,7 +185,7 @@ object Notifier {
         context.startActivity(intent)
     }
 
-    private fun builder(context: Context, chatId: String?): NotificationCompat.Builder {
+    private fun builder(context: Context, chatId: String?, channel: String = CHANNEL): NotificationCompat.Builder {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(CHAT_ID, chatId)
@@ -127,7 +195,7 @@ object Notifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(context, CHANNEL)
+        return NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.brand))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -137,7 +205,7 @@ object Notifier {
     }
 
     @SuppressLint("InlinedApi") // antes do Android 13, a permissão já vem concedida
-    private fun post(context: Context, tag: String, notification: android.app.Notification) {
+    private fun post(context: Context, tag: String, notification: Notification) {
         val manager = NotificationManagerCompat.from(context)
         val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED

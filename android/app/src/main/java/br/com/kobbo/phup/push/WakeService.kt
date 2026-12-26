@@ -43,10 +43,17 @@ class WakeService : FirebaseMessagingService() {
             }
         }
         if (asked != null && !app.inForeground) Notifier.showApprovals(app, asked)
-        when {
-            app.inForeground -> return
-            chats == null -> Notifier.showUnknown(app)
-            else -> chats.forEach { Notifier.show(app, it) }
+        if (app.inForeground) return
+        val settings = account.repository.alertSettings.value
+        if (chats == null) {
+            Notifier.showUnknown(app, quiet = settings.onlyFavorites)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val (loud, quiet) = chats.partition { settings.allows(it, now) }
+        loud.forEach { Notifier.show(app, it) }
+        if (quiet.isNotEmpty()) {
+            Notifier.showQuiet(app, account.repository.chats.value.filterNot { settings.allows(it, now) }.sumOf { it.unread })
         }
     }
 }

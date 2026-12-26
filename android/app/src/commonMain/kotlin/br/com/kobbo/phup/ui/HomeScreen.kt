@@ -70,6 +70,7 @@ import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.MAX_LISTS
 import br.com.kobbo.phup.data.MAX_PINNED
 import br.com.kobbo.phup.data.Profile
+import br.com.kobbo.phup.data.nowMillis
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -89,6 +90,8 @@ fun HomeScreen(
     /** Sem id, cria uma lista; a conversa já entra marcada. */
     onEditList: (id: String?, chat: String?) -> Unit,
     onOpenMoment: (String) -> Unit,
+    /** Sem id, os avisos de todas as conversas. */
+    onAlerts: (chat: String?) -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -120,7 +123,7 @@ fun HomeScreen(
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, { onAlerts(null) }, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -156,6 +159,9 @@ fun HomeScreen(
                 repository.saveList(list.copy(chats = if (inside) list.chats + chat.contact.id else list.chats - chat.contact.id))
             },
             onNewList = { onEditList(null, chat.contact.id) },
+            onFavorite = { repository.setFavorite(chat.contact.id, !chat.favorite) },
+            onMute = { repository.setAlerts(chat.contact.id, chat.alerts.copy(mutedUntil = it)) },
+            onAlerts = { onAlerts(chat.contact.id) },
         ) { repository.clearChat(chat.contact.id) }
     }
     CallChoiceSheet(calling, onDismiss = { calling = null }, onCall = onCall)
@@ -235,6 +241,7 @@ private fun ChatsTab(
     val listed = when {
         list != null -> chats.filter { it.contact.id in list.chats }
         selected == GROUPS -> chats.filter { it.contact.isGroup }
+        selected == FAVORITES -> chats.filter { it.favorite }
         else -> chats
     }
     val visible = listed.filter { it.contact.matches(query) }
@@ -254,7 +261,7 @@ private fun ChatsTab(
                     RoundButton(PhupIcons.Camera, "Novo momento", onCamera, background = PhupColors.Field)
                 }
                 SearchField(query) { query = it }
-                if (onEditList != null && chats.isNotEmpty()) ListChips(chats, lists, list?.id ?: selected.takeIf { it == GROUPS } ?: ALL, { selected = it }, onEditList)
+                if (onEditList != null && chats.isNotEmpty()) ListChips(chats, lists, list?.id ?: selected.takeIf { it == GROUPS || it == FAVORITES } ?: ALL, { selected = it }, onEditList)
             }
         },
     ) {
@@ -282,7 +289,11 @@ private fun ChatsTab(
                         if (chats.isEmpty()) {
                             "Suas conversas aparecem aqui. Toque em + e escreva o usuário de alguém."
                         } else if (listed.isEmpty()) {
-                            if (list != null) "Esta lista está vazia. Toque nela de novo para escolher as conversas." else "Você ainda não está em nenhum grupo."
+                            when {
+                                list != null -> "Esta lista está vazia. Toque nela de novo para escolher as conversas."
+                                selected == FAVORITES -> "Você não tem mais favoritos. Segure uma conversa para favoritar."
+                                else -> "Você ainda não está em nenhum grupo."
+                            }
                         } else {
                             "Nenhuma conversa com esse nome."
                         },
@@ -352,9 +363,13 @@ private fun ChatOptions(
     onPin: () -> Unit,
     onList: (ChatList, inside: Boolean) -> Unit,
     onNewList: () -> Unit,
+    onFavorite: () -> Unit,
+    onMute: (until: Long) -> Unit,
+    onAlerts: () -> Unit,
     onClear: () -> Unit,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var muting by rememberSaveable { mutableStateOf(false) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     if (confirming) {
         ClearChatDialog(chat, onDismiss, onClear)
@@ -388,9 +403,34 @@ private fun ChatOptions(
                 }
                 return@Column
             }
+            if (muting) {
+                MuteChoices {
+                    onMute(it)
+                    onDismiss()
+                }
+                return@Column
+            }
             ActionRow(PhupIcons.Thumbtack, if (chat.pinned) "Desafixar" else "Fixar no topo") {
                 onPin()
                 onDismiss()
+            }
+            if (!chat.contact.isSelf) {
+                ActionRow(if (chat.favorite) PhupIcons.StarFilled else PhupIcons.Star, if (chat.favorite) "Tirar dos favoritos" else "Favoritar") {
+                    onFavorite()
+                    onDismiss()
+                }
+                if (chat.alerts.isMuted(nowMillis())) {
+                    ActionRow(PhupIcons.Bell, "Voltar a avisar") {
+                        onMute(0)
+                        onDismiss()
+                    }
+                } else {
+                    ActionRow(PhupIcons.BellOff, "Silenciar") { muting = true }
+                }
+                ActionRow(PhupIcons.Bell, "Personalizar notificações") {
+                    onDismiss()
+                    onAlerts()
+                }
             }
             ActionRow(PhupIcons.Lists, "Listas") { choosing = true }
             ActionRow(PhupIcons.Trash, clearLabel(chat), danger = true) { confirming = true }
@@ -403,6 +443,7 @@ private fun ChatOptions(
 private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onClick: () -> Unit) {
     val last = chat.messages.lastOrNull()
     val unread = chat.unread > 0
+    val muted = chat.alerts.isMuted(nowMillis())
     Row(
         Modifier
             .fillMaxWidth()
@@ -421,6 +462,8 @@ private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onCli
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (chat.favorite) Icon(PhupIcons.StarFilled, contentDescription = "Favorita", tint = PhupColors.Accent, modifier = Modifier.size(13.dp))
+                if (muted) Icon(PhupIcons.BellOff, contentDescription = "Silenciada", tint = PhupColors.Muted, modifier = Modifier.size(14.dp))
                 if (chat.pinned) Icon(PhupIcons.Thumbtack, contentDescription = "Fixada", tint = PhupColors.Muted, modifier = Modifier.size(14.dp))
                 Text(
                     chat.listTime,
@@ -448,7 +491,7 @@ private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onCli
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (unread) UnreadBadge(chat.unread)
+                if (unread) UnreadBadge(chat.unread, quiet = muted)
             }
         }
     }
@@ -472,17 +515,17 @@ fun Ticks(delivery: Delivery, read: Color, delivered: Color) {
 }
 
 @Composable
-private fun UnreadBadge(count: Int) {
+private fun UnreadBadge(count: Int, quiet: Boolean) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .heightIn(min = 19.dp)
             .widthIn(min = 19.dp)
             .clip(CircleShape)
-            .background(PhupColors.Badge)
+            .background(if (quiet) PhupColors.Muted else PhupColors.Badge)
             .padding(horizontal = 6.dp),
     ) {
-        Text("$count", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.OnBadge)
+        Text("$count", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (quiet) Color.White else PhupColors.OnBadge)
     }
 }
 
@@ -638,6 +681,7 @@ private fun YouTab(
     onGuardian: () -> Unit,
     onPrivacy: () -> Unit,
     onMyCode: () -> Unit,
+    onAlerts: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
 ) {
@@ -645,6 +689,7 @@ private fun YouTab(
     if (onPhoto != null) PortraitSheet(changingPhoto, me.photo != null, onDismiss = { changingPhoto = false }, onPhoto)
     val backup by repository.backup.collectAsStateWithLifecycle()
     val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
+    val alerts by repository.alertSettings.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf(false) }
     val platform = rememberPlatform()
     TabPage(
@@ -669,7 +714,7 @@ private fun YouTab(
                 if (me.username != null) Setting(PhupIcons.Code, "Meu QR code", onClick = onMyCode)
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
-                Setting(PhupIcons.Bell, "Notificações") { platform.openNotificationSettings() }
+                Setting(PhupIcons.Bell, "Notificações", if (alerts.onlyFavorites) "Só favoritos" else "", onAlerts)
                 if (guardian?.available == true) Setting(PhupIcons.People, "Idade e guardião", guardian.summary, onGuardian)
                 Setting(PhupIcons.Shield, "Privacidade", onClick = onPrivacy)
             }
@@ -721,7 +766,7 @@ private fun LogoutDialog(hasBackup: Boolean, backupNow: suspend () -> Unit, onDi
 }
 
 @Composable
-private fun Setting(icon: ImageVector, title: String, value: String = "", onClick: () -> Unit) {
+fun Setting(icon: ImageVector, title: String, value: String = "", onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

@@ -97,6 +97,7 @@ fun ContactScreen(
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
     onCall: (video: Boolean) -> Unit,
+    onAlerts: () -> Unit,
     onClear: () -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
@@ -224,6 +225,14 @@ fun ContactScreen(
                 action()
             }
             Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+                if (!contact.isSelf) {
+                    ActionRow(
+                        if (chat.favorite) PhupIcons.StarFilled else PhupIcons.Star,
+                        if (chat.favorite) "Tirar dos favoritos" else "Favoritar",
+                        onClick = then { repository.setFavorite(chatId, !chat.favorite) },
+                    )
+                    ActionRow(PhupIcons.Bell, "Notificações", onClick = then(onAlerts))
+                }
                 if (!contact.isSelf && !repository.demo) {
                     val phone = contact.phone
                     if (phone == null) {

@@ -137,7 +137,7 @@ fun ChatAlertsScreen(repository: ChatRepository, chatId: String, onBack: () -> U
             }
         }
         if (muted) {
-            Hint(if (chat.contact.isGroup) "As mensagens chegam sem avisar." else "As mensagens chegam sem avisar. As chamadas continuam tocando.")
+            Hint(if (chat.contact.isGroup) "As mensagens chegam sem avisar, e as chamadas do grupo não tocam." else "As mensagens chegam sem avisar. As chamadas continuam tocando.")
         } else if (settings.onlyFavorites && !chat.favorite) {
             Hint("Você escolheu receber avisos só de favoritos, então esta conversa não avisa.")
         }

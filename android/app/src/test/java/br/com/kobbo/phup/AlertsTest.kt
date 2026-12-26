@@ -23,7 +23,7 @@ class AlertsTest {
     @Test
     fun `sem escolher nada todas avisam`() {
         assertTrue(AlertSettings().allows(common, now))
-        assertTrue(AlertSettings().rings(common))
+        assertTrue(AlertSettings().rings(common, now))
     }
 
     @Test
@@ -33,7 +33,10 @@ class AlertsTest {
             assertFalse(settings.allows(favorite.muted(FOREVER), now))
             assertTrue(settings.allows(favorite.muted(now), now))
         }
-        assertTrue(AlertSettings().rings(common.muted(FOREVER)))
+        assertTrue(AlertSettings().rings(common.muted(FOREVER), now))
+        val group = common.copy(contact = Contact("praia", "Praia", avatar = null, isGroup = true))
+        assertTrue(AlertSettings().rings(group, now))
+        assertFalse(AlertSettings().rings(group.muted(FOREVER), now))
     }
 
     @Test
@@ -41,10 +44,10 @@ class AlertsTest {
         val only = AlertSettings(onlyFavorites = true)
         assertTrue(only.allows(favorite, now))
         assertFalse(only.allows(common, now))
-        assertTrue(only.rings(common))
-        assertFalse(only.copy(quietCalls = true).rings(common))
-        assertTrue(only.copy(quietCalls = true).rings(favorite))
-        assertTrue(AlertSettings(quietCalls = true).rings(common))
+        assertTrue(only.rings(common, now))
+        assertFalse(only.copy(quietCalls = true).rings(common, now))
+        assertTrue(only.copy(quietCalls = true).rings(favorite, now))
+        assertTrue(AlertSettings(quietCalls = true).rings(common, now))
     }
 
     @Test

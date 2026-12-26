@@ -48,6 +48,7 @@ data class AlertSettings(
     /** Se uma mensagem nova em [chat] merece um aviso. Silenciar vale mais que ser favorito. */
     fun allows(chat: Chat, now: Long) = !chat.alerts.isMuted(now) && (!onlyFavorites || chat.favorite)
 
-    /** Silenciar uma conversa não cala as chamadas dela. */
-    fun rings(chat: Chat) = !onlyFavorites || !quietCalls || chat.favorite
+    /** Silenciar uma pessoa não cala as chamadas dela, mas um grupo silenciado também não toca. */
+    fun rings(chat: Chat, now: Long) =
+        !(chat.contact.isGroup && chat.alerts.isMuted(now)) && (!onlyFavorites || !quietCalls || chat.favorite)
 }

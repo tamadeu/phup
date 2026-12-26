@@ -96,10 +96,10 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
 
 private fun chatOf(app: PhupApp, call: CallState) = app.currentRepository?.chats?.value?.find { it.contact.id == call.contact.id }
 
-/** Falso quando a pessoa só quer ouvir os favoritos: a chamada aparece, mas não toca. */
+/** Falso quando a pessoa só quer ouvir os favoritos ou silenciou o grupo: a chamada aparece, mas não toca. */
 private fun rings(app: PhupApp, call: CallState): Boolean {
     val chat = chatOf(app, call) ?: return true
-    return call.outgoing || app.currentRepository?.alertSettings?.value?.rings(chat) != false
+    return call.outgoing || app.currentRepository?.alertSettings?.value?.rings(chat, System.currentTimeMillis()) != false
 }
 
 class CallService : Service() {

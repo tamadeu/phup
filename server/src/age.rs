@@ -9,7 +9,7 @@ use anyhow::{Context, anyhow, bail};
 use axum::{Json, extract::State, http::StatusCode};
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -299,6 +299,64 @@ async fn start(app: &App, user: Uuid) -> Result<Uuid> {
         .await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// Correção feita pela equipe, quando a leitura errou. Sem data, a pessoa pode mandar outro
+/// documento, já com novas tentativas. Devolve quem perdeu o guardião.
+pub async fn correct(db: &mut PgConnection, user: Uuid, birth: Option<&str>) -> Result<Vec<Uuid>> {
+    let invalid = || Error::invalid("birth_invalid", "Essa data não existe.");
+    if birth.is_some_and(|date| !is_date(date)) {
+        return Err(invalid());
+    }
+    let adult: bool = match birth {
+        None => false,
+        Some(date) => {
+            let (allowed, adult): (bool, bool) = sqlx::query_as(
+                "SELECT d <= current_date - make_interval(years => $2)
+                            AND d > current_date - interval '120 years',
+                        d <= current_date - interval '18 years'
+                 FROM (SELECT $1::text::date AS d) birth",
+            )
+            .bind(date)
+            .bind(MIN_YEARS)
+            .fetch_one(&mut *db)
+            .await
+            .map_err(|error| match error {
+                sqlx::Error::Database(_) => invalid(), // como 30 de fevereiro
+                other => other.into(),
+            })?;
+            if !allowed {
+                return Err(Error::invalid(
+                    "birth_out_of_range",
+                    "O Phup é para quem tem 13 anos ou mais. Confira a data.",
+                ));
+            }
+            adult
+        }
+    };
+    sqlx::query(
+        "UPDATE users SET birth_date = $2::text::date,
+             birth_checked_at = CASE WHEN $2 IS NOT NULL THEN now() END WHERE id = $1",
+    )
+    .bind(user)
+    .bind(birth)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("DELETE FROM document_checks WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *db)
+        .await?;
+    if adult {
+        return Ok(vec![]);
+    }
+    // Só um adulto confirmado pode seguir como guardião.
+    Ok(sqlx::query_scalar(
+        "UPDATE users SET guardian_id = NULL, guardian_since = NULL
+         WHERE guardian_id = $1 RETURNING id",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?)
 }
 
 /// As tentativas só servem para o limite do dia.

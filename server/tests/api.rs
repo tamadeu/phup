@@ -1575,6 +1575,47 @@ async fn painel_busca_e_desconecta_contas(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn painel_corrige_a_idade(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae) = (server.person("leo").await, server.person("mae").await);
+    set_age(&db, &leo, 14).await;
+    set_age(&db, &mae, 40).await;
+    assert_eq!(server.link(&leo, &mae).await.0, 204);
+    let boss = Boss::enter(&server).await;
+    let path = format!("/accounts/{}/birth", mae.id);
+
+    for (birth, note) in [
+        ("1980-05-01", ""),
+        ("1980-02-31", "x"),
+        ("ontem", "x"),
+        ("2024-01-01", "x"),
+        ("1850-01-01", "x"),
+    ] {
+        let body = json!({ "birth": birth, "note": note });
+        assert_eq!(boss.post(&path, body).await, 422, "{birth}");
+    }
+    let body = json!({ "birth": "1980-05-01", "note": "Conferido por e-mail" });
+    assert_eq!(boss.post(&path, body).await, 204);
+    let seen = boss.get(&format!("/accounts/{}", mae.id)).await;
+    assert_eq!(seen["details"]["birth_date"], "1980-05-01");
+    assert_eq!(seen["details"]["wards"], 1);
+    assert_eq!(seen["log"][0]["action"], "birth_corrected");
+    assert_eq!(
+        server.get("/guardian", &leo.token).await["guardian"]["username"],
+        "mae"
+    );
+
+    // Sem a idade confirmada, ela deixa de ser guardiã e pode mandar outro documento.
+    let body = json!({ "birth": null, "note": "Documento trocado" });
+    assert_eq!(boss.post(&path, body).await, 204);
+    assert_eq!(server.get("/guardian", &mae.token).await["verified"], false);
+    assert_eq!(
+        server.get("/guardian", &leo.token).await["guardian"],
+        Value::Null
+    );
+}
+
+#[sqlx::test]
 async fn revisor_entra_com_codigo_fixo_sem_email(db: PgPool) {
     let server = Server::start(db).await;
     let email = json!({ "email": "revisor@exemplo.com" });

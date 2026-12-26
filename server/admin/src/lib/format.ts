@@ -11,6 +11,9 @@ export const formatDate = (at: number) => date.format(at)
 /** `2026-12-25` vira `25 de dez.` */
 export const formatDay = (value: string) => day.format(new Date(`${value}T00:00:00Z`))
 
+/** `1980-05-01` vira `01/05/1980` */
+export const formatBirth = (value: string) => value.split("-").reverse().join("/")
+
 export function formatAgo(at: number) {
   const seconds = (at - Date.now()) / 1000
   if (seconds > -60) return "agora"
@@ -54,6 +57,8 @@ const actions: Record<string, string> = {
   suspend: "Suspendeu a conta",
   reactivate: "Reativou a conta",
   disconnect: "Desconectou o aparelho",
+  birth_corrected: "Corrigiu a data de nascimento",
+  birth_cleared: "Pediu um novo documento",
   report_suspended: "Suspendeu a conta por uma denúncia",
   report_dismissed: "Arquivou uma denúncia",
   report_reopened: "Reabriu uma denúncia",

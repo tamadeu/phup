@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
 import kotlinx.coroutines.delay
@@ -84,6 +85,10 @@ class Preferences(private val name: String) : LocalStore {
 
     override fun put(key: String, value: String) = defaults.setObject(value, "$name.$key")
 }
+
+/** O iPhone não deixa um app usar os sons do sistema. */
+@Composable
+actual fun rememberSoundPicker(ringtone: Boolean, onPick: (AlertSound?) -> Unit): ((current: AlertSound?) -> Unit)? = null
 
 // Ainda sem uso: no iPhone o texto do topo segue a aparência do sistema.
 @Composable

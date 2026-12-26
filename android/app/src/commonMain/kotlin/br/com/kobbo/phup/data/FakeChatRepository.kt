@@ -71,7 +71,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
                 "17:21",
                 unread = 1,
             ),
-            Chat(mae, listOf(their("Vem almoçar no domingo?", "16:41"), mine("Chego pro almoço, sim!", "16:50")), "16:50"),
+            Chat(mae, listOf(their("Vem almoçar no domingo?", "16:41"), mine("Chego pro almoço, sim!", "16:50")), "16:50", favorite = true),
             Chat(
                 caio,
                 listOf(
@@ -84,6 +84,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
                 predio,
                 listOf(their("Faltou água aí também?", "12:20", "Rafa"), their("A água já voltou", "13:04", "Inês")),
                 "13:04",
+                alerts = ChatAlerts(mutedUntil = FOREVER),
             ),
             Chat(rafa, listOf(their("Achei o disco que você queria", "19:40")), "Ontem", unread = 1),
             Chat(ines, listOf(their("O segredo é assar tampado", "18:02"), mine("Obrigado pela receita", "18:10")), "Ontem"),
@@ -125,6 +126,16 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
     override fun deleteList(id: String) = Unit
 
     override fun linkPhoneContact(chatId: String, phone: PhoneContact?) = Unit
+
+    override fun setFavorite(chatId: String, favorite: Boolean) = updateChat(chatId) { it.copy(favorite = favorite) }
+
+    override fun setAlerts(chatId: String, alerts: ChatAlerts) = updateChat(chatId) { it.copy(alerts = alerts) }
+
+    override val alertSettings = MutableStateFlow(AlertSettings())
+
+    override fun saveAlertSettings(settings: AlertSettings) {
+        alertSettings.value = settings
+    }
 
     override suspend fun report(report: ReportDraft) = Unit
 

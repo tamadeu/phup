@@ -50,7 +50,7 @@ interface ChatRepository {
     /** Onde esta pessoa aparece em tempo real. Quem lê confere se [LiveShare.until] já passou. */
     val sharing: StateFlow<List<LiveShare>>
 
-    /** Conta a posição nova a todas as conversas de [sharing]. Falha com [java.io.IOException] sem rede. */
+    /** Conta a posição nova a todas as conversas de [sharing]. Falha com [kotlinx.io.IOException] sem rede. */
     suspend fun updateLocation(place: Place)
 
     /** Sem [chatId], para em todas. */
@@ -66,7 +66,7 @@ interface ChatRepository {
 
     /**
      * Busca as mensagens com o app fechado e devolve as conversas que receberam alguma.
-     * Falha com [java.io.IOException] se não houver rede.
+     * Falha com [kotlinx.io.IOException] se não houver rede.
      */
     suspend fun fetch(): List<Chat>
 

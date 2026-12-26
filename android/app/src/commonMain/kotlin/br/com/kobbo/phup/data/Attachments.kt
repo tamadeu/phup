@@ -1,6 +1,5 @@
 package br.com.kobbo.phup.data
 
-import java.util.UUID
 import kotlinx.serialization.Serializable
 
 /** O maior arquivo que o app envia. */
@@ -16,17 +15,13 @@ const val MAX_LIVE = 8 * 60 * 60 * 1_000L
 
 fun partsOf(size: Long) = ((size + FILE_PART - 1) / FILE_PART).toInt().coerceAtLeast(1)
 
-/** Cada parte tem um id próprio, que quem recebe calcula sozinho. */
-fun StoredFile.partId(index: Int): String =
-    if (index == 0) id else UUID.nameUUIDFromBytes("$id/$index".toByteArray()).toString()
-
 /**
  * O nome é escolhido por quem envia. Aqui ele perde o que poderia virar caminho e os sinais
  * invisíveis que fazem "gpj.exe" aparecer ao contrário.
  */
 fun safeFileName(name: String): String {
     val clean = name.substringAfterLast('/').substringAfterLast('\\')
-        .filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() || it in ":*?\"<>|" }
+        .filterNot { it.isISOControl() || it.category == CharCategory.FORMAT || it in ":*?\"<>|" }
         .trim().trimStart('.')
     if (clean.isEmpty()) return "arquivo"
     if (clean.length <= MAX_NAME) return clean
@@ -43,7 +38,7 @@ fun fileExtension(name: String) = name.substringAfterLast('.', "").lowercase()
 fun formatSize(bytes: Long): String = when {
     bytes < 1_000 -> "$bytes B"
     bytes < 1_000_000 -> "${(bytes + 500) / 1_000} KB"
-    else -> "%.1f MB".format(java.util.Locale.forLanguageTag("pt-BR"), bytes / 1_000_000.0)
+    else -> ((bytes + 50_000) / 100_000).let { tenths -> "${tenths / 10},${tenths % 10} MB" }
 }
 
 /** Um ponto no mapa, em graus, com a margem de erro em metros. */

@@ -1,9 +1,6 @@
 package br.com.kobbo.phup.ui
 
-import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -16,7 +13,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
@@ -49,14 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,8 +70,8 @@ import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.MAX_LISTS
 import br.com.kobbo.phup.data.MAX_PINNED
 import br.com.kobbo.phup.data.Profile
-import br.com.kobbo.phup.push.Notifier
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(
     repository: ChatRepository,
@@ -105,7 +100,7 @@ fun HomeScreen(
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var picking by rememberSaveable { mutableStateOf(false) }
     var calling by remember { mutableStateOf<Contact?>(null) }
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     val backdrop = rememberBackdrop()
 
     BackHandler(enabled = tab != Tab.Chats) { tab = Tab.Chats }
@@ -117,9 +112,9 @@ fun HomeScreen(
                     chats, typing, lists, onOpenChat,
                     onEditList = { id: String? -> onEditList(id, null) }.takeIf { !repository.demo },
                     onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
-                    onCamera = { if (repository.demo) context.notReady() else attaching = true },
+                    onCamera = { if (repository.demo) platform.notReady() else attaching = true },
                 )
-                Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) context.notReady() else attaching = true }, onOpenMoment)
+                Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
                 Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onPrivacy, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
@@ -132,7 +127,7 @@ fun HomeScreen(
                 when {
                     tab == Tab.Chats || tab == Tab.Calls -> picking = true
                     tab == Tab.Moments && !repository.demo -> attaching = true
-                    else -> context.notReady()
+                    else -> platform.notReady()
                 }
             },
             dots = if (moments.any { !it.allSeen }) setOf(Tab.Moments) else emptySet(),
@@ -147,7 +142,7 @@ fun HomeScreen(
             onDismiss = { optionsFor = null },
             onPin = {
                 if (!repository.setPinned(chat.contact.id, !chat.pinned)) {
-                    Toast.makeText(context, "Só cabem $MAX_PINNED conversas fixadas. Desafixe uma antes.", Toast.LENGTH_LONG).show()
+                    platform.toast("Só cabem $MAX_PINNED conversas fixadas. Desafixe uma antes.", long = true)
                 }
             },
             onList = { list, inside ->
@@ -632,7 +627,7 @@ private fun YouTab(
     if (onPhoto != null) PortraitSheet(changingPhoto, me.photo != null, onDismiss = { changingPhoto = false }, onPhoto)
     val backup by repository.backup.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     TabPage(
         header = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -654,12 +649,12 @@ private fun YouTab(
                 if (onPhoto != null) Setting(PhupIcons.Camera, "Foto de perfil") { changingPhoto = true }
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
-                Setting(PhupIcons.Bell, "Notificações") { Notifier.openSettings(context) }
+                Setting(PhupIcons.Bell, "Notificações") { platform.openNotificationSettings() }
                 Setting(PhupIcons.Shield, "Privacidade", onClick = onPrivacy)
             }
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
-                Setting(PhupIcons.Help, "Ajuda") { context.askForHelp() }
-                Setting(PhupIcons.Plus, "Convidar amigos") { context.inviteFriends(me.username) }
+                Setting(PhupIcons.Help, "Ajuda") { platform.askForHelp() }
+                Setting(PhupIcons.Plus, "Convidar amigos") { platform.inviteFriends(me.username) }
                 if (onLogout != null) Setting(PhupIcons.Exit, "Sair") { leaving = true }
             }
         }

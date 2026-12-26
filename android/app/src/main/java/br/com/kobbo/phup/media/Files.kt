@@ -51,7 +51,7 @@ suspend fun importFile(context: Context, uri: Uri): Result<FileDraft> = withCont
                 }
             }
         }
-        Result.success(FileDraft(FileType.File, target, name = name))
+        Result.success(FileDraft(FileType.File, target.path, name = name))
     } catch (e: Exception) {
         target.delete()
         when (e) {

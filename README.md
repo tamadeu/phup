@@ -174,3 +174,20 @@ O servidor manda à Apple sempre o mesmo texto, "Nova mensagem". Quem troca esse
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
 
 Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
+
+## iPhone
+
+Um código só para os dois celulares, com Compose Multiplatform. Em `android/app/src`:
+
+- `commonMain`: o que é igual nos dois. Não use `java.*`, `android.*` nem `R` aqui; o que muda de um sistema para o outro é um `expect` (veja `ui/Platform.kt` e `media/Pictures.kt`).
+- `main`: o que só existe no Android.
+- `iosMain`: o que só existe no iPhone. A entrada em Swift e o projeto do Xcode ficam em `ios/`.
+
+Por enquanto o app do iPhone abre com dados fictícios. Em um Mac com Xcode 26, Rust e Java 17:
+
+```sh
+ios/crypto.sh
+cd ios && brew install xcodegen && xcodegen && open Phup.xcodeproj
+```
+
+Sem Mac, o workflow "iPhone" compila, roda os testes de criptografia em Swift e guarda uma foto do app aberto no simulador.

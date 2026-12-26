@@ -26,10 +26,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,7 +65,6 @@ import br.com.kobbo.phup.call.Phase
 import br.com.kobbo.phup.call.RtcEngine
 import br.com.kobbo.phup.call.status
 import br.com.kobbo.phup.data.ChatRepository
-import br.com.kobbo.phup.data.Contact
 import kotlinx.coroutines.delay
 
 /** O que os botões da chamada fazem. */
@@ -341,22 +338,6 @@ private fun CallTool(icon: ImageVector, label: String, on: Boolean, overVideo: B
             Icon(icon, contentDescription = null, tint = if (!on) ink else if (overVideo) Color.Black else PhupColors.OnAction)
         }
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
-    }
-}
-
-/** Escolhe como ligar para alguém. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun CallChoiceSheet(contact: Contact?, onDismiss: () -> Unit, onCall: (String, Boolean) -> Unit) {
-    if (contact == null) return
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
-        for (video in listOf(false, true)) {
-            SourceRow(if (video) PhupIcons.Video else PhupIcons.Phone, if (video) "Chamada de vídeo" else "Chamada de voz") {
-                onDismiss()
-                onCall(contact.id, video)
-            }
-        }
-        Box(Modifier.navigationBarsPadding().height(12.dp))
     }
 }
 

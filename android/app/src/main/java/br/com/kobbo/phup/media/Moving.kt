@@ -24,7 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
-import br.com.kobbo.phup.data.GifSearch
+import br.com.kobbo.phup.data.KlipySearch
 import br.com.kobbo.phup.data.MAX_AUTO_DOWNLOAD
 import br.com.kobbo.phup.data.MAX_STICKER
 import br.com.kobbo.phup.data.formatSize
@@ -43,9 +43,8 @@ import okhttp3.Request
 const val ASSET = "asset:"
 private const val MAX_SIDE = 720
 
-/** Uma imagem que pode se mexer. [source] é um caminho, um [ASSET] ou um endereço do Klipy. */
 @Composable
-fun MovingPicture(source: String, description: String, modifier: Modifier = Modifier, crop: Boolean = false, onLoad: (Boolean) -> Unit = {}) {
+actual fun MovingPicture(source: String, description: String, modifier: Modifier, crop: Boolean, onLoad: (Boolean) -> Unit) {
     val context = LocalContext.current.applicationContext
     key(source) {
         val picture by produceState<Drawable?>(null) {
@@ -113,7 +112,7 @@ private object RemotePictures {
         turns.withPermit {
             val temporary = File.createTempFile("gif", null, folder)
             try {
-                GifSearch.client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                KlipySearch.client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("GIF: ${response.code}")
                     val body = response.body!!
                     if (body.contentLength() > MAX_AUTO_DOWNLOAD) throw IOException("GIF grande demais")
@@ -179,7 +178,7 @@ private suspend fun importRaw(context: Context, uri: Uri, type: FileType): Resul
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(target.path, bounds)
         if (bounds.outWidth <= 0) throw IOException()
-        Result.success(FileDraft(type, target, bounds.outWidth, bounds.outHeight))
+        Result.success(FileDraft(type, target.path, bounds.outWidth, bounds.outHeight))
     } catch (_: IOException) {
         target.delete()
         Result.failure(FileProblem("Não foi possível abrir a imagem"))
@@ -197,7 +196,7 @@ suspend fun stickerDraft(context: Context, source: String): FileDraft? = withCon
         input.use { from -> target.outputStream().use { from.copyTo(it) } }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(target.path, bounds)
-        FileDraft(FileType.Sticker, target, bounds.outWidth, bounds.outHeight)
+        FileDraft(FileType.Sticker, target.path, bounds.outWidth, bounds.outHeight)
     } catch (_: IOException) {
         null
     }

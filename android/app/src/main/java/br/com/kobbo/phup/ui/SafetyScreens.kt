@@ -46,21 +46,11 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.ReportDraft
 import br.com.kobbo.phup.data.ReportReason
 
-/** As páginas públicas são sempre as de produção, que é onde a loja também as procura. */
-const val SITE = "https://phup.kobbo.com.br"
-const val SUPPORT = "contato@kobbo.com.br"
-
 fun Context.openPage(path: String) = open(Intent(Intent.ACTION_VIEW, "$SITE/$path".toUri()))
 
 fun Context.askForHelp() = open(Intent(Intent.ACTION_SENDTO, "mailto:$SUPPORT".toUri()).putExtra(Intent.EXTRA_SUBJECT, "Ajuda com o Phup"))
 
-fun Context.inviteFriends(username: String?) {
-    val me = username?.let { " Meu usuário é @$it." }.orEmpty()
-    val invitation = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Vem conversar comigo no Phup!$me $SITE")
-    open(Intent.createChooser(invitation, null))
-}
-
-private fun Context.open(intent: Intent) = try {
+fun Context.open(intent: Intent) = try {
     startActivity(intent)
 } catch (_: ActivityNotFoundException) {
     Toast.makeText(this, "Nenhum app para abrir isso. Procure em $SITE.", Toast.LENGTH_LONG).show()

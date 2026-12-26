@@ -31,6 +31,10 @@ private const val MAX_SIDE = 1600
 private const val QUALITY = 82
 private const val PORTRAIT_SIDE = 320
 
+actual fun deleteFile(path: String) {
+    File(path).delete()
+}
+
 /**
  * Prepara uma foto para enviar: reduz e regrava como JPEG. Regravar também tira os dados
  * escondidos no arquivo original, como o lugar onde a foto foi feita.
@@ -40,7 +44,7 @@ suspend fun importPhoto(context: Context, uri: Uri): FileDraft? = withContext(Di
         val bitmap = decode(context, uri)
         val file = File.createTempFile("foto", ".jpg", context.cacheDir)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-        FileDraft(FileType.Photo, file, bitmap.width, bitmap.height)
+        FileDraft(FileType.Photo, file.path, bitmap.width, bitmap.height)
     } catch (_: IOException) {
         null
     } catch (_: SecurityException) {
@@ -48,9 +52,8 @@ suspend fun importPhoto(context: Context, uri: Uri): FileDraft? = withContext(Di
     }
 }
 
-/** Recorta o centro da foto em um quadrado pequeno, que cabe dentro de uma mensagem. */
-suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispatchers.IO) {
-    val source = BitmapFactory.decodeFile(photo.source.path) ?: return@withContext null
+actual suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispatchers.IO) {
+    val source = BitmapFactory.decodeFile(photo.source) ?: return@withContext null
     val side = min(source.width, source.height)
     val scale = PORTRAIT_SIDE.toFloat() / side
     val matrix = Matrix().apply { postScale(scale, scale) }
@@ -105,9 +108,8 @@ private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
-/** Abre uma foto guardada no aparelho, com o lado maior perto de [side] pixels. */
 @Composable
-fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
+actual fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
     val name = "$side/$path"
     // Com outro caminho, começa do zero: senão a foto anterior continuaria na tela.
     return key(name) {

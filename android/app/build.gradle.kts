@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -80,7 +81,6 @@ android {
     }
 
     sourceSets["main"].apply {
-        kotlin.srcDir(bindings)
         jniLibs.srcDir(nativeLibs)
     }
 
@@ -107,8 +107,49 @@ android {
     }
 }
 
+// O que é igual nos dois celulares fica em src/commonMain. O que só existe no Android continua em
+// src/main, e o que só existe no iPhone fica em src/iosMain e em ../ios.
 kotlin {
-    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    androidTarget {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    }
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "PhupApp"
+            isStatic = true
+        }
+    }
+    compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.shared.runtime)
+            implementation(libs.shared.ui)
+            implementation(libs.shared.foundation)
+            implementation(libs.shared.backhandler)
+            implementation(libs.shared.resources)
+            implementation(libs.shared.material3)
+            implementation(libs.shared.lifecycle)
+            implementation(libs.coroutines.core)
+            implementation(libs.serialization.json)
+            implementation(libs.datetime)
+            implementation(libs.kotlinx.io)
+        }
+        androidMain {
+            kotlin.srcDir("src/main/java")
+            kotlin.srcDir(cargoBindings.map { bindings.get() })
+        }
+        androidUnitTest { kotlin.srcDir("src/test/java") }
+    }
+}
+
+// Sem isto, o Kotlin multiplataforma procura os manifestos em src/androidMain e src/androidDebug.
+android.sourceSets["main"].manifest.srcFile("src/main/AndroidManifest.xml")
+android.sourceSets["debug"].manifest.srcFile("src/debug/AndroidManifest.xml")
+
+compose.resources {
+    packageOfResClass = "br.com.kobbo.phup.res"
+    generateResClass = always
 }
 
 dependencies {

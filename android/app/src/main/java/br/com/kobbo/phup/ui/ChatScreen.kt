@@ -113,12 +113,12 @@ import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
+import br.com.kobbo.phup.media.deleteFile
 import br.com.kobbo.phup.media.importPicture
 import br.com.kobbo.phup.media.openFile
 import br.com.kobbo.phup.media.rememberSaveFile
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.push.Notifier
-import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -249,7 +249,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
     if (files.isNotEmpty()) {
         SendFilesDialog(files, chat.contact.name, onDismiss = {
-            files.forEach { it.source.delete() }
+            files.forEach { deleteFile(it.source) }
             files = emptyList()
         }) {
             files.forEach { repository.sendFile(chatId, it, caption = "", replyingTo) }
@@ -406,7 +406,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             PhotoPreview(
                 photo,
                 onCancel = {
-                    photo.source.delete()
+                    deleteFile(photo.source)
                     preview = null
                 },
                 onSend = {
@@ -426,7 +426,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 onSaveFile = saveFile,
                 onKeepSticker = { path ->
                     scope.launch {
-                        val kept = repository.stickers.keep(File(path))
+                        val kept = repository.stickers.keep(path)
                         Toast.makeText(context, if (kept) "Guardado nos seus stickers" else "Não foi possível guardar o sticker", Toast.LENGTH_SHORT).show()
                     }
                 },

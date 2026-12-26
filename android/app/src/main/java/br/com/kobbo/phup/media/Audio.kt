@@ -99,7 +99,7 @@ class AudioRecorder(private val context: Context) {
         stop()
         val target = file
         val draft = if (target != null && elapsed >= MIN_DURATION) {
-            FileDraft(FileType.Audio, target, durationMs = elapsed, waveform = summarize(levels))
+            FileDraft(FileType.Audio, target.path, durationMs = elapsed, waveform = summarize(levels))
         } else {
             target?.delete()
             null

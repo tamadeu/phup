@@ -54,7 +54,7 @@ jobs:
       - name: Mostrar os erros no commit
         if: failure()
         run: |
-          grep -E '^e: |FAILED|error:|What went wrong|Could not|requires' -A1 build.log | grep -v '^--' | head -10 \
+          grep -E '^e: |FAILED|error:|What went wrong|Could not|requires' -A1 build.log | grep -v '^--' | head -40 \
             | while IFS= read -r line; do echo "::error::$line"; done
       # Para instalar direto no celular.
       - uses: actions/upload-artifact@v4

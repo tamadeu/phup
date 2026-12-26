@@ -1,6 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,9 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,18 +65,24 @@ import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Moment
 import br.com.kobbo.phup.data.MomentGroup
 import br.com.kobbo.phup.data.Profile
+import br.com.kobbo.phup.data.nowMillis
+import br.com.kobbo.phup.media.deleteFile
 import br.com.kobbo.phup.media.rememberPhoto
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.painterResource
+
+/** As respostas e reações que ficam à mão. */
+val QUICK_EMOJIS = listOf("❤️", "😂", "👍", "😮", "😢", "🙏")
 
 private const val SHOW_FOR = 5_000f
 
 /** "há 12 min", sempre em dia enquanto a tela está aberta. */
 @Composable
 private fun age(createdAt: Long): String {
-    val now by produceState(System.currentTimeMillis(), createdAt) {
+    val now by produceState(nowMillis(), createdAt) {
         while (true) {
             delay(30_000)
-            value = System.currentTimeMillis()
+            value = nowMillis()
         }
     }
     val minutes = (now - createdAt) / 60_000
@@ -229,7 +232,7 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
     var deleting by rememberSaveable { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     val ready = moment.photo is MediaFile.Ready || moment.photo is MediaFile.Demo
     val paused = holding || away || typing || showingViewers || deleting || !ready
     LightStatusBarIcons()
@@ -326,7 +329,7 @@ fun MomentScreen(repository: ChatRepository, startWith: String, onClose: () -> U
                 MomentReply(onFocus = { typing = it }) {
                     repository.replyToMoment(moment.id, it)
                     focus.clearFocus()
-                    Toast.makeText(context, "Resposta enviada", Toast.LENGTH_SHORT).show()
+                    platform.toast("Resposta enviada")
                 }
             }
             if (group.mine) {
@@ -426,7 +429,7 @@ fun NewMoment(repository: ChatRepository, photo: FileDraft, onClose: () -> Unit)
     PhotoPreview(
         photo,
         onCancel = {
-            photo.source.delete()
+            deleteFile(photo.source)
             onClose()
         },
         sendLabel = "Publicar momento",

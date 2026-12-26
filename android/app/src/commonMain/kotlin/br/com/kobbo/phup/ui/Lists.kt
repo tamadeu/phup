@@ -39,7 +39,8 @@ import br.com.kobbo.phup.data.ChatList
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.MAX_LISTS
 import br.com.kobbo.phup.data.MAX_LIST_NAME
-import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 // Os ids das listas da pessoa são UUIDs, então estes não se confundem com nenhum.
 const val ALL = "tudo"
@@ -91,6 +92,7 @@ private fun Chip(label: String?, open: Boolean, unread: Int = 0, icon: ImageVect
 }
 
 /** Cria ou edita uma lista. */
+@OptIn(ExperimentalUuidApi::class)
 @Composable
 fun ListScreen(repository: ChatRepository, id: String?, chatId: String?, onBack: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
@@ -129,7 +131,7 @@ fun ListScreen(repository: ChatRepository, id: String?, chatId: String?, onBack:
         }
         Column(Modifier.background(Color.White, SheetShape).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp)) {
             PhupButton("Salvar", enabled = name.isNotBlank(), busy = false) {
-                repository.saveList(ChatList(before?.id ?: UUID.randomUUID().toString(), name, chosen.toSet()))
+                repository.saveList(ChatList(before?.id ?: Uuid.random().toString(), name, chosen.toSet()))
                 onBack()
             }
         }

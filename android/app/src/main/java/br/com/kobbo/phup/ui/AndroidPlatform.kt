@@ -21,6 +21,8 @@ private class AndroidPlatform(private val context: Context) : Platform {
         context.open(Intent.createChooser(message, null))
     }
 
+    override fun shareCode(username: String) = shareCode(context, username)
+
     override fun openNotificationSettings() = Notifier.openSettings(context)
 }
 

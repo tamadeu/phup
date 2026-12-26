@@ -63,6 +63,7 @@ object PhupIcons {
     val Bell = icon("M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4")
     val Palette = icon("M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.6-1.500 .5-2.500 2-2.500H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11.500v.1M10.500 7.500v.1M15 8v.1")
     val Storage = icon("M4 7c0-4 16-4 16 0v10c0 4-16 4-16 0zM4 7c0 4 16 4 16 0M4 12c0 4 16 4 16 0")
+    val Code = icon("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500M20 14v.1M14 20v.1M17.500 20H20v-2.500")
     val Help = icon("M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7 .3-1 .9-1 1.700M12 16.500v.1M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z")
 
     private fun icon(path: String, filled: Boolean = false): ImageVector =

@@ -14,6 +14,9 @@ interface Platform {
     fun toast(text: String, long: Boolean = false)
     fun askForHelp()
     fun inviteFriends(username: String?)
+
+    /** O QR code de quem usa o app, para mandar por onde quiser. */
+    fun shareCode(username: String)
     fun openNotificationSettings()
 }
 
@@ -21,7 +24,7 @@ fun Platform.notReady() = toast("Ainda não disponível nesta versão")
 
 fun invitation(username: String?): String {
     val me = username?.let { " Meu usuário é @$it." }.orEmpty()
-    return "Vem conversar comigo no Phup!$me $SITE"
+    return "Vem conversar comigo no Phup!$me ${username?.let(::personLink) ?: SITE}"
 }
 
 @Composable

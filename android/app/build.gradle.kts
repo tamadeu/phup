@@ -134,6 +134,7 @@ kotlin {
             implementation(libs.serialization.json)
             implementation(libs.datetime)
             implementation(libs.kotlinx.io)
+            implementation(libs.qrcode)
         }
         androidMain {
             kotlin.srcDir("src/main/java")
@@ -168,6 +169,10 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.webrtc)
     implementation(libs.maplibre)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.zxing)
     // O Firebase pede uma versão antiga, que não convive com as perguntas de permissão.
     constraints { implementation("androidx.fragment:fragment:1.8.9") }
 

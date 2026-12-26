@@ -43,6 +43,9 @@ private object IosPlatform : Platform {
         UIApplication.sharedApplication.keyWindow?.rootViewController?.presentViewController(sheet, animated = true, completion = null)
     }
 
+    /** Por enquanto vai só o endereço, que abre a mesma conversa. */
+    override fun shareCode(username: String) = inviteFriends(username)
+
     override fun openNotificationSettings() = open(UIApplicationOpenNotificationSettingsURLString)
 
     private fun open(address: String) {
@@ -91,6 +94,14 @@ actual fun SystemBars(palette: Palette) = Unit
 
 @Composable
 actual fun LightStatusBarIcons() = Unit
+
+/** A câmera do iPhone ainda não foi ligada. */
+@Composable
+actual fun QrCamera(modifier: Modifier, onRead: (String) -> Unit) {
+    Box(modifier.background(PhupColors.Card), contentAlignment = Alignment.Center) {
+        Text("Ainda não disponível nesta versão", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Ink)
+    }
+}
 
 /** A galeria e a câmera do iPhone ainda não foram ligadas: por enquanto, só avisa. */
 @Composable

@@ -1,7 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.content.Context
-import android.graphics.Paint
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,7 +39,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -51,10 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.core.content.edit
 import br.com.kobbo.phup.data.ApiJson
-import java.text.BreakIterator
-import java.text.Normalizer
+import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.data.visibleLetters
+import br.com.kobbo.phup.data.withoutAccents
+import br.com.kobbo.phup.res.Res
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +60,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.ExperimentalResourceApi
 
 /** Um emoji, as palavras que o encontram e, se houver, as cinco cores de pele. */
 @Serializable
@@ -70,7 +69,7 @@ class EmojiItem(@SerialName("e") val emoji: String, @SerialName("w") val words: 
 @Serializable
 class EmojiGroup(val name: String, val items: List<EmojiItem>)
 
-private fun plain(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+private fun plain(text: String) = withoutAccents(text.lowercase())
 
 private val TabIcons = listOf("😀", "👋", "🐻", "🍔", "🚗", "⚽", "💡", "❤️", "🏁")
 
@@ -80,11 +79,12 @@ object Emojis {
     private var known = emptySet<String>()
     private val turn = Mutex()
 
-    suspend fun load(context: Context): List<EmojiGroup> = turn.withLock {
+    @OptIn(ExperimentalResourceApi::class)
+    suspend fun load(): List<EmojiGroup> = turn.withLock {
         loaded ?: withContext(Dispatchers.Default) {
-            val paint = Paint()
-            val text = context.assets.open("emojis.json").use { it.readBytes() }.decodeToString()
-            ApiJson.decodeFromString<List<EmojiGroup>>(text).map { group -> EmojiGroup(group.name, group.items.filter { paint.hasGlyph(it.emoji) }) }
+            val canDraw = emojiCheck()
+            val text = Res.readBytes("files/emojis.json").decodeToString()
+            ApiJson.decodeFromString<List<EmojiGroup>>(text).map { group -> EmojiGroup(group.name, group.items.filter { canDraw(it.emoji) }) }
         }.also { groups ->
             loaded = groups
             known = groups.flatMap { group -> group.items.flatMap { it.skins + it.emoji } }.map(::bare).toSet()
@@ -109,32 +109,15 @@ object Emojis {
     }
 
     /** O texto separado como a pessoa o vê: um emoji pode ocupar várias letras. */
-    fun pieces(text: String): List<String> {
-        val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
-        return buildList {
-            var start = breaks.first()
-            while (true) {
-                val end = breaks.next()
-                if (end == BreakIterator.DONE) break
-                add(text.substring(start, end))
-                start = end
-            }
-        }
-    }
+    fun pieces(text: String): List<String> = visibleLetters(text)
 
-    private fun preferences(context: Context) = context.getSharedPreferences("emojis", Context.MODE_PRIVATE)
+    fun recent(store: LocalStore) = store.get("recentes").orEmpty().split(' ').filter { it.isNotEmpty() }
 
-    fun recent(context: Context) = preferences(context).getString("recentes", "").orEmpty().split(' ').filter { it.isNotEmpty() }
-
-    fun use(context: Context, emoji: String) =
-        preferences(context).edit { putString("recentes", (listOf(emoji) + (recent(context) - emoji)).take(24).joinToString(" ")) }
+    fun use(store: LocalStore, emoji: String) = store.put("recentes", (listOf(emoji) + (recent(store) - emoji)).take(24).joinToString(" "))
 }
 
 @Composable
-fun rememberEmojis(): List<EmojiGroup> {
-    val context = LocalContext.current.applicationContext
-    return produceState(emptyList<EmojiGroup>()) { value = Emojis.load(context) }.value
-}
+fun rememberEmojis(): List<EmojiGroup> = produceState(emptyList<EmojiGroup>()) { value = Emojis.load() }.value
 
 @Composable
 fun PanelSearch(query: String, hint: String, onChange: (String) -> Unit, onFocus: (Boolean) -> Unit = {}, modifier: Modifier = Modifier) {
@@ -164,16 +147,17 @@ fun PanelSearch(query: String, hint: String, onChange: (String) -> Unit, onFocus
 /** Todos os emojis, com busca. Segurar mostra as cores de pele. */
 @Composable
 fun EmojiGrid(modifier: Modifier = Modifier, onSearching: (Boolean) -> Unit = {}, onPick: (String) -> Unit) {
-    val context = LocalContext.current
+    val platform = rememberPlatform()
+    val store = remember { platform.store("emojis") }
     val groups = rememberEmojis()
     val state = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     // Muda só ao abrir de novo, para nada pular debaixo do dedo.
-    val recent = remember { Emojis.recent(context) }
+    val recent = remember { Emojis.recent(store) }
     val found = remember(query, groups) { if (query.isBlank()) null else Emojis.find(groups, query) }
     val pick = { emoji: String ->
-        Emojis.use(context, emoji)
+        Emojis.use(store, emoji)
         onPick(emoji)
     }
     val first = if (recent.isEmpty()) 0 else recent.size + 1

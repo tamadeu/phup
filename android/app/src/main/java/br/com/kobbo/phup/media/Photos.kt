@@ -17,10 +17,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
+import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.MAX_LINK_PICTURE
 import br.com.kobbo.phup.data.MAX_PORTRAIT
 import br.com.kobbo.phup.data.SmallPicture
@@ -33,8 +36,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** As letras miúdas de um documento precisam de mais pontos. */
-const val DOCUMENT_SIDE = 2400
 private const val QUALITY = 82
 private const val PORTRAIT_SIDE = 320
 private const val LINK_SIDE = 480
@@ -154,4 +155,10 @@ actual fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
             }?.also { cache.put(name, it) }
         }
     }
+}
+
+@Composable
+actual fun temporaryFolder(name: String): LocalFile {
+    val context = LocalContext.current
+    return remember(name) { LocalFile(File(context.cacheDir, name).path) }
 }

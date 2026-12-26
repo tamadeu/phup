@@ -4,17 +4,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import br.com.kobbo.phup.call.CallActivity
+import androidx.savedstate.read
 import br.com.kobbo.phup.call.OngoingCall
 import br.com.kobbo.phup.data.ChatRepository
-import br.com.kobbo.phup.push.Notifier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+/** No lugar do id de uma conversa: o aviso leva à tela do guardião. */
+const val GUARDIAN_NOTICE = "guardiao"
+
+private fun NavBackStackEntry.text(name: String): String? = arguments?.read { getStringOrNull(name) }
 
 @Composable
 fun PhupNavigation(
@@ -24,15 +28,17 @@ fun PhupNavigation(
     requestedPerson: MutableStateFlow<String?>,
     /** As chamadas em andamento nos grupos. */
     ongoing: StateFlow<Map<String, OngoingCall>>,
+    onCall: (chatId: String, video: Boolean) -> Unit,
+    /** A chamada de faz de conta da demonstração. */
+    demoCall: @Composable (chatId: String, onEnd: () -> Unit) -> Unit,
     onLogout: (() -> Unit)?,
     onDeleteAccount: (suspend () -> Unit)?,
 ) {
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val openAlerts = { id: String -> nav.navigate("alerts/$id") { launchSingleTop = true } }
-    val context = LocalContext.current
     val openCall = { id: String, video: Boolean ->
-        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else context.startActivity(CallActivity.call(context, id, video))
+        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else onCall(id, video)
     }
 
     val scheme by settings.scheme.collectAsStateWithLifecycle()
@@ -61,8 +67,8 @@ fun PhupNavigation(
         composable("list/{id}?chat={chat}") { entry ->
             ListScreen(
                 repository,
-                entry.arguments?.getString("id")?.takeIf { it != "nova" },
-                entry.arguments?.getString("chat")?.takeIf { it != "-" },
+                entry.text("id")?.takeIf { it != "nova" },
+                entry.text("chat")?.takeIf { it != "-" },
                 nav::popBackStack,
             )
         }
@@ -75,7 +81,7 @@ fun PhupNavigation(
         }
         composable("alerts") { AlertsScreen(repository, nav::popBackStack, openAlerts) }
         composable("alerts/{id}") { entry ->
-            ChatAlertsScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
+            ChatAlertsScreen(repository, entry.text("id").orEmpty(), nav::popBackStack)
         }
         composable("privacy") { PrivacyScreen(repository, nav::popBackStack, onDeleteAccount) }
         repository.guardianship?.let { guardianship ->
@@ -88,12 +94,12 @@ fun PhupNavigation(
             }
             composable("age") { AgeScreen(guardianship, nav::popBackStack) }
             composable("ward/{id}") { entry ->
-                WardScreen(guardianship, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
+                WardScreen(guardianship, entry.text("id").orEmpty(), nav::popBackStack)
             }
         }
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}") { entry ->
-            val id = entry.arguments?.getString("id").orEmpty()
+            val id = entry.text("id").orEmpty()
             ChatScreen(
                 repository, id, nav::popBackStack, openCall,
                 onMap = { nav.navigate("map/$id/$it") { launchSingleTop = true } },
@@ -106,13 +112,13 @@ fun PhupNavigation(
         composable("map/{id}/{message}") { entry ->
             MapScreen(
                 repository,
-                entry.arguments?.getString("id").orEmpty(),
-                entry.arguments?.getString("message").orEmpty(),
+                entry.text("id").orEmpty(),
+                entry.text("message").orEmpty(),
                 nav::popBackStack,
             )
         }
         composable("contact/{id}") { entry ->
-            val id = entry.arguments?.getString("id").orEmpty()
+            val id = entry.text("id").orEmpty()
             ContactScreen(
                 repository = repository,
                 chatId = id,
@@ -134,7 +140,7 @@ fun PhupNavigation(
             NewGroupScreen(repository, nav::popBackStack) { nav.navigate("chat/$it") { popUpTo("home") } }
         }
         composable("group/{id}") { entry ->
-            val id = entry.arguments?.getString("id").orEmpty()
+            val id = entry.text("id").orEmpty()
             GroupInfoScreen(
                 repository = repository,
                 chatId = id,
@@ -145,13 +151,13 @@ fun PhupNavigation(
             )
         }
         composable("group/{id}/add") { entry ->
-            AddPeopleScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
+            AddPeopleScreen(repository, entry.text("id").orEmpty(), nav::popBackStack)
         }
         composable("call/{id}") { entry ->
-            DemoCallScreen(repository, entry.arguments?.getString("id").orEmpty(), nav::popBackStack)
+            demoCall(entry.text("id").orEmpty()) { nav.popBackStack() }
         }
         composable("moment/{id}") { entry ->
-            MomentScreen(repository, entry.arguments?.getString("id").orEmpty()) { nav.popBackStack("home", inclusive = false) }
+            MomentScreen(repository, entry.text("id").orEmpty()) { nav.popBackStack("home", inclusive = false) }
         }
     }
 
@@ -180,7 +186,7 @@ fun PhupNavigation(
     LaunchedEffect(requested) {
         val id = requested ?: return@LaunchedEffect
         requestedChat.value = null
-        if (id == Notifier.GUARDIAN) {
+        if (id == GUARDIAN_NOTICE) {
             if (repository.guardianship != null) nav.navigate("guardian") { launchSingleTop = true }
             return@LaunchedEffect
         }

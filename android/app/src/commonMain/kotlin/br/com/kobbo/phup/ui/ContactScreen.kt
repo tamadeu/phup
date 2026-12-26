@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +75,6 @@ import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.sharedLinks
-import br.com.kobbo.phup.media.openFile
 import br.com.kobbo.phup.media.rememberPhoto
 
 private const val COLUMNS = 3
@@ -112,7 +110,7 @@ fun ContactScreen(
     var reporting by rememberSaveable { mutableStateOf(false) }
     var unlinking by rememberSaveable { mutableStateOf(false) }
     val link = rememberLinkContact { repository.linkPhoneContact(chatId, it) }
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     val inCommon = if (contact.username == null) {
         emptyList()
@@ -188,7 +186,7 @@ fun ContactScreen(
                         ShelfRow(message, contact) {
                             FileContent(content, mine = false, onOptions = null) {
                                 val file = content.file
-                                if (file is MediaFile.Ready) openFile(context, file.path, content.name) else repository.download(chatId, message.id)
+                                if (file is MediaFile.Ready) platform.openFile(file.path, content.name) else repository.download(chatId, message.id)
                             }
                         }
                     }
@@ -247,7 +245,7 @@ fun ContactScreen(
                     if (phone == null) {
                         ActionRow(PhupIcons.Person, "Vincular a um contato do celular", onClick = then(link))
                     } else {
-                        ActionRow(PhupIcons.Person, "Ver nos contatos do celular", onClick = then { openPhoneContact(context, phone) })
+                        ActionRow(PhupIcons.Person, "Ver nos contatos do celular", onClick = then { platform.openPhoneContact(phone) })
                         ActionRow(PhupIcons.Pencil, "Trocar o contato", onClick = then(link))
                         ActionRow(PhupIcons.Close, "Desvincular", onClick = then { unlinking = true })
                     }

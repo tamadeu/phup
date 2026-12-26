@@ -96,9 +96,8 @@ private object SaveAs : ActivityResultContract<String, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data
 }
 
-/** A pessoa escolhe onde salvar, o que dispensa permissão. */
 @Composable
-fun rememberSaveFile(): (path: String, name: String) -> Unit {
+actual fun rememberSaveFile(): (path: String, name: String) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var waiting by rememberSaveable { mutableStateOf<String?>(null) }

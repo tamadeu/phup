@@ -43,6 +43,12 @@ expect fun gunzip(content: ByteArray): ByteArray
 /** Uma forma só para a mesma letra, que cada teclado pode escrever de um jeito (NFKC). */
 expect fun normalize(text: String): String
 
+/** Sem os sinais que ficam sobre as letras, para a busca achar "coração" com "coracao". */
+expect fun withoutAccents(text: String): String
+
+/** O texto separado como a pessoa o vê: um emoji pode ocupar várias letras. */
+expect fun visibleLetters(text: String): List<String>
+
 @OptIn(ExperimentalUuidApi::class)
 fun newId(): String = Uuid.random().toString()
 

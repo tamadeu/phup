@@ -7,9 +7,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.kobbo.phup.call.CallActivity
 import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.push.Notifier
+import br.com.kobbo.phup.ui.DemoCallScreen
 import br.com.kobbo.phup.ui.LoginScreen
 import br.com.kobbo.phup.ui.NotificationPermission
 import br.com.kobbo.phup.ui.PhupNavigation
@@ -61,9 +64,15 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>, requestedPerson: MutableStateFlow<String?>) {
+    val context = LocalContext.current
+    val startCall = { id: String, video: Boolean -> context.startActivity(CallActivity.call(context, id, video)) }
+    val demoCall: @Composable (String, () -> Unit) -> Unit = { id, onEnd -> DemoCallScreen(app.demoRepository, id, onEnd) }
     val accounts = app.accounts
     if (accounts == null) {
-        PhupNavigation(app.demoRepository, app.theme, requestedChat, requestedPerson, app.calls.ongoing, onLogout = null, onDeleteAccount = null)
+        PhupNavigation(
+            app.demoRepository, app.theme, requestedChat, requestedPerson, app.calls.ongoing,
+            onCall = startCall, demoCall = demoCall, onLogout = null, onDeleteAccount = null,
+        )
         return
     }
     val state by accounts.state.collectAsStateWithLifecycle()
@@ -76,6 +85,8 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>, req
             WithCallBar(app.calls) {
                 PhupNavigation(
                     current.repository, app.theme, requestedChat, requestedPerson, app.calls.ongoing,
+                    onCall = startCall,
+                    demoCall = demoCall,
                     onLogout = {
                         Notifier.cancelAll(app)
                         accounts.logout()

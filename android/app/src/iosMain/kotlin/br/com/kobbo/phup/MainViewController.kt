@@ -4,78 +4,91 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.kobbo.phup.call.OngoingCall
+import br.com.kobbo.phup.data.AccountState
+import br.com.kobbo.phup.data.Accounts
+import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.FakeChatRepository
-import br.com.kobbo.phup.ui.AlertsScreen
-import br.com.kobbo.phup.ui.AppearanceScreen
-import br.com.kobbo.phup.ui.ChatAlertsScreen
-import br.com.kobbo.phup.ui.HomeScreen
-import br.com.kobbo.phup.ui.MomentScreen
+import br.com.kobbo.phup.data.HttpApi
+import br.com.kobbo.phup.data.IosAccountStorage
+import br.com.kobbo.phup.data.UrlSessionTransport
+import br.com.kobbo.phup.ui.LoginScreen
 import br.com.kobbo.phup.ui.Notices
+import br.com.kobbo.phup.ui.PhupNavigation
 import br.com.kobbo.phup.ui.PhupTheme
 import br.com.kobbo.phup.ui.Preferences
+import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.ThemeSettings
 import br.com.kobbo.phup.ui.notReady
 import br.com.kobbo.phup.ui.rememberPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
 
-private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-private val theme by lazy { ThemeSettings(Preferences("aparencia")) }
+/** Tudo o que vive enquanto o app está aberto. Sem [server], ele abre com dados fictícios. */
+class PhupPhone(server: String?) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val visible = MutableStateFlow(true)
+    internal val theme = ThemeSettings(Preferences("aparencia"))
+    internal val demo by lazy { FakeChatRepository(scope) }
+    internal val accounts = server?.takeIf { it.isNotEmpty() }?.let {
+        Accounts(
+            IosAccountStorage(), HttpApi(it.trimEnd('/'), UrlSessionTransport()), visible,
+            pushToken = MutableStateFlow(null), network = MutableStateFlow(0), scope = scope, linkPreviews = null,
+        )
+    }
 
-/** Ainda com dados fictícios: a conta, as mensagens e a conversa chegam nas próximas etapas. */
-private val repository by lazy { FakeChatRepository(scope) }
+    init {
+        val center = NSNotificationCenter.defaultCenter
+        center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { visible.value = true }
+        center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { visible.value = false }
+    }
 
-/** A tela que o app do iPhone mostra. */
-fun MainViewController(): UIViewController = ComposeUIViewController {
-    PhupTheme(theme) {
-        Box(Modifier.fillMaxSize()) {
-            Screens()
-            Notices()
+    /** A tela que o app mostra. */
+    fun screen(): UIViewController = ComposeUIViewController {
+        PhupTheme(theme) {
+            Box(Modifier.fillMaxSize()) {
+                Root(this@PhupPhone)
+                Notices()
+            }
         }
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Screens() {
-    val platform = rememberPlatform()
-    val scheme by theme.scheme.collectAsStateWithLifecycle()
-    var choosingColors by remember { mutableStateOf(false) }
-    var moment by remember { mutableStateOf<String?>(null) }
-    var alerts by remember { mutableStateOf(false) }
-    var alertsOf by remember { mutableStateOf<String?>(null) }
-    BackHandler(choosingColors) { choosingColors = false }
-    BackHandler(alerts || alertsOf != null) { if (alertsOf != null) alertsOf = null else alerts = false }
+private fun Root(phone: PhupPhone) {
+    val accounts = phone.accounts ?: return Screens(phone, phone.demo, onLogout = null, onDeleteAccount = null)
+    val state by accounts.state.collectAsStateWithLifecycle()
+    when (val current = state) {
+        is AccountState.SignedOut -> LoginScreen(accounts, current.notice)
+        AccountState.MissingProfile -> SignUpScreen(accounts)
+        // Outra conta, outra navegação: nada da sessão anterior sobra na tela.
+        is AccountState.Ready -> key(current) { Screens(phone, current.repository, accounts::logout, accounts::deleteAccount) }
+    }
+}
 
-    HomeScreen(
-        repository = repository,
-        onOpenChat = { platform.notReady() },
+/** As chamadas do iPhone chegam em outra etapa. */
+private val noCalls = MutableStateFlow(emptyMap<String, OngoingCall>())
+private val requestedChat = MutableStateFlow<String?>(null)
+private val requestedPerson = MutableStateFlow<String?>(null)
+
+@Composable
+private fun Screens(phone: PhupPhone, repository: ChatRepository, onLogout: (() -> Unit)?, onDeleteAccount: (suspend () -> Unit)?) {
+    val platform = rememberPlatform()
+    PhupNavigation(
+        repository, phone.theme, requestedChat, requestedPerson, noCalls,
         onCall = { _, _ -> platform.notReady() },
-        scheme = scheme,
-        onAppearance = { choosingColors = true },
-        onBackup = { platform.notReady() },
-        onGuardian = { platform.notReady() },
-        onPrivacy = { platform.notReady() },
-        onNewGroup = { platform.notReady() },
-        onMyCode = { platform.notReady() },
-        onScan = { platform.notReady() },
-        onLogout = null,
-        onEditList = { _, _ -> platform.notReady() },
-        onOpenMoment = { moment = it },
-        onAlerts = { if (it == null) alerts = true else alertsOf = it },
+        demoCall = { _, onEnd -> onEnd() },
+        onLogout = onLogout, onDeleteAccount = onDeleteAccount,
     )
-    if (choosingColors) AppearanceScreen(theme) { choosingColors = false }
-    if (alerts) AlertsScreen(repository, onBack = { alerts = false }, onChat = { alertsOf = it })
-    alertsOf?.let { ChatAlertsScreen(repository, it) { alertsOf = null } }
-    moment?.let { MomentScreen(repository, it) { moment = null } }
 }

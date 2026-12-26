@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
  * então o app não precisa da permissão de ler a agenda.
  */
 @Composable
-fun rememberLinkContact(onPick: (PhoneContact) -> Unit): () -> Unit {
+actual fun rememberLinkContact(onPick: (PhoneContact) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(PickContact()) { uri ->
@@ -48,9 +48,8 @@ private object PickPhone : ActivityResultContract<Unit, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?) = intent?.data?.takeIf { resultCode == Activity.RESULT_OK }
 }
 
-/** Abre a agenda para a pessoa escolher um número. O app recebe só ele e o nome, também sem permissão. */
 @Composable
-fun rememberPickPhone(onPick: (SharedContact) -> Unit): () -> Unit {
+actual fun rememberPickPhone(onPick: (SharedContact) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(PickPhone) { uri ->

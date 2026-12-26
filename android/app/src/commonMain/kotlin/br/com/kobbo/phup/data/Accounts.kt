@@ -41,7 +41,8 @@ class Accounts(
     private val pushToken: StateFlow<String?>,
     private val network: StateFlow<Long>,
     private val scope: CoroutineScope,
-    private val linkPreviews: LinkPreviews,
+    /** `null` onde o app ainda não sabe abrir páginas para fazer a prévia. */
+    private val linkPreviews: LinkPreviews?,
 ) {
     private val turn = Turn()
     private var token: String? = storage.read()["token"]

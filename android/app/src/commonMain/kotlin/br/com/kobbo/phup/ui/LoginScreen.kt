@@ -1,6 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,10 +29,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
@@ -47,9 +47,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.Accounts
+import br.com.kobbo.phup.res.Res
+import br.com.kobbo.phup.res.phup
+import org.jetbrains.compose.resources.painterResource
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LoginScreen(accounts: Accounts, notice: String?) {
     var email by rememberSaveable { mutableStateOf("") }
@@ -180,7 +183,7 @@ fun EntryPage(title: String, detail: String, content: @Composable ColumnScope.()
             .imePadding(),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_notification), "Phup", Modifier.size(110.dp), tint = PhupColors.HeaderIcon)
+            Icon(painterResource(Res.drawable.phup), "Phup", Modifier.size(110.dp), tint = PhupColors.HeaderIcon)
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),

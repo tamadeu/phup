@@ -27,13 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.backupPasswordProblem
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import br.com.kobbo.phup.data.clockTime
+import br.com.kobbo.phup.data.localTime
+import br.com.kobbo.phup.data.shortDate
 
-private val WHEN = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm")
-
-private fun whenSaved(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(WHEN)
+private fun whenSaved(millis: Long): String = "${localTime(millis).date.shortDate()}/${localTime(millis).year} às ${clockTime(millis)}"
 
 @Composable
 private fun BackupCard(content: @Composable ColumnScope.() -> Unit) {

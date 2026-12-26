@@ -1,19 +1,9 @@
 package br.com.kobbo.phup.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.content.MediaType
-import androidx.compose.foundation.content.ReceiveContentListener
-import androidx.compose.foundation.content.TransferableContent
-import androidx.compose.foundation.content.consume
-import androidx.compose.foundation.content.contentReceiver
-import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -74,7 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -83,7 +75,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -112,15 +103,14 @@ import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.SharedContact
+import br.com.kobbo.phup.data.nowMillis
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.deleteFile
-import br.com.kobbo.phup.media.importPicture
-import br.com.kobbo.phup.media.openFile
+import br.com.kobbo.phup.media.rememberMicrophone
 import br.com.kobbo.phup.media.rememberSaveFile
 import br.com.kobbo.phup.media.rememberSavePhoto
-import br.com.kobbo.phup.push.Notifier
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -143,7 +133,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val backdrop = rememberBackdrop()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     var composerHeight by remember { mutableIntStateOf(0) }
     val messages = remember(chat.messages) { chat.messages.asReversed() }
 
@@ -159,7 +149,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         val last = chat.messages.lastOrNull()
         val first = chat.firstUnread.takeIf { returning }
         repository.markRead(chatId)
-        Notifier.cancel(context, chatId)
+        platform.clearNotifications(chatId)
         if (last?.mine == true) divider = null
         if (first != null) {
             divider = first
@@ -202,7 +192,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         SecurityDialog(chat.contact.name, remember(chat.messages.size) { repository.securityCode(chatId) }) { showingCode = false }
     }
 
-    val recorder = remember { AudioRecorder(context) }
+    val microphone = rememberMicrophone()
+    val recorder = remember { AudioRecorder(microphone) }
     val playback = rememberPlayback()
     DisposableEffect(Unit) {
         onDispose { recorder.cancel() }
@@ -321,7 +312,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                         val file = attachment?.file
                                         when {
                                             content is Content.Location -> onMap(message.id)
-                                            file is MediaFile.Ready -> openFile(context, file.path, attachment.name)
+                                            file is MediaFile.Ready -> platform.openFile(file.path, attachment.name)
                                             file == MediaFile.Waiting -> repository.download(chatId, message.id)
                                         }
                                     },
@@ -380,7 +371,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     repository.send(chatId, text, replyingTo, preview)
                     replyingTo = null
                 },
-                onSchedule = { text: String -> scheduling = text }.takeIf { !repository.demo },
+                onSchedule = { text: String -> scheduling = text }.takeIf { !repository.demo && platform.sendsWhileClosed },
                 clearWhen = scheduledCount,
                 above = {
                     if (sharing != null) SharingPill(sharing.until) { repository.stopSharing(chatId) }
@@ -389,9 +380,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                         ReplyBar(if (quoted.mine) "Você" else quoted.author ?: chat.contact.name, quoted.content.summary()) { replyingTo = null }
                     }
                 },
-                onAttach = { if (repository.demo) context.notReady() else attaching = true },
+                onAttach = { if (repository.demo) platform.notReady() else attaching = true },
                 onRecord = rememberStartRecording(recorder, onStart = playback::pause)
-                    .let { start -> { if (repository.demo) context.notReady() else start() } },
+                    .let { start -> { if (repository.demo) platform.notReady() else start() } },
                 onSendFile = {
                     repository.sendFile(chatId, it, caption = "", replyingTo)
                     replyingTo = null
@@ -443,7 +434,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 onKeepSticker = { path ->
                     scope.launch {
                         val kept = repository.stickers.keep(path)
-                        Toast.makeText(context, if (kept) "Guardado nos seus stickers" else "Não foi possível guardar o sticker", Toast.LENGTH_SHORT).show()
+                        platform.toast(if (kept) "Guardado nos seus stickers" else "Não foi possível guardar o sticker")
                     }
                 },
                 onReport = { reporting = message.id }.takeIf { !message.mine && message.content.isReportable },
@@ -525,7 +516,7 @@ private fun MessageOptions(
     onDismiss: () -> Unit,
     onErase: (everyone: Boolean) -> Unit,
 ) {
-    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+    val platform = rememberPlatform()
     val save = rememberSavePhoto()
     val content = message.content
     val text = when (content) {
@@ -548,7 +539,7 @@ private fun MessageOptions(
             }
             if (text.isNotBlank()) {
                 ActionRow(PhupIcons.Copy, if (content is Content.Person) "Copiar número" else "Copiar texto") {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Mensagem", text))
+                    platform.copy(text)
                     onDismiss()
                 }
             }
@@ -855,7 +846,7 @@ private fun Bubble(
                 )
                 if (mine && showTicks && content !is Content.Erased) {
                     // O relógio só aparece se demorar. O lugar fica guardado para o balão não mudar de tamanho.
-                    var late by remember { mutableStateOf(System.currentTimeMillis() - message.sentAt > CLOCK_AFTER) }
+                    var late by remember { mutableStateOf(nowMillis() - message.sentAt > CLOCK_AFTER) }
                     if (!late) {
                         LaunchedEffect(Unit) {
                             delay(CLOCK_AFTER)
@@ -902,7 +893,7 @@ private fun Quote(reply: Reply, mine: Boolean, onOpen: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun Composer(
     repository: ChatRepository,
@@ -931,7 +922,7 @@ private fun Composer(
     val link = rememberDraftLink(repository.linkPreviews) { state.text.toString() }
     val recording = recorder.active
     val canSend = recording || draft.isNotBlank()
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val field = remember { FocusRequester() }
@@ -944,22 +935,7 @@ private fun Composer(
     if (!panel && ime.value > panelHeight) panelHeight = ime.value.coerceAtMost(360f)
     BackHandler(panel) { panel = false }
     LaunchedEffect(recording) { if (recording) panel = false }
-    val receiver = remember {
-        object : ReceiveContentListener {
-            override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
-                if (!transferableContent.hasMediaType(MediaType.Image)) return transferableContent
-                return transferableContent.consume { item ->
-                    val uri = item.uri ?: return@consume false
-                    scope.launch {
-                        importPicture(context, uri, stickers = true)
-                            .onSuccess { if (it.type == FileType.Photo) onPhoto(it) else onSendFile(it) }
-                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
-                    }
-                    true
-                }
-            }
-        }
-    }
+    val pasting = pictureReceiver { if (it.type == FileType.Photo) onPhoto(it) else onSendFile(it) }
     val glass = Modifier
         .heightIn(min = 48.dp)
         .liquidGlass(backdrop, cornerRadius = 24.dp, tint = Color.White.copy(alpha = 0.70f))
@@ -988,7 +964,7 @@ private fun Composer(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier
                         .weight(1f)
-                        .contentReceiver(receiver)
+                        .then(pasting)
                         .focusRequester(field)
                         .onFocusChanged { if (it.isFocused) panel = false },
                     decorator = { inner ->
@@ -1011,7 +987,7 @@ private fun Composer(
                                         field.requestFocus()
                                         keyboard?.show()
                                     } else if (repository.demo) {
-                                        context.notReady()
+                                        platform.notReady()
                                     } else {
                                         focus.clearFocus()
                                         panel = true
@@ -1038,7 +1014,7 @@ private fun Composer(
                     .clickable(role = Role.Button) {
                         when {
                             recording -> recorder.finish()?.let(onSendFile)
-                                ?: Toast.makeText(context, "Gravação muito curta", Toast.LENGTH_SHORT).show()
+                                ?: platform.toast("Gravação muito curta")
                             canSend -> {
                                 onSend(state.text.toString(), !link.dismissed)
                                 state.clearText()

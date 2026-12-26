@@ -10,6 +10,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
+import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,9 @@ import platform.Foundation.NSRecursiveLock
 import platform.Foundation.NSString
 import platform.Foundation.create
 import platform.Foundation.dateWithTimeIntervalSince1970
+import platform.Foundation.decomposedStringWithCanonicalMapping
 import platform.Foundation.precomposedStringWithCompatibilityMapping
+import platform.Foundation.rangeOfComposedCharacterSequenceAtIndex
 import platform.Foundation.timeIntervalSince1970
 import platform.posix.SEEK_SET
 import platform.posix.fclose
@@ -158,3 +161,20 @@ private const val PIECE = 256 * 1024
 
 @Suppress("CAST_NEVER_SUCCEEDS") // o texto do Kotlin é um NSString no iPhone
 actual fun normalize(text: String): String = (text as NSString).precomposedStringWithCompatibilityMapping
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+actual fun withoutAccents(text: String): String =
+    (text as NSString).decomposedStringWithCanonicalMapping.filter { it.category != CharCategory.NON_SPACING_MARK }
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+actual fun visibleLetters(text: String): List<String> {
+    val whole = text as NSString
+    return buildList {
+        var start = 0
+        while (start < text.length) {
+            val end = whole.rangeOfComposedCharacterSequenceAtIndex(start.convert()).useContents { (location + length).toInt() }
+            add(text.substring(start, end))
+            start = end
+        }
+    }
+}

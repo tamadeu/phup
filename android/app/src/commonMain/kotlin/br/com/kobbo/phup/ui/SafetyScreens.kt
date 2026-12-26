@@ -1,9 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,32 +32,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.ReportDraft
 import br.com.kobbo.phup.data.ReportReason
 
-fun Context.openPage(path: String) = open(Intent(Intent.ACTION_VIEW, "$SITE/$path".toUri()))
-
-fun Context.askForHelp() = open(Intent(Intent.ACTION_SENDTO, "mailto:$SUPPORT".toUri()).putExtra(Intent.EXTRA_SUBJECT, "Ajuda com o Phup"))
-
-fun Context.open(intent: Intent) = try {
-    startActivity(intent)
-} catch (_: ActivityNotFoundException) {
-    Toast.makeText(this, "Nenhum app para abrir isso. Procure em $SITE.", Toast.LENGTH_LONG).show()
-}
-
 @Composable
 fun PrivacyScreen(repository: ChatRepository, onBack: () -> Unit, onDeleteAccount: (suspend () -> Unit)?) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val blocked = chats.map { it.contact }.filter { it.blocked }
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     val request = rememberRequest()
     var deleting by rememberSaveable { mutableStateOf(false) }
     GroupPage("Privacidade", onBack) {
@@ -126,9 +110,9 @@ fun PrivacyScreen(repository: ChatRepository, onBack: () -> Unit, onDeleteAccoun
                 }
             }
             Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
-                ActionRow(PhupIcons.Shield, "Política de privacidade") { context.openPage("privacidade") }
-                ActionRow(PhupIcons.Copy, "Termos de uso") { context.openPage("termos") }
-                ActionRow(PhupIcons.Alert, "Segurança infantil") { context.openPage("seguranca-infantil") }
+                ActionRow(PhupIcons.Shield, "Política de privacidade") { platform.openPage("privacidade") }
+                ActionRow(PhupIcons.Copy, "Termos de uso") { platform.openPage("termos") }
+                ActionRow(PhupIcons.Alert, "Segurança infantil") { platform.openPage("seguranca-infantil") }
             }
             if (onDeleteAccount != null) {
                 Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
@@ -182,7 +166,7 @@ fun ReportSheet(
     canBlock: Boolean = false,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     val request = rememberRequest()
     var reason by rememberSaveable { mutableStateOf<ReportReason?>(null) }
     var details by rememberSaveable { mutableStateOf("") }
@@ -245,7 +229,7 @@ fun ReportSheet(
                     request.run {
                         repository.report(ReportDraft(chatId, userId, messageId, reason!!, details.trim(), recent))
                         if (canBlock && block) repository.setBlocked(chatId, true)
-                        Toast.makeText(context, "Denúncia enviada. Obrigado por avisar.", Toast.LENGTH_LONG).show()
+                        platform.toast("Denúncia enviada. Obrigado por avisar.", long = true)
                         onDismiss()
                     }
                 }

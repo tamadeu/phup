@@ -134,6 +134,7 @@ kotlin {
             implementation(libs.shared.resources)
             implementation(libs.shared.material3)
             implementation(libs.shared.lifecycle)
+            implementation(libs.shared.navigation)
             implementation(libs.coroutines.core)
             implementation(libs.serialization.json)
             implementation(libs.datetime)

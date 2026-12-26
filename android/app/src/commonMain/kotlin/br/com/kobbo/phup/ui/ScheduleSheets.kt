@@ -36,41 +36,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.ScheduledMessage
-import br.com.kobbo.phup.push.Schedule
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.Locale
+import br.com.kobbo.phup.data.clockTime
+import br.com.kobbo.phup.data.localTime
+import br.com.kobbo.phup.data.nowMillis
+import br.com.kobbo.phup.data.toMillis
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.number
+import kotlinx.datetime.plus
 
-private val HOUR = DateTimeFormatter.ofPattern("HH:mm")
-private val DAY = DateTimeFormatter.ofPattern("EEE, d 'de' MMM", Locale.forLanguageTag("pt-BR"))
+private const val DAY_MS = 24 * 60 * 60_000L
+private val WEEK = listOf("seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom.")
+private val MONTHS = listOf("jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez.")
 
 /** "Hoje às 18:00", "Amanhã às 08:00" ou "sex., 2 de jan. às 09:30". */
 fun scheduleLabel(at: Long): String {
-    val moment = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-    val today = LocalDate.now()
-    val day = when (moment.toLocalDate()) {
+    val date = localTime(at).date
+    val today = localTime(nowMillis()).date
+    val day = when (date) {
         today -> "Hoje"
-        today.plusDays(1) -> "Amanhã"
-        else -> moment.format(DAY)
+        today.plus(1, DateTimeUnit.DAY) -> "Amanhã"
+        else -> "${WEEK[date.dayOfWeek.isoDayNumber - 1]}, ${date.day} de ${MONTHS[date.month.number - 1]}"
     }
-    return "$day às ${moment.format(HOUR)}"
+    return "$day às ${clockTime(at)}"
 }
 
-private fun suggestions(now: ZonedDateTime): List<Pair<String, ZonedDateTime>> {
-    fun at(days: Long, hour: Int) = now.toLocalDate().plusDays(days).atTime(hour, 0).atZone(now.zone)
+private fun suggestions(now: Long): List<Pair<String, Long>> {
+    val today = localTime(now)
+    fun at(days: Int, hour: Int) = today.date.plus(days, DateTimeUnit.DAY).atTime(hour, 0).toMillis()
     return buildList {
-        add("Daqui a 1 hora" to now.plusHours(1).truncatedTo(ChronoUnit.MINUTES))
-        if (now.hour < 17) add("Hoje à noite" to at(0, 19))
+        add("Daqui a 1 hora" to (now + 60 * 60_000).let { it - it % 60_000 })
+        if (today.hour < 17) add("Hoje à noite" to at(0, 19))
         add("Amanhã de manhã" to at(1, 8))
         add("Amanhã à noite" to at(1, 19))
     }
@@ -79,23 +80,23 @@ private fun suggestions(now: ZonedDateTime): List<Pair<String, ZonedDateTime>> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleSheet(onDismiss: () -> Unit, onSchedule: (Long) -> Unit) {
-    val context = LocalContext.current
+    val platform = rememberPlatform()
     var picking by rememberSaveable { mutableStateOf(false) }
     if (picking) {
         MomentPicker(onDismiss, onSchedule)
         return
     }
-    val options = remember { suggestions(ZonedDateTime.now()) }
+    val options = remember { suggestions(nowMillis()) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
         Text("Quando enviar?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             options.forEach { (label, time) ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { onSchedule(time.toInstant().toEpochMilli()) }.padding(horizontal = 16.dp, vertical = 13.dp),
+                    Modifier.fillMaxWidth().clickable { onSchedule(time) }.padding(horizontal = 16.dp, vertical = 13.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(label, style = MaterialTheme.typography.titleMedium)
-                    Text(time.format(HOUR), style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
+                    Text(clockTime(time), style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
                 }
             }
             ActionRow(PhupIcons.Clock, "Escolher data e hora") { picking = true }
@@ -105,14 +106,14 @@ fun ScheduleSheet(onDismiss: () -> Unit, onSchedule: (Long) -> Unit) {
                 color = PhupColors.Muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            if (!Schedule.isExact(context)) {
+            if (!platform.exactAlarms) {
                 Text(
                     "O Android pode atrasar alguns minutos. Para sair na hora certa, libere os alarmes para o Phup.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PhupColors.Muted,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
-                TextButton({ Schedule.askForExact(context) }, Modifier.padding(horizontal = 4.dp)) { Text("Liberar alarmes") }
+                TextButton({ platform.askForExactAlarms() }, Modifier.padding(horizontal = 4.dp)) { Text("Liberar alarmes") }
             }
         }
     }
@@ -122,17 +123,17 @@ fun ScheduleSheet(onDismiss: () -> Unit, onSchedule: (Long) -> Unit) {
 @Composable
 private fun MomentPicker(onDismiss: () -> Unit, onSchedule: (Long) -> Unit) {
     // O calendário trabalha com a meia-noite em UTC do dia escolhido.
-    val today = remember { LocalDate.now() }
+    val today = remember { localTime(nowMillis()).date }
     val date = rememberDatePickerState(
-        initialSelectedDateMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        initialSelectedDateMillis = today.toEpochDays() * DAY_MS,
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long) =
-                !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isBefore(today)
+                utcTimeMillis.floorDiv(DAY_MS) >= today.toEpochDays()
 
             override fun isSelectableYear(year: Int) = year >= today.year
         },
     )
-    val soon = remember { LocalTime.now().plusHours(1) }
+    val soon = remember { localTime(nowMillis() + 60 * 60_000) }
     val time = rememberTimePickerState(soon.hour, 0, is24Hour = true)
     var choosingTime by rememberSaveable { mutableStateOf(false) }
     if (!choosingTime) {
@@ -143,9 +144,9 @@ private fun MomentPicker(onDismiss: () -> Unit, onSchedule: (Long) -> Unit) {
         ) { DatePicker(date, title = { Text("Que dia?", Modifier.padding(start = 24.dp, end = 12.dp, top = 20.dp)) }) }
         return
     }
-    val day = Instant.ofEpochMilli(date.selectedDateMillis ?: 0).atZone(ZoneOffset.UTC).toLocalDate()
-    val chosen = day.atTime(time.hour, time.minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    val past = chosen <= System.currentTimeMillis()
+    val day = LocalDate.fromEpochDays((date.selectedDateMillis ?: 0).floorDiv(DAY_MS))
+    val chosen = day.atTime(time.hour, time.minute).toMillis()
+    val past = chosen <= nowMillis()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (past) "Escolha um horário futuro" else scheduleLabel(chosen), style = MaterialTheme.typography.titleLarge) },

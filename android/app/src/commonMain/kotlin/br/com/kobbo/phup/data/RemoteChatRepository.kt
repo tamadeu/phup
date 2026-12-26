@@ -1,8 +1,6 @@
 package br.com.kobbo.phup.data
 
 import kotlin.io.encoding.Base64
-import kotlin.time.ExperimentalTime
-import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,12 +24,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
-import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.IOException
 import kotlinx.serialization.Serializable
 
@@ -2151,19 +2145,15 @@ class RemoteChatRepository(
     private fun time(millis: Long) = clockTime(millis)
 
     private fun day(millis: Long): String {
-        val today = dateOf(clock())
-        val date = dateOf(millis)
+        val today = localTime(clock()).date
+        val date = localTime(millis).date
         return when {
             date >= today -> "Hoje"
             date == today.minus(1, DateTimeUnit.DAY) -> "Ontem"
             date > today.minus(7, DateTimeUnit.DAY) -> WEEK[date.dayOfWeek.isoDayNumber - 1]
-            else -> listOf(date.day, date.month.number, date.year % 100).joinToString("/") { it.toString().padStart(2, '0') }
+            else -> "${date.shortDate()}/${(date.year % 100).toString().padStart(2, '0')}"
         }
     }
-
-    @OptIn(ExperimentalTime::class)
-    private fun dateOf(millis: Long): LocalDate =
-        Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.currentSystemDefault()).date
 
     private companion object {
         /** Como cada tipo aparece dentro da mensagem cifrada. */

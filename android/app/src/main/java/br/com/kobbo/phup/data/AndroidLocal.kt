@@ -3,6 +3,7 @@ package br.com.kobbo.phup.data
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
+import java.text.BreakIterator
 import java.text.Normalizer
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.GZIPInputStream
@@ -48,3 +49,19 @@ actual fun gzip(content: ByteArray): ByteArray {
 actual fun gunzip(content: ByteArray): ByteArray = GZIPInputStream(content.inputStream()).use { it.readBytes() }
 
 actual fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
+
+actual fun withoutAccents(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD).filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+
+actual fun visibleLetters(text: String): List<String> {
+    val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
+    return buildList {
+        var start = breaks.first()
+        while (true) {
+            val end = breaks.next()
+            if (end == BreakIterator.DONE) break
+            add(text.substring(start, end))
+            start = end
+        }
+    }
+}

@@ -1,7 +1,7 @@
-//! Acorda o aparelho pelo Firebase Cloud Messaging.
+//! Acorda o aparelho: pelo Firebase Cloud Messaging no Android, pelo APNs no iPhone.
 //!
 //! O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado aqui e o abre
-//! no próprio aparelho. O Google fica sabendo só que chegou algo, e quando.
+//! no próprio aparelho. O Google ou a Apple ficam sabendo só que chegou algo, e quando.
 
 use std::{
     sync::{Arc, Mutex},
@@ -24,11 +24,19 @@ use crate::{
 
 const FCM: &str = "https://fcm.googleapis.com";
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
+const APNS: &str = "https://api.push.apple.com";
+/// Marca, no banco, os endereços que são da Apple.
+const APNS_PREFIX: &str = "apns:";
+/// A Apple recusa um acesso com mais de uma hora, e também quem o troca a cada 20 minutos.
+const APNS_ACCESS: Duration = Duration::from_secs(45 * 60);
 
 #[derive(Clone)]
 pub enum Pusher {
     Off,
-    Fcm(Arc<Fcm>),
+    On {
+        fcm: Option<Arc<Fcm>>,
+        apns: Option<Arc<Apns>>,
+    },
     /// Usado nos testes: guarda os endereços avisados.
     Memory(Arc<Mutex<Vec<String>>>),
 }
@@ -158,11 +166,118 @@ impl Fcm {
     }
 }
 
+/// A chave de avisos da conta de desenvolvedor da Apple.
+pub struct ApnsKey {
+    /// Conteúdo do arquivo .p8, em base64 ou direto.
+    pub key: String,
+    pub key_id: String,
+    pub team_id: String,
+    /// O identificador do app na App Store.
+    pub topic: String,
+}
+
+pub struct Apns {
+    http: reqwest::Client,
+    base: String,
+    config: ApnsKey,
+    key: EncodingKey,
+    access: tokio::sync::Mutex<Option<(String, Instant)>>,
+}
+
+impl Apns {
+    pub fn new(config: ApnsKey) -> anyhow::Result<Self> {
+        Self::with_base(config, APNS)
+    }
+
+    pub fn with_base(config: ApnsKey, base: &str) -> anyhow::Result<Self> {
+        let pem = match STANDARD.decode(config.key.trim()) {
+            Ok(bytes) => bytes,
+            Err(_) => config.key.clone().into_bytes(),
+        };
+        // O erro não pode citar o conteúdo, que é secreto e iria para o log.
+        let key = EncodingKey::from_ec_pem(&pem)
+            .map_err(|_| anyhow::anyhow!("APNS_KEY não é uma chave .p8 da Apple"))?;
+        Ok(Self {
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                // A Apple só fala HTTP/2.
+                .http2_prior_knowledge()
+                .build()?,
+            base: base.into(),
+            config,
+            key,
+            access: Default::default(),
+        })
+    }
+
+    async fn access_token(&self) -> anyhow::Result<String> {
+        let mut cached = self.access.lock().await;
+        if let Some((token, expires)) = &*cached
+            && *expires > Instant::now()
+        {
+            return Ok(token.clone());
+        }
+        let mut header = Header::new(Algorithm::ES256);
+        header.kid = Some(self.config.key_id.clone());
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let claims = json!({ "iss": self.config.team_id, "iat": now });
+        let token = jsonwebtoken::encode(&header, &claims, &self.key)?;
+        *cached = Some((token.clone(), Instant::now() + APNS_ACCESS));
+        Ok(token)
+    }
+
+    async fn wake(&self, token: &str) -> anyhow::Result<Outcome> {
+        // O iPhone só acorda o app se houver algo para mostrar. O texto é sempre este, e o
+        // próprio aparelho o troca pela mensagem depois de abri-la.
+        let body = json!({ "aps": {
+            "alert": { "title": "Phup", "body": "Nova mensagem" },
+            "sound": "default",
+            "mutable-content": 1,
+        }});
+        let response = self
+            .http
+            .post(format!("{}/3/device/{token}", self.base))
+            .bearer_auth(self.access_token().await?)
+            .header("apns-topic", &self.config.topic)
+            .header("apns-push-type", "alert")
+            .header("apns-priority", "10")
+            .json(&body)
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        if status == 200 {
+            return Ok(Outcome::Sent);
+        }
+        let reason = response.text().await.unwrap_or_default();
+        if status == 410 || reason.contains("\"BadDeviceToken\"") {
+            return Ok(Outcome::Gone);
+        }
+        if reason.contains("\"ExpiredProviderToken\"") {
+            *self.access.lock().await = None;
+        }
+        bail!("a Apple respondeu {status}: {reason}")
+    }
+}
+
 impl Pusher {
+    pub fn new(fcm: Option<Fcm>, apns: Option<Apns>) -> Self {
+        if fcm.is_none() && apns.is_none() {
+            return Self::Off;
+        }
+        Self::On {
+            fcm: fcm.map(Arc::new),
+            apns: apns.map(Arc::new),
+        }
+    }
+
     pub async fn wake(&self, token: &str) -> anyhow::Result<Outcome> {
         match self {
             Self::Off => Ok(Outcome::Sent),
-            Self::Fcm(fcm) => fcm.wake(token).await,
+            Self::On { fcm, apns } => match (token.strip_prefix(APNS_PREFIX), fcm, apns) {
+                (Some(token), _, Some(apns)) => apns.wake(token).await,
+                (None, Some(fcm), _) => fcm.wake(token).await,
+                _ => Ok(Outcome::Sent),
+            },
             Self::Memory(sent) => {
                 sent.lock().unwrap().push(token.into());
                 Ok(Outcome::Sent)
@@ -171,9 +286,45 @@ impl Pusher {
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Service {
+    #[default]
+    Fcm,
+    Apns,
+}
+
 #[derive(Deserialize)]
 pub struct Registration {
     token: String,
+    /// Os apps de Android não mandam este campo.
+    #[serde(default)]
+    service: Service,
+}
+
+impl Registration {
+    /// O endereço como fica no banco.
+    fn address(self) -> Result<String> {
+        let valid = match self.service {
+            Service::Fcm => {
+                (1..=4096).contains(&self.token.len())
+                    && self.token.is_ascii()
+                    && !self.token.starts_with(APNS_PREFIX)
+            }
+            // Ele entra no caminho do pedido à Apple.
+            Service::Apns => {
+                (1..=200).contains(&self.token.len())
+                    && self.token.bytes().all(|b| b.is_ascii_hexdigit())
+            }
+        };
+        if !valid {
+            return Err(Error::invalid("push_invalid", "Endereço inválido."));
+        }
+        Ok(match self.service {
+            Service::Fcm => self.token,
+            Service::Apns => format!("{APNS_PREFIX}{}", self.token.to_ascii_lowercase()),
+        })
+    }
 }
 
 pub async fn register(
@@ -181,18 +332,16 @@ pub async fn register(
     session: Session,
     Json(body): Json<Registration>,
 ) -> Result<StatusCode> {
-    if !(1..=4096).contains(&body.token.len()) || !body.token.is_ascii() {
-        return Err(Error::invalid("push_invalid", "Endereço inválido."));
-    }
+    let token = body.address()?;
     let mut tx = app.db.begin().await?;
     // Se outra conta usava este mesmo aparelho, os avisos dela não vêm mais para cá.
     sqlx::query("UPDATE sessions SET push_token = NULL WHERE push_token = $1 AND id <> $2")
-        .bind(&body.token)
+        .bind(&token)
         .bind(session.id)
         .execute(&mut *tx)
         .await?;
     sqlx::query("UPDATE sessions SET push_token = $1 WHERE id = $2")
-        .bind(&body.token)
+        .bind(&token)
         .bind(session.id)
         .execute(&mut *tx)
         .await?;

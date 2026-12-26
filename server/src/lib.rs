@@ -37,7 +37,7 @@ pub struct App {
     pub mailer: mail::Mailer,
     pub hub: hub::Hub,
     pub pusher: push::Pusher,
-    /// Quanto esperar o recibo de quem parece conectado antes de avisar pelo Firebase.
+    /// Quanto esperar o recibo de quem parece conectado antes de avisar pelo Firebase ou pela Apple.
     pub push_grace: Duration,
     pub secret: Arc<str>,
     /// Sem ele, não há chamadas.

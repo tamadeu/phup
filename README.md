@@ -146,11 +146,21 @@ Não há senha guardada: o Google confere que o pedido vem da `main` deste repos
 
 ## Notificações
 
+### Android
+
 O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado no nosso servidor e o abre no aparelho. O Google sabe que chegou algo e quando.
 
 1. No [console do Firebase](https://console.firebase.google.com), crie um projeto e adicione um app Android com o pacote `br.com.kobbo.phup`.
 2. Baixe o `google-services.json` e coloque em `android/app/`. Ele identifica o projeto e pode ir para o repositório.
 3. Em Configurações do projeto > Contas de serviço, gere uma chave privada. **Ela é secreta**: ponha o conteúdo em base64 na variável `FCM_SERVICE_ACCOUNT` do servidor.
+
+### iPhone
+
+O servidor manda à Apple sempre o mesmo texto, "Nova mensagem". Quem troca esse texto pela mensagem é o próprio aparelho, depois de buscá-la e abri-la. A Apple sabe que chegou algo e quando.
+
+1. Em [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/authkeys/list) > Keys, crie uma chave com o Apple Push Notifications service (APNs) e baixe o arquivo `.p8`. A Apple só deixa baixar uma vez.
+2. **Ela é secreta**: ponha o conteúdo em base64 na variável `APNS_KEY` do servidor.
+3. Preencha também `APNS_KEY_ID`, os 10 caracteres do nome do arquivo, e `APNS_TEAM_ID`, que aparece em Membership details.
 
 ## Etapas
 

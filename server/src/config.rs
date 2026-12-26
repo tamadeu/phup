@@ -1,6 +1,6 @@
 use anyhow::{Context, bail};
 
-use crate::{auth::normalize_email, calls::Turn, gifs::Search};
+use crate::{auth::normalize_email, calls::Turn, gifs::Search, push::ApnsKey};
 
 pub struct Config {
     pub database_url: String,
@@ -10,8 +10,10 @@ pub struct Config {
     /// Atrás do Traefik, o IP real vem no X-Forwarded-For.
     pub trust_proxy: bool,
     pub mail: MailConfig,
-    /// JSON da conta de serviço do Firebase. Sem ele, não há notificações.
+    /// JSON da conta de serviço do Firebase. Sem ele, não há notificações no Android.
     pub fcm: Option<String>,
+    /// Chave da Apple. Sem ela, não há notificações no iPhone.
+    pub apns: Option<ApnsKey>,
     /// Serviço que liga os aparelhos nas chamadas.
     pub turn: Option<Turn>,
     /// `email:codigo` da conta de demonstração para a revisão da loja.
@@ -69,6 +71,7 @@ impl Config {
             trust_proxy: flag("TRUST_PROXY"),
             mail,
             fcm: optional("FCM_SERVICE_ACCOUNT"),
+            apns: optional("APNS_KEY").map(apns).transpose()?,
             turn: optional("TURN_HOST")
                 .zip(optional("TURN_SECRET"))
                 .map(|(host, secret)| Turn { host, secret }),
@@ -79,6 +82,15 @@ impl Config {
             }),
         })
     }
+}
+
+fn apns(key: String) -> anyhow::Result<ApnsKey> {
+    Ok(ApnsKey {
+        key,
+        key_id: required("APNS_KEY_ID")?,
+        team_id: required("APNS_TEAM_ID")?,
+        topic: optional("APNS_TOPIC").unwrap_or("br.com.kobbo.phup".into()),
+    })
 }
 
 fn admins(value: &str) -> anyhow::Result<Vec<String>> {

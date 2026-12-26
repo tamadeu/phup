@@ -1,5 +1,6 @@
 package br.com.kobbo.phup.ui
 
+import android.app.Activity
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -25,6 +26,7 @@ import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.R
+import java.util.WeakHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -231,7 +233,10 @@ fun ComponentActivity.showBehindSystemBars(palette: Palette) {
     )
 }
 
-/** Ícones claros na barra do Android enquanto uma foto ocupa a tela em fundo escuro. */
+/** Quantas partes da tela pedem ícones claros: a foto ampliada abre por cima do perfil, e a chamada entra antes de ele sair. */
+private val darkTops = WeakHashMap<Activity, Int>()
+
+/** Ícones claros na barra do Android enquanto uma foto ou um desenho escuro ocupa o topo da tela. */
 @Composable
 fun LightStatusBarIcons() {
     val view = LocalView.current
@@ -239,7 +244,12 @@ fun LightStatusBarIcons() {
     val darkHeader = PhupColors.DarkHeader
     DisposableEffect(view, darkHeader) {
         val bars = WindowCompat.getInsetsController(activity.window, view)
+        darkTops[activity] = (darkTops[activity] ?: 0) + 1
         bars.isAppearanceLightStatusBars = false
-        onDispose { bars.isAppearanceLightStatusBars = !darkHeader }
+        onDispose {
+            val left = (darkTops[activity] ?: 1) - 1
+            darkTops[activity] = left
+            if (left == 0) bars.isAppearanceLightStatusBars = !darkHeader
+        }
     }
 }

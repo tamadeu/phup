@@ -26,7 +26,7 @@ App de conversas da Kobbo.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
 - Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido.
-- O código de segurança, no topo da conversa ou em cada pessoa do grupo, mostra se alguém trocou as chaves no caminho.
+- O código de segurança, no topo da conversa ou em cada pessoa do grupo, mostra se alguém trocou as chaves no caminho. No perfil ele vira um desenho (`ui/Seal.kt`), igual nos dois celulares: a conta que leva dos números ao desenho não pode mudar entre versões.
 
 O que ela não cobre:
 

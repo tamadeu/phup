@@ -41,6 +41,8 @@ pub enum Event {
     Members {
         chat_id: Uuid,
     },
+    /// O vínculo com o guardião ou os pedidos de aprovação mudaram.
+    Guardian,
 }
 
 struct Connection {

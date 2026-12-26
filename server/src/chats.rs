@@ -13,7 +13,7 @@ use crate::{
     App,
     auth::Session,
     error::{Error, Result},
-    files,
+    files, guardian,
     hub::Event,
     keys::Blob,
     push, safety,
@@ -189,30 +189,41 @@ pub async fn create(
         return Err(Error::invalid("user_is_you", "Esse usuário é você."));
     }
 
-    let (a, b) = if peer < session.user_id {
-        (peer, session.user_id)
-    } else {
-        (session.user_id, peer)
-    };
+    if let Some((guardians, error)) = guardian::ask_contact(&mut tx, session.user_id, peer).await? {
+        // O pedido fica registrado, mesmo sem a conversa abrir.
+        tx.commit().await?;
+        app.hub.send_all(&guardians, &Event::Guardian);
+        return Err(error);
+    }
+    let chat = open_pair(&mut tx, session.user_id, peer).await?;
+    let chat = load_chat(&mut tx, session.user_id, chat).await?;
+    tx.commit().await?;
+    Ok(Json(chat))
+}
+
+/// Os dois ids em ordem, para nunca haver duas conversas entre o mesmo par.
+pub fn pair_key(one: Uuid, other: Uuid) -> String {
+    format!("{}:{}", one.min(other), one.max(other))
+}
+
+pub async fn open_pair(db: &mut PgConnection, one: Uuid, other: Uuid) -> Result<Uuid> {
     let chat: Uuid = sqlx::query_scalar(
         "INSERT INTO chats (pair_key) VALUES ($1)
          ON CONFLICT (pair_key) DO UPDATE SET pair_key = excluded.pair_key RETURNING id",
     )
-    .bind(format!("{a}:{b}"))
-    .fetch_one(&mut *tx)
+    .bind(pair_key(one, other))
+    .fetch_one(&mut *db)
     .await?;
     sqlx::query(
         "INSERT INTO chat_members (chat_id, user_id) VALUES ($1, $2), ($1, $3)
          ON CONFLICT DO NOTHING",
     )
     .bind(chat)
-    .bind(a)
-    .bind(b)
-    .execute(&mut *tx)
+    .bind(one)
+    .bind(other)
+    .execute(db)
     .await?;
-    let chat = load_chat(&mut tx, session.user_id, chat).await?;
-    tx.commit().await?;
-    Ok(Json(chat))
+    Ok(chat)
 }
 
 /// Confere a participação e devolve as outras pessoas da conversa.
@@ -519,6 +530,7 @@ pub async fn post(app: &App, session: &Session, chat: Uuid, body: NewMessage) ->
     if locked.others.is_empty() {
         return Err(Error::conflict("group_empty", "Só você está no grupo."));
     }
+    guardian::check_chat(&mut tx, chat, session.user_id).await?;
     let (i_blocked, blocked_me) = safety::between(&mut tx, chat, session.user_id).await?;
     if i_blocked {
         return Err(Error::conflict(
@@ -774,6 +786,7 @@ pub async fn create_group(
     body.check()?;
     let mut tx = app.db.begin().await?;
     check_profile(&mut tx, session.user_id).await?;
+    guardian::check_ready(&mut tx, session.user_id).await?;
     let created = sqlx::query("INSERT INTO chats (id) VALUES ($1) ON CONFLICT (id) DO NOTHING")
         .bind(chat)
         .execute(&mut *tx)
@@ -789,7 +802,10 @@ pub async fn create_group(
         .await?;
     let users = find_users(&mut tx, &body.usernames).await?;
     safety::check_invites(&mut tx, session.user_id, &users).await?;
-    if insert_members(&mut tx, chat, &users).await? == 0 {
+    let (free, guardians) = guardian::ask_group(&mut tx, chat, session.user_id, &users).await?;
+    guardian::own_group(&mut tx, chat, session.user_id).await?;
+    // Se todos dependem de um guardião, o grupo espera só com quem o criou.
+    if insert_members(&mut tx, chat, &free).await? == 0 && free.len() == users.len() {
         return Err(Error::invalid(
             "group_without_people",
             "Escolha pelo menos uma pessoa além de você.",
@@ -799,6 +815,7 @@ pub async fn create_group(
     let others = others(&mut *tx, chat, session.user_id).await?;
     tx.commit().await?;
     app.hub.send_all(&others, &Event::Members { chat_id: chat });
+    app.hub.send_all(&guardians, &Event::Guardian);
     Ok(Json(created))
 }
 
@@ -840,9 +857,11 @@ pub async fn add_members(
     body.check()?;
     let mut tx = app.db.begin().await?;
     lock_group(&mut tx, chat, &session, true).await?;
+    guardian::check_ready(&mut tx, session.user_id).await?;
     let users = find_users(&mut tx, &body.usernames).await?;
     safety::check_invites(&mut tx, session.user_id, &users).await?;
-    let added = insert_members(&mut tx, chat, &users).await?;
+    let (free, guardians) = guardian::ask_group(&mut tx, chat, session.user_id, &users).await?;
+    let added = insert_members(&mut tx, chat, &free).await?;
     if added > 0 {
         expire_groups(&mut tx, &[chat]).await?;
     }
@@ -852,6 +871,7 @@ pub async fn add_members(
     if added > 0 {
         app.hub.send_all(&others, &Event::Members { chat_id: chat });
     }
+    app.hub.send_all(&guardians, &Event::Guardian);
     Ok(Json(changed))
 }
 
@@ -882,6 +902,52 @@ pub async fn settle_group(db: &mut PgConnection, chat: Uuid) -> Result<bool> {
     .execute(db)
     .await?;
     Ok(true)
+}
+
+/// Trava a conversa até o fim da transação.
+pub async fn hold(db: &mut PgConnection, chat: Uuid) -> Result<()> {
+    sqlx::query("SELECT 1 FROM chats WHERE id = $1 FOR UPDATE")
+        .bind(chat)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Coloca no grupo quem o guardião aprovou. Devolve quem avisar.
+pub async fn admit(db: &mut PgConnection, chat: Uuid, user: Uuid) -> Result<Vec<(Uuid, Uuid)>> {
+    if insert_members(db, chat, &[user]).await? == 0 {
+        return Ok(vec![]);
+    }
+    expire_groups(db, &[chat]).await?;
+    let mut people = others(&mut *db, chat, user).await?;
+    people.push(user);
+    Ok(people.into_iter().map(|person| (person, chat)).collect())
+}
+
+/// Tira do grupo quem o guardião não aprova. Devolve quem avisar.
+pub async fn expel(db: &mut PgConnection, chat: Uuid, user: Uuid) -> Result<Vec<(Uuid, Uuid)>> {
+    let removed = sqlx::query("DELETE FROM chat_members WHERE chat_id = $1 AND user_id = $2")
+        .bind(chat)
+        .bind(user)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+    if removed == 0 {
+        return Ok(vec![]);
+    }
+    let mut people = vec![(user, chat)];
+    if settle_group(db, chat).await? {
+        expire_groups(db, &[chat]).await?;
+        purge(db, &[chat]).await?;
+        files::forget_member(db, chat, user).await?;
+        let left: Vec<Uuid> =
+            sqlx::query_scalar("SELECT user_id FROM chat_members WHERE chat_id = $1")
+                .bind(chat)
+                .fetch_all(db)
+                .await?;
+        people.extend(left.into_iter().map(|person| (person, chat)));
+    }
+    Ok(people)
 }
 
 /// Tira alguém do grupo, ou sai dele quando o id é o de quem pede.

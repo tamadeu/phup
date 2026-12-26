@@ -47,6 +47,12 @@ O que ela não cobre:
 
 O app repete a cópia uma vez por dia, quando está aberto, e oferece a restauração ao entrar em um aparelho novo.
 
+## Guardião
+
+Quem tem menos de 16 anos só conversa depois que um adulto se vincula à conta como guardião. Dos 16 aos 18, o vínculo é opcional. O guardião aprova cada contato e cada grupo, e pode mudar de ideia depois. Ele não lê as mensagens, que seguem cifradas de ponta a ponta, e não vê o nome dos grupos, que o servidor também não conhece.
+
+A regra depende da data de nascimento em `users.birth_date`. **Nada a preenche ainda**: falta a leitura do documento no cadastro. Enquanto ela estiver vazia, a conta funciona como antes.
+
 ## Servidor
 
 O login é por código de 6 números enviado por e-mail, sem senha. As mensagens entram por HTTP e saem por WebSocket.

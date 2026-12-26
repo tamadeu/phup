@@ -1691,3 +1691,220 @@ async fn chave_dos_gifs_so_para_quem_entrou(db: PgPool) {
     let (status, _) = server.call(Method::GET, "/gifs", "", Value::Null).await;
     assert_eq!(status, 401);
 }
+
+// Guardião
+
+/// O que a leitura do documento vai gravar.
+async fn set_age(db: &PgPool, person: &Person, years: i32) {
+    sqlx::query(
+        "UPDATE users SET birth_date = current_date - make_interval(years => $2) WHERE id = $1::uuid",
+    )
+    .bind(&person.id)
+    .bind(years)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+impl Server {
+    async fn link(&self, minor: &Person, guardian: &Person) -> (StatusCode, Value) {
+        let (status, body) = self.post("/guardian/code", &minor.token, json!({})).await;
+        assert_eq!(status, 200, "{body}");
+        let body = json!({ "code": body["code"], "responsible": true });
+        self.post("/wards", &guardian.token, body).await
+    }
+
+    async fn decide(&self, guardian: &Person, minor: &Person, index: usize, approved: bool) {
+        let approvals = self
+            .get(&format!("/wards/{}", minor.id), &guardian.token)
+            .await;
+        let id = approvals[index]["id"].as_str().unwrap();
+        let path = format!("/wards/{}/approvals/{id}", minor.id);
+        let (status, body) = self
+            .call(
+                Method::PUT,
+                &path,
+                &guardian.token,
+                json!({ "approved": approved }),
+            )
+            .await;
+        assert_eq!(status, 204, "{body}");
+    }
+
+    async fn try_chat(&self, from: &Person, username: &str) -> Value {
+        let body = json!({ "username": username });
+        self.post("/chats", &from.token, body).await.1["code"].clone()
+    }
+}
+
+#[sqlx::test]
+async fn menor_de_16_so_conversa_com_guardiao_e_contato_aprovado(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, beto) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("beto").await,
+    );
+    set_age(&db, &leo, 14).await;
+    assert_eq!(server.try_chat(&leo, "beto").await, "guardian_required");
+
+    // Só vira guardião quem comprovou ser adulto.
+    let (status, body) = server.link(&leo, &mae).await;
+    assert_eq!(
+        (status.as_u16(), &body["code"]),
+        (409, &json!("guardian_not_adult"))
+    );
+    set_age(&db, &mae, 40).await;
+    assert_eq!(server.link(&leo, &mae).await.0, 204);
+    let status = server.get("/guardian", &leo.token).await;
+    assert_eq!(status["guardian"]["username"], "mae");
+    assert_eq!(status["required"], true);
+
+    // Com o guardião, não precisa de aprovação.
+    server.chat(&leo, "mae").await;
+
+    // O pedido de antes do vínculo já espera a resposta.
+    let mut mae_ws = server.socket(&mae).await;
+    let mut beto_ws = server.socket(&beto).await;
+    assert_eq!(server.try_chat(&leo, "beto").await, "approval_pending");
+    assert_eq!(server.try_chat(&beto, "leo").await, "approval_pending");
+    let wards = server.get("/wards", &mae.token).await;
+    assert_eq!(wards[0]["pending"], 1);
+    server.decide(&mae, &leo, 0, true).await;
+    assert_eq!(mae_ws.next().await.unwrap()["type"], "guardian");
+    let event = beto_ws.next().await.unwrap();
+    assert_eq!(event["type"], "members");
+
+    let chat = server.chat(&leo, "beto").await;
+    assert_eq!(event["chat_id"], chat);
+    server.publish(&beto, &["p1"]).await;
+    assert_eq!(server.open(&leo, &chat, 1).await.0, 204);
+    server.say(&leo, &chat, 1, "oi").await;
+    server.say(&beto, &chat, 1, "oi, leo").await;
+
+    // Mudar de ideia para a conversa dos dois lados, sem contar a quem está do outro.
+    server.decide(&mae, &leo, 0, false).await;
+    let path = format!("/chats/{chat}/messages");
+    for (person, code) in [(&leo, "contact_refused"), (&beto, "contact_paused")] {
+        let (_, body) = server.post(&path, &person.token, message(1, "ei")).await;
+        assert_eq!(body["code"], code);
+    }
+    assert_eq!(server.try_chat(&beto, "leo").await, "approval_pending");
+}
+
+#[sqlx::test]
+async fn aprovacao_e_so_do_guardiao_do_adolescente(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, beto) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("beto").await,
+    );
+    set_age(&db, &leo, 14).await;
+    set_age(&db, &mae, 40).await;
+    set_age(&db, &beto, 40).await;
+    server.link(&leo, &mae).await;
+    server.try_chat(&beto, "leo").await;
+    let path = format!("/wards/{}", leo.id);
+    let approvals = server.get(&path, &mae.token).await;
+    assert_eq!(approvals[0]["people"][0]["username"], "beto");
+    let decision = format!("{path}/approvals/{}", approvals[0]["id"].as_str().unwrap());
+    for person in [&beto, &leo] {
+        let (status, _) = server
+            .call(Method::GET, &path, &person.token, Value::Null)
+            .await;
+        assert_eq!(status, 404);
+        let (status, _) = server
+            .call(
+                Method::PUT,
+                &decision,
+                &person.token,
+                json!({ "approved": true }),
+            )
+            .await;
+        assert_eq!(status, 404);
+    }
+
+    // O adolescente não desfaz o vínculo antes dos 16, nem troca de guardião.
+    let (status, _) = server
+        .call(Method::DELETE, "/guardian", &leo.token, Value::Null)
+        .await;
+    assert_eq!(status, 409);
+    let (status, _) = server.post("/guardian/code", &leo.token, json!({})).await;
+    assert_eq!(status, 409);
+    set_age(&db, &leo, 16).await;
+    let (status, _) = server
+        .call(Method::DELETE, "/guardian", &leo.token, Value::Null)
+        .await;
+    assert_eq!(status, 204);
+    server.chat(&leo, "beto").await;
+}
+
+#[sqlx::test]
+async fn grupo_espera_a_aprovacao_de_cada_guardiao(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, beto) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("beto").await,
+    );
+    server.person("caio").await;
+    set_age(&db, &leo, 14).await;
+    set_age(&db, &mae, 40).await;
+    server.link(&leo, &mae).await;
+
+    let members = async |chat: &str| {
+        let listed = server.get("/chats?groups=true", &beto.token).await;
+        let chats = listed.as_array().unwrap().clone();
+        let found = chats.iter().find(|c| c["id"] == chat).unwrap();
+        found["members"].as_array().unwrap().len()
+    };
+    let chat = server.group(&beto, &["leo", "caio"]).await;
+    assert_eq!(members(&chat).await, 2);
+    server.decide(&mae, &leo, 0, true).await;
+    assert_eq!(members(&chat).await, 3);
+    server.decide(&mae, &leo, 0, false).await;
+    assert_eq!(members(&chat).await, 2);
+
+    // Só com quem depende de aprovação, o grupo existe e espera.
+    let alone = server.group(&beto, &["leo"]).await;
+    assert_eq!(members(&alone).await, 1);
+
+    // O adolescente só leva para um grupo quem já foi aprovado.
+    let path = format!("/groups/{}", Uuid::new_v4());
+    let body = json!({ "usernames": ["mae", "beto"] });
+    let (_, refused) = server.call(Method::PUT, &path, &leo.token, body).await;
+    assert_eq!(refused["code"], "contact_not_approved");
+    server.group(&leo, &["mae"]).await;
+}
+
+#[sqlx::test]
+async fn dois_adolescentes_precisam_dos_dois_guardioes(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (leo, mae, bia, pai) = (
+        server.person("leo").await,
+        server.person("mae").await,
+        server.person("bia").await,
+        server.person("pai").await,
+    );
+    for (minor, adult) in [(&leo, &mae), (&bia, &pai)] {
+        set_age(&db, minor, 14).await;
+        set_age(&db, adult, 40).await;
+        server.link(minor, adult).await;
+    }
+    assert_eq!(server.try_chat(&leo, "bia").await, "approval_pending");
+    server.decide(&mae, &leo, 0, true).await;
+    assert_eq!(server.try_chat(&leo, "bia").await, "approval_pending");
+    server.decide(&pai, &bia, 0, true).await;
+    server.chat(&leo, "bia").await;
+
+    // Sem o guardião, a conta volta a esperar.
+    server
+        .call(Method::DELETE, "/account", &mae.token, Value::Null)
+        .await;
+    assert_eq!(server.try_chat(&leo, "bia").await, "guardian_required");
+    assert_eq!(
+        server.get("/guardian", &leo.token).await["guardian"],
+        Value::Null
+    );
+}

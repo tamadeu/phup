@@ -8,6 +8,7 @@ pub mod config;
 pub mod error;
 pub mod files;
 pub mod gifs;
+pub mod guardian;
 pub mod hub;
 pub mod keys;
 pub mod mail;
@@ -124,6 +125,17 @@ pub fn router(app: App) -> Router {
             "/v1/groups/{id}/members/{user}/admin",
             put(chats::make_admin),
         )
+        .route(
+            "/v1/guardian",
+            get(guardian::status).delete(guardian::leave),
+        )
+        .route("/v1/guardian/code", post(guardian::new_code))
+        .route("/v1/wards", get(guardian::wards).post(guardian::link))
+        .route(
+            "/v1/wards/{id}",
+            get(guardian::approvals).delete(guardian::release),
+        )
+        .route("/v1/wards/{id}/approvals/{approval}", put(guardian::decide))
         .route("/v1/ws", get(hub::connect))
         .route("/admin", get(panel::home))
         .route("/admin/{*path}", get(panel::file))

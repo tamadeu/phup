@@ -11,22 +11,49 @@ import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { post } from "@/lib/api"
 
+/** O tempo que o código vale, no servidor. */
+const VALID = 10 * 60_000
+const KEY = "entrada"
+
+/** O celular pode recarregar a página enquanto a pessoa procura o código no e-mail. */
+function waiting(): string | null {
+  try {
+    const { email, at } = JSON.parse(localStorage.getItem(KEY) ?? "{}")
+    return typeof email === "string" && Date.now() - at < VALID ? email : null
+  } catch {
+    return null
+  }
+}
+
+function remember(email: string | null) {
+  try {
+    if (email) localStorage.setItem(KEY, JSON.stringify({ email, at: Date.now() }))
+    else localStorage.removeItem(KEY)
+  } catch {
+    // Sem onde guardar, vale enquanto a página estiver aberta.
+  }
+}
+
 export function LoginPage() {
   const client = useQueryClient()
-  const [email, setEmail] = useState("")
+  const [email, setEmail] = useState(() => waiting() ?? "")
   const [code, setCode] = useState("")
-  const [sent, setSent] = useState(false)
+  const [sent, setSent] = useState(() => waiting() !== null)
 
   const ask = useMutation({
     mutationFn: () => post("/code", { email }),
     onSuccess: () => {
+      remember(email)
       setCode("")
       setSent(true)
     },
   })
   const enter = useMutation({
     mutationFn: (typed: string) => post("/login", { email, code: typed }),
-    onSuccess: () => client.resetQueries(),
+    onSuccess: () => {
+      remember(null)
+      return client.resetQueries()
+    },
     onError: () => setCode(""),
   })
   const error = sent ? enter.error : ask.error
@@ -69,7 +96,9 @@ export function LoginPage() {
               <Button
                 variant="ghost"
                 onClick={() => {
+                  remember(null)
                   enter.reset()
+                  ask.reset()
                   setSent(false)
                 }}
               >
@@ -96,6 +125,15 @@ export function LoginPage() {
               <Button type="submit" size="lg" disabled={ask.isPending}>
                 {ask.isPending && <Spinner />}
                 Receber código
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={(event) => {
+                  if (event.currentTarget.form?.reportValidity()) setSent(true)
+                }}
+              >
+                Já tenho um código
               </Button>
             </form>
           )}

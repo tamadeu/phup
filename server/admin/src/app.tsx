@@ -17,7 +17,14 @@ const OverviewPage = lazy(() => import("@/pages/overview").then((page) => ({ def
 
 export function App() {
   const client = useQueryClient()
-  const me = useQuery({ queryKey: ["me"], queryFn: () => get<{ email: string }>("/me"), staleTime: Infinity })
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: () => get<{ email: string }>("/me"),
+    staleTime: Infinity,
+    // Conferir de novo ao voltar à página recomeçaria a tela de entrada, bem quando a pessoa foi buscar o código.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
 
   // Se a sessão acabar no meio do uso, qualquer pedido recusado leva de volta à entrada.
   useEffect(

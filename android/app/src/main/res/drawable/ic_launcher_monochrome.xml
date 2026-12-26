@@ -1,0 +1,5 @@
+<!-- Uma cor só, para os ícones com tema do Android 13 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M53.2,30.6C59.9,30.6 63.2,33.9 65.8,39C75,41.5 80,48.2 80,56.6C80,68.4 70,75.1 54,75.1C50.6,75.1 47.7,74.7 44.8,74.1C41.4,76.8 37.2,78.4 32.6,78.4C34.7,75.9 35.5,73.4 35.5,70.9C30.5,67.5 28,62.5 28,56.6C28,48.2 33,41.5 41.4,39.4C43.9,33.9 47.3,30.6 53.2,30.6ZM38.2,56.5a6.4,6.4 0 0 1 12.8,0a2.2,2.2 0 0 1 -4.4,0a2,2 0 0 0 -4,0a2.2,2.2 0 0 1 -4.4,0zM57,56.5a6.4,6.4 0 0 1 12.8,0a2.2,2.2 0 0 1 -4.4,0a2,2 0 0 0 -4,0a2.2,2.2 0 0 1 -4.4,0z"/>
+</vector>

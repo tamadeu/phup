@@ -42,6 +42,10 @@ O que ela não cobre:
 - O servidor pode apagar o backup ou devolver um mais antigo, mas não abri-lo nem alterá-lo. A proteção depende da força da senha.
 - O projeto não passou por auditoria externa.
 
+## QR code
+
+Cada pessoa tem o seu em Você > Meu QR code. Ele leva só o endereço `https://phup.kobbo.com.br/u/usuario`. Lido dentro do app, já abre a conversa. Lido pela câmera do celular, abre essa página, que chama o app por `phup://u/usuario`; aí o app pergunta antes, porque qualquer site pode ter um endereço desses. Nos dois casos quem abre a conversa é o mesmo pedido de quando se digita o usuário, então a aprovação do guardião continua valendo.
+
 ## Backup
 
 É opcional e fica em Você > Backup. O histórico de texto é compactado e cifrado no aparelho com uma chave aleatória (AES-256-GCM). Essa chave vai junto, trancada por outra que sai da senha com Argon2id (64 MB, 3 passadas). O servidor guarda uma cópia por conta, de até 20 MB, e nunca recebe a senha: se ela for esquecida, a cópia não abre.

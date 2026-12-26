@@ -2,6 +2,8 @@
 <paths>
     <!-- A foto que a câmera está tirando agora. -->
     <cache-path name="camera" path="camera/" />
+    <!-- O QR code que a pessoa está compartilhando. -->
+    <cache-path name="qr" path="qr/" />
     <!-- Arquivos recebidos. Outro app só lê aquele que a pessoa mandou abrir. -->
     <files-path name="recebidos" path="." />
 </paths>

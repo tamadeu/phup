@@ -42,12 +42,7 @@ pub async fn update_me(
         ));
     }
     let username = normalize_username(&body.username);
-    let valid = (3..=20).contains(&username.len())
-        && username.starts_with(|c: char| c.is_ascii_lowercase())
-        && username
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if !valid {
+    if !valid_username(&username) {
         return Err(Error::invalid(
             "username_invalid",
             "Use de 3 a 20 letras sem acento, números ou _, começando por letra.",
@@ -70,6 +65,14 @@ pub async fn update_me(
         )),
         Err(e) => Err(e.into()),
     }
+}
+
+pub fn valid_username(username: &str) -> bool {
+    (3..=20).contains(&username.len())
+        && username.starts_with(|c: char| c.is_ascii_lowercase())
+        && username
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 pub fn normalize_username(raw: &str) -> String {

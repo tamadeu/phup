@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -99,6 +100,29 @@ fun PrivacyScreen(repository: ChatRepository, onBack: () -> Unit, onDeleteAccoun
                     request.error?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Missed, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                     }
+                }
+            }
+            repository.linkPreviews?.let { previews ->
+                val on by previews.enabled.collectAsStateWithLifecycle()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(CardShape)
+                        .background(PhupColors.Card)
+                        .toggleable(on, role = Role.Switch, onValueChange = previews::enable)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Prévia de links", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Quando você escreve um link, este aparelho abre a página para mostrar o título e a foto. O site vê seu endereço IP, e o Phup não fica sabendo do link.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PhupColors.Muted,
+                        )
+                    }
+                    Switch(on, onCheckedChange = null)
                 }
             }
             Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {

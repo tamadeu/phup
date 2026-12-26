@@ -84,6 +84,8 @@ fun HomeScreen(
     onGuardian: () -> Unit,
     onPrivacy: () -> Unit,
     onNewGroup: () -> Unit,
+    onMyCode: () -> Unit,
+    onScan: () -> Unit,
     onLogout: (() -> Unit)?,
     /** Sem id, cria uma lista; a conversa já entra marcada. */
     onEditList: (id: String?, chat: String?) -> Unit,
@@ -121,7 +123,7 @@ fun HomeScreen(
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, { onAlerts(null) }, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, { onAlerts(null) }, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -175,6 +177,10 @@ fun HomeScreen(
             onNewGroup = {
                 picking = false
                 onNewGroup()
+            },
+            onScan = {
+                picking = false
+                onScan()
             },
             startChat = if (tab == Tab.Chats && !repository.demo) repository::startChat else null,
             onStarted = {
@@ -531,6 +537,7 @@ private fun ContactPicker(
     self: Profile?,
     onSelf: () -> Unit,
     onNewGroup: () -> Unit,
+    onScan: () -> Unit,
     startChat: (suspend (String) -> String)?,
     onStarted: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -541,24 +548,8 @@ private fun ContactPicker(
         if (startChat != null) UsernameField(startChat, onStarted)
         LazyColumn {
             if (self != null) {
-                item(key = "grupo") {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClick = onNewGroup).padding(horizontal = 20.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(PhupColors.Soft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(PhupIcons.People, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(22.dp))
-                        }
-                        Column {
-                            Text("Novo grupo", style = MaterialTheme.typography.titleMedium)
-                            Text("Até 50 pessoas", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
-                        }
-                    }
-                }
+                item(key = "código") { PickerAction(PhupIcons.Code, "Ler QR code", "Abre a conversa com quem mostrar o código", onScan) }
+                item(key = "grupo") { PickerAction(PhupIcons.People, "Novo grupo", "Até 50 pessoas", onNewGroup) }
                 item(key = "você") {
                     Row(
                         Modifier.fillMaxWidth().clickable(onClick = onSelf).padding(horizontal = 20.dp, vertical = 8.dp),
@@ -583,6 +574,26 @@ private fun ContactPicker(
                     Text(contact.name, style = MaterialTheme.typography.titleMedium)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PickerAction(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(PhupColors.Soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(22.dp))
+        }
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
         }
     }
 }
@@ -669,6 +680,7 @@ private fun YouTab(
     onBackup: () -> Unit,
     onGuardian: () -> Unit,
     onPrivacy: () -> Unit,
+    onMyCode: () -> Unit,
     onAlerts: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
@@ -699,6 +711,7 @@ private fun YouTab(
         ) {
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                 if (onPhoto != null) Setting(PhupIcons.Camera, "Foto de perfil") { changingPhoto = true }
+                if (me.username != null) Setting(PhupIcons.Code, "Meu QR code", onClick = onMyCode)
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
                 Setting(PhupIcons.Bell, "Notificações", if (alerts.onlyFavorites) "Só favoritos" else "", onAlerts)

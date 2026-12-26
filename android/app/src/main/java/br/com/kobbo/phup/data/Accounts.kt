@@ -30,6 +30,7 @@ class Accounts(
     private val pushToken: StateFlow<String?>,
     private val network: StateFlow<Long>,
     private val scope: CoroutineScope,
+    private val linkPreviews: LinkPreviews,
 ) {
     private val preferences = context.getSharedPreferences("conta", Context.MODE_PRIVATE)
     private var token: String? = preferences.getString("token", null)
@@ -136,7 +137,7 @@ class Accounts(
         return AccountState.Ready(
             RemoteChatRepository(
                 account, user, deviceId, store, mediaFolder(user), foreground, pushToken, own, ::expire, network,
-                guardianship = Guardianship(account),
+                guardianship = Guardianship(account), linkPreviews = linkPreviews,
             ),
         )
     }

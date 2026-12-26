@@ -1724,6 +1724,22 @@ async fn revisor_entra_com_codigo_fixo_sem_email(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn pagina_do_qr_code(db: PgPool) {
+    let server = Server::start(db).await;
+    let open = |path: &str| {
+        let url = format!("http://{}/u/{path}", server.host);
+        server.http.get(url).send()
+    };
+    // Vale para qualquer usuário possível: a página não conta quem tem conta.
+    let page = open("Ana_1").await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.text().await.unwrap().contains("phup://u/ana_1\""));
+    for path in ["an", "1ana", "%3Cscript%3E", "ana%22"] {
+        assert_eq!(open(path).await.unwrap().status(), 404, "{path}");
+    }
+}
+
+#[sqlx::test]
 async fn paginas_publicas_abrem(db: PgPool) {
     let server = Server::start(db).await;
     for path in [

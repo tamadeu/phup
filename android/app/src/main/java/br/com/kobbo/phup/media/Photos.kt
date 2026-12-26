@@ -3,8 +3,12 @@ package br.com.kobbo.phup.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -17,7 +21,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
+import br.com.kobbo.phup.data.MAX_LINK_PICTURE
 import br.com.kobbo.phup.data.MAX_PORTRAIT
+import br.com.kobbo.phup.data.SmallPicture
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -31,6 +37,10 @@ import kotlinx.coroutines.withContext
 const val DOCUMENT_SIDE = 2400
 private const val QUALITY = 82
 private const val PORTRAIT_SIDE = 320
+private const val LINK_SIDE = 480
+
+/** Menor que isto, é um ícone ou um ponto invisível de contagem de visitas. */
+private const val LINK_MINIMUM = 64
 
 actual fun deleteFile(path: String) {
     File(path).delete()
@@ -62,6 +72,26 @@ actual suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispat
     generateSequence(85) { it - 10 }.takeWhile { it > 0 }
         .map { quality -> ByteArrayOutputStream().also { square.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray() }
         .firstOrNull { it.size <= MAX_PORTRAIT }
+}
+
+/** A foto de uma prévia de link, pequena o bastante para ir dentro da mensagem. */
+fun toLinkPicture(bytes: ByteArray): SmallPicture? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (min(bounds.outWidth, bounds.outHeight) < LINK_MINIMUM) return null
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, LINK_SIDE) }
+    val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val scale = (LINK_SIDE.toFloat() / max(source.width, source.height)).coerceAtMost(1f)
+    val picture = Bitmap.createBitmap(scaled(source.width, scale), scaled(source.height, scale), Bitmap.Config.ARGB_8888)
+    // O JPEG não tem transparência, e sem o fundo um logotipo ficaria sobre preto.
+    Canvas(picture).apply {
+        drawColor(Color.WHITE)
+        drawBitmap(source, null, Rect(0, 0, picture.width, picture.height), Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+    return generateSequence(80) { it - 10 }.takeWhile { it > 0 }
+        .map { quality -> ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray() }
+        .firstOrNull { it.size <= MAX_LINK_PICTURE }
+        ?.let { SmallPicture(it, picture.width, picture.height) }
 }
 
 private fun decode(context: Context, uri: Uri, side: Int): Bitmap {

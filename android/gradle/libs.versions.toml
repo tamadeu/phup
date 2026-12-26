@@ -17,6 +17,9 @@ okhttp = "4.12.0"
 jna = "5.17.0"
 webrtc = "150.7871.01"
 maplibre = "12.3.1"
+camera = "1.5.2"
+zxing = "3.5.4"
+qrcode = "4.5.0"
 firebaseMessaging = "25.0.0"
 junit = "4.13.2"
 
@@ -44,6 +47,11 @@ firebase-messaging = { module = "com.google.firebase:firebase-messaging", versio
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
 maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
+zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
+qrcode = { module = "io.github.g0dkar:qrcode-kotlin", version.ref = "qrcode" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }

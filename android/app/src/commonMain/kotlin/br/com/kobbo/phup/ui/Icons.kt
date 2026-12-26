@@ -47,6 +47,7 @@ object PhupIcons {
     val Copy = icon("M9 9h11v11H9zM5 15H4V4h11v1")
     val Trash = icon("M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5")
     val File = icon("M6 3h8l5 5v13H6zM14 3v5h5")
+    val Link = icon("M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1.500 1.500M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500")
     val Smile = icon("M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM8 14c1.500 3 6.500 3 8 0M9 9.500v.1M15 9.500v.1")
     val Keyboard = icon("M3 6h18v12H3zM7 10v.1M11 10v.1M15 10v.1M8 14.500h8")
     val Erase = icon("M9 5h12v14H9l-6-7zM12.500 9.500l5 5M17.500 9.500l-5 5")
@@ -67,6 +68,7 @@ object PhupIcons {
     val StarFilled = icon(STAR, filled = true)
     val Palette = icon("M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.6-1.500 .5-2.500 2-2.500H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11.500v.1M10.500 7.500v.1M15 8v.1")
     val Storage = icon("M4 7c0-4 16-4 16 0v10c0 4-16 4-16 0zM4 7c0 4 16 4 16 0M4 12c0 4 16 4 16 0")
+    val Code = icon("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500M20 14v.1M14 20v.1M17.500 20H20v-2.500")
     val Help = icon("M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7 .3-1 .9-1 1.700M12 16.500v.1M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z")
 
     private fun icon(path: String, filled: Boolean = false): ImageVector =

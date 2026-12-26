@@ -67,6 +67,8 @@ private fun Screens() {
         onGuardian = { platform.notReady() },
         onPrivacy = { platform.notReady() },
         onNewGroup = { platform.notReady() },
+        onMyCode = { platform.notReady() },
+        onScan = { platform.notReady() },
         onLogout = null,
         onEditList = { _, _ -> platform.notReady() },
         onOpenMoment = { moment = it },

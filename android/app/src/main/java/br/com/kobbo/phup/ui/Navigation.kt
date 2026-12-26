@@ -3,6 +3,7 @@ package br.com.kobbo.phup.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -18,6 +19,7 @@ fun PhupNavigation(
     repository: ChatRepository,
     settings: ThemeSettings,
     requestedChat: MutableStateFlow<String?>,
+    requestedPerson: MutableStateFlow<String?>,
     onLogout: (() -> Unit)?,
     onDeleteAccount: (suspend () -> Unit)?,
 ) {
@@ -44,6 +46,8 @@ fun PhupNavigation(
                 onGuardian = { nav.navigate("guardian") { launchSingleTop = true } },
                 onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
+                onMyCode = { nav.navigate("code") { launchSingleTop = true } },
+                onScan = { nav.navigate("scan") { launchSingleTop = true } },
                 onLogout = onLogout,
                 onEditList = { id, chat -> nav.navigate("list/${id ?: "nova"}?chat=${chat ?: "-"}") { launchSingleTop = true } },
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
@@ -57,6 +61,13 @@ fun PhupNavigation(
                 entry.arguments?.getString("chat")?.takeIf { it != "-" },
                 nav::popBackStack,
             )
+        }
+        composable("code") {
+            val me by repository.me.collectAsStateWithLifecycle()
+            MyCodeScreen(me, nav::popBackStack) { nav.navigate("scan") { launchSingleTop = true } }
+        }
+        composable("scan") {
+            ScanScreen(repository::startChat, nav::popBackStack) { nav.navigate("chat/$it") { popUpTo("home") } }
         }
         composable("alerts") { AlertsScreen(repository, nav::popBackStack, openAlerts) }
         composable("alerts/{id}") { entry ->
@@ -148,6 +159,16 @@ fun PhupNavigation(
     val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(guardian?.needsGuardian) {
         if (guardian?.needsGuardian == true) nav.navigate("guardian") { launchSingleTop = true }
+    }
+
+    val person by requestedPerson.collectAsStateWithLifecycle()
+    person?.takeIf { !repository.demo }?.let { username ->
+        key(username) {
+            OpenPersonDialog(username, repository::startChat, onDismiss = { requestedPerson.value = null }) {
+                requestedPerson.value = null
+                nav.navigate("chat/$it") { popUpTo("home") }
+            }
+        }
     }
 
     // Depois do NavHost, que precisa existir para a navegação funcionar.

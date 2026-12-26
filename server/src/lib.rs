@@ -61,6 +61,7 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/", get(web::home))
+        .route("/u/{username}", get(web::person))
         .route("/privacidade", get(web::privacy))
         .route("/termos", get(web::terms))
         .route("/seguranca-infantil", get(web::child_safety))

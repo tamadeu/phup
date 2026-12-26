@@ -1,0 +1,59 @@
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+/home/runner/.local/lib/python3.14/site-packages/aiortc/codecs/vpx.py:237: UnusedOptionWarning: The libvpx encoder did not use these options: {'partitions': '0'}
+  for package in self.codec.encode(frame):
+Task exception was never retrieved
+future: <Task finished name='Task-8' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+Task exception was never retrieved
+future: <Task finished name='Task-9' coro=<Rtc.__init__.<locals>.mk.<locals>.tr.<locals>.eat() done, defined at /home/runner/work/phup/phup/.ci/shots.py:139> exception=MediaStreamError()>
+Traceback (most recent call last):
+  File "/home/runner/work/phup/phup/.ci/shots.py", line 141, in eat
+    f=await t.recv()
+      ^^^^^^^^^^^^^^
+  File "/home/runner/.local/lib/python3.14/site-packages/aiortc/rtcrtpreceiver.py", line 279, in recv
+    raise MediaStreamError
+aiortc.mediastreams.MediaStreamError
+b'Performing Streamed Install\nSuccess\n'
+BIA [(None, 'historico importante', None)]
+CONECTOU em 0.8s ['connecting', 'connected']
+1-fora ['.NexusLauncherActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+2-app ['.MainActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}']
+toque em Em chamada c 540 194 [0,0][1080,224]
+3-toque ['.call.CallActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+4-depois ['.call.CallActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+--------- beginning of system
+12-26 02:21:07.265   559  1470 W WindowManager: Cannot find window which accessibility connection is added to
+12-26 02:21:08.286   559  1085 W WindowManager: Cannot find window which accessibility connection is added to
+12-26 02:21:09.189   559  1998 I ActivityTaskManager: START u0 {flg=0x30000000 cmp=br.com.kobbo.phup/.call.CallActivity} with LAUNCH_SINGLE_INSTANCE from uid 10209 (BAL_ALLOW_VISIBLE_WINDOW) result code=3
+12-26 02:21:09.201   559  1998 W WindowManager: applyWithNextDraw with mSyncState=1, Window{6f79d4c u0 br.com.kobbo.phup/br.com.kobbo.phup.call.CallActivity}, com.android.server.wm.Task.setMainWindowSizeChangeTransaction:4585 com.android.server.wm.Task.setMainWindowSizeChangeTransaction:4567 com.android.server.wm.WindowOrganizerController.applyTaskChanges:852 com.android.server.wm.WindowOrganizerController.applyWindowContainerChange:2049 com.android.server.wm.WindowOrganizerController.applyTransaction:700 com.android.server.wm.WindowOrganizerController.applyTransaction:579 com.android.server.wm.WindowOrganizerController.applyTransaction:596 com.android.server.wm.WindowOrganizerController.lambda$startTransition$3:333 
+12-26 02:21:09.944   559  1991 W WindowManager: Failed looking up window session=Session{6efe08f 914:u0a10181} callers=com.android.server.wm.WindowManagerService.removeClientToken:2058 com.android.server.wm.Session.remove:274 android.view.IWindowSession$Stub.onTransact:685 
+12-26 02:21:09.989   559  1991 W ActivityTaskManager: Set invisible without transition ActivityRecord{38c3688 u0 br.com.kobbo.phup/.MainActivity t8}
+
+5-fora ['.NexusLauncherActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=pinned translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+('Em chamada com Bia Nogueira. Toque para voltar.', '[0,0][1080,224]')
+('Bia Nogueira', '[235,242][465,289]')
+('As mensagens são criptografadas de ponta a ponta. Só você e Bia Nogueira conseguem ler.', '[146,1653][934,1779]')
+toque em Bia Nogueira 371 670 [252,623][491,680]
+7-pelo-aviso ['.call.CallActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+8-fim ['.call.CallActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+--------- beginning of system
+12-26 02:22:10.504   559  1991 I ActivityTaskManager: START u0 {flg=0x30000000 cmp=br.com.kobbo.phup/.call.CallActivity} with LAUNCH_SINGLE_INSTANCE from uid 10209 (realCallingUid=10181) (BAL_ALLOW_VISIBLE_WINDOW) result code=3
+12-26 02:22:12.895   559  1702 W ActivityTaskManager: Set invisible without transition ActivityRecord{8ad5227 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}
+
+9-apagou-e-acendeu ['.call.CallActivity'] ['* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}', '* Task{97c656d #9 type=standard A=10209:.chamada U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}', '* Task{19a9607 #8 type=standard A=10209:br.com.kobbo.phup U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}']
+5.5 imagens/s (360, 640) som 211 ['{"camera":true}']

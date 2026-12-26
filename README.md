@@ -208,11 +208,11 @@ Um código só para os dois celulares, com Compose Multiplatform. Em `android/ap
 - `main`: o que só existe no Android.
 - `iosMain`: o que só existe no iPhone. A entrada em Swift e o projeto do Xcode ficam em `ios/`.
 
-Por enquanto o app do iPhone abre com dados fictícios. Em um Mac com Xcode 26, Rust e Java 17:
+O app do iPhone entra na conta e conversa. Ainda faltam nele câmera e galeria, arquivos, agenda, localização, stickers, chamadas e avisos com o app fechado. Em um Mac com Xcode 26, Rust e Java 17:
 
 ```sh
 ios/crypto.sh
 cd ios && brew install xcodegen && xcodegen && open Phup.xcodeproj
 ```
 
-Sem Mac, o workflow "iPhone" compila, roda os testes de criptografia em Swift e guarda uma foto do app aberto no simulador.
+Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto.

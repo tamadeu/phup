@@ -9,7 +9,7 @@ struct PhupMain: App {
         IosCryptoKt.useCrypto(crypto: Criptografia())
         // Nos testes, outro servidor pode ser pedido ao abrir o app. Vazio, ele mostra dados fictícios.
         let server = ProcessInfo.processInfo.environment["PHUP_SERVIDOR"] ?? Bundle.main.object(forInfoDictionaryKey: "PhupServidor") as? String
-        phone = PhupPhone(server: server)
+        phone = PhupPhone(server: server, folder: nil)
     }
 
     var body: some Scene {

@@ -15,6 +15,7 @@ import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.data.IosAccountStorage
+import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.UrlSessionTransport
 import br.com.kobbo.phup.ui.LoginScreen
 import br.com.kobbo.phup.ui.Notices
@@ -35,15 +36,19 @@ import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIViewController
 
-/** Tudo o que vive enquanto o app está aberto. Sem [server], ele abre com dados fictícios. */
-class PhupPhone(server: String?) {
+/**
+ * Tudo o que vive enquanto o app está aberto. Sem [server], ele abre com dados fictícios.
+ * Com [folder], a conta fica separada da que o app usa: os testes põem duas pessoas para conversar.
+ */
+class PhupPhone(server: String?, folder: String? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val visible = MutableStateFlow(true)
     internal val theme = ThemeSettings(Preferences("aparencia"))
     internal val demo by lazy { FakeChatRepository(scope) }
-    internal val accounts = server?.takeIf { it.isNotEmpty() }?.let {
+    val accounts: Accounts? = server?.takeIf { it.isNotEmpty() }?.let {
         Accounts(
-            IosAccountStorage(), HttpApi(it.trimEnd('/'), UrlSessionTransport()), visible,
+            if (folder == null) IosAccountStorage() else IosAccountStorage(LocalFile(folder)),
+            HttpApi(it.trimEnd('/'), UrlSessionTransport()), visible,
             pushToken = MutableStateFlow(null), network = MutableStateFlow(0), scope = scope, linkPreviews = null,
         )
     }

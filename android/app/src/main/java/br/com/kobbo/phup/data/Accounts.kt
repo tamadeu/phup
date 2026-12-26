@@ -48,6 +48,9 @@ class Accounts(
         remember(login.user)
     }
 
+    /** Para confirmar a idade antes de a conta ter um perfil. */
+    fun guardianship(): Guardianship? = token?.let { Guardianship(api.withToken(it)) }
+
     suspend fun updateProfile(name: String, username: String) {
         val token = token ?: return
         try {
@@ -129,8 +132,12 @@ class Accounts(
         val own = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         accountScope = own
         val store = SqliteChatStore(context, user.id)
+        val account = api.withToken(token)
         return AccountState.Ready(
-            RemoteChatRepository(api.withToken(token), user, deviceId, store, mediaFolder(user), foreground, pushToken, own, ::expire, network),
+            RemoteChatRepository(
+                account, user, deviceId, store, mediaFolder(user), foreground, pushToken, own, ::expire, network,
+                guardianship = Guardianship(account),
+            ),
         )
     }
 }

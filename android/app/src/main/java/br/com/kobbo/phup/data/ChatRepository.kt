@@ -16,6 +16,9 @@ class CallSignal(val chatId: String, val step: CallStep, val note: CallNote, /**
 interface ChatRepository {
     /** Dados fictícios: libera as telas que ainda não têm servidor. */
     val demo: Boolean
+
+    /** Idade e guardião. `null` na demonstração. */
+    val guardianship: Guardianship?
     val me: StateFlow<Profile>
     val chats: StateFlow<List<Chat>>
 

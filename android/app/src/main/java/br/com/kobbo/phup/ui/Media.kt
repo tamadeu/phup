@@ -82,6 +82,7 @@ import br.com.kobbo.phup.media.MovingPicture
 import br.com.kobbo.phup.media.importPhoto
 import br.com.kobbo.phup.media.importPicture
 import br.com.kobbo.phup.media.rememberPhoto
+import br.com.kobbo.phup.media.PHOTO_SIDE
 import br.com.kobbo.phup.media.rememberSavePhoto
 import br.com.kobbo.phup.media.toPortrait
 import java.io.File
@@ -99,6 +100,8 @@ fun PhotoSourceSheet(
     more: @Composable () -> Unit = {},
     /** Entrega GIFs como estão, em vez de só o primeiro quadro. */
     gifs: Boolean = false,
+    /** O lado maior da foto entregue, em pontos. */
+    side: Int = PHOTO_SIDE,
     onPhoto: (FileDraft) -> Unit,
 ) {
     val context = LocalContext.current
@@ -108,7 +111,7 @@ fun PhotoSourceSheet(
 
     fun use(uri: Uri, after: () -> Unit = {}) {
         scope.launch {
-            val photo = if (gifs) importPicture(context, uri, stickers = false) else importPhoto(context, uri)?.let { Result.success(it) }
+            val photo = if (gifs) importPicture(context, uri, stickers = false) else importPhoto(context, uri, side)?.let { Result.success(it) }
             after()
             val problem = if (photo == null) "Não foi possível abrir a foto" else photo.exceptionOrNull()?.message
             if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show() else onPhoto(photo!!.getOrThrow())

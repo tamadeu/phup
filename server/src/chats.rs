@@ -192,7 +192,7 @@ pub async fn create(
     if let Some((guardians, error)) = guardian::ask_contact(&mut tx, session.user_id, peer).await? {
         // O pedido fica registrado, mesmo sem a conversa abrir.
         tx.commit().await?;
-        app.hub.send_all(&guardians, &Event::Guardian);
+        guardian::alert(&app, guardians);
         return Err(error);
     }
     let chat = open_pair(&mut tx, session.user_id, peer).await?;
@@ -815,7 +815,7 @@ pub async fn create_group(
     let others = others(&mut *tx, chat, session.user_id).await?;
     tx.commit().await?;
     app.hub.send_all(&others, &Event::Members { chat_id: chat });
-    app.hub.send_all(&guardians, &Event::Guardian);
+    guardian::alert(&app, guardians);
     Ok(Json(created))
 }
 
@@ -871,7 +871,7 @@ pub async fn add_members(
     if added > 0 {
         app.hub.send_all(&others, &Event::Members { chat_id: chat });
     }
-    app.hub.send_all(&guardians, &Event::Guardian);
+    guardian::alert(&app, guardians);
     Ok(Json(changed))
 }
 

@@ -19,6 +19,7 @@ use crate::{
     chats,
     error::{Error, Result},
     hub::Event,
+    push,
     users::User,
 };
 
@@ -218,6 +219,16 @@ pub async fn ask_group(
     Ok((free, guardians))
 }
 
+/// Conta aos guardiões que há um pedido novo, mesmo com o app deles fechado.
+pub fn alert(app: &App, mut guardians: Vec<Uuid>) {
+    guardians.sort();
+    guardians.dedup();
+    app.hub.send_all(&guardians, &Event::Guardian);
+    for guardian in guardians {
+        push::notify_guardian(app, guardian);
+    }
+}
+
 /// O grupo criado pelo próprio adolescente aparece para o guardião, que pode tirá-lo de lá.
 pub async fn own_group(db: &mut PgConnection, chat: Uuid, user: Uuid) -> Result<()> {
     sqlx::query(&format!(
@@ -268,6 +279,9 @@ pub struct Status {
     required: bool,
     #[sqlx(skip)]
     guardian: Option<User>,
+    /// Dá para confirmar a idade com um documento.
+    #[sqlx(skip)]
+    documents: bool,
 }
 
 pub async fn status(State(app): State<App>, session: Session) -> Result<Json<Status>> {
@@ -287,6 +301,7 @@ pub async fn status(State(app): State<App>, session: Session) -> Result<Json<Sta
     .bind(session.user_id)
     .fetch_optional(&app.db)
     .await?;
+    status.documents = app.documents.is_some();
     Ok(Json(status))
 }
 

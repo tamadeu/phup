@@ -1,6 +1,8 @@
 package br.com.kobbo.phup
 
 import br.com.kobbo.phup.data.ApiException
+import br.com.kobbo.phup.data.ApiJson
+import br.com.kobbo.phup.data.EventDto
 import br.com.kobbo.phup.data.HttpApi
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -66,5 +68,26 @@ class HttpApiTest {
                 assertTrue(server.takeRequest().path!!.endsWith("/chats/c/messages"))
             }
         }
+    }
+
+    @Test
+    fun `manda o documento e le o guardiao e os pedidos`() = MockWebServer().use { server ->
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(MockResponse().setBody("""{"verified":true,"adult":false,"required":true,"guardian":{"id":"m","username":"mae","name":"Marta"},"documents":true}"""))
+        server.enqueue(MockResponse().setBody("""[{"id":"p","status":"pending","created_at":1,"group":false,"people":[{"id":"b","username":"beto","name":"Beto"}],"asked_by":null}]"""))
+        val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpClient(), "token")
+        runBlocking {
+            api.sendDocument(byteArrayOf(1, 2, 3), null)
+            val sent = server.takeRequest()
+            assertEquals("/v1/age", sent.path)
+            assertEquals("""{"front":"AQID"}""", sent.body.readUtf8())
+            assertEquals("Marta", api.guardian().guardian?.name)
+            assertTrue(api.approvals("l").single().pending)
+        }
+    }
+
+    @Test
+    fun `entende o aviso do guardiao`() {
+        assertEquals(EventDto.Guardian, ApiJson.decodeFromString<EventDto>("""{"type":"guardian"}"""))
     }
 }

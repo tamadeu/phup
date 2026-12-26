@@ -1760,6 +1760,15 @@ async fn menor_de_16_so_conversa_com_guardiao_e_contato_aprovado(db: PgPool) {
     let status = server.get("/guardian", &leo.token).await;
     assert_eq!(status["guardian"]["username"], "mae");
     assert_eq!(status["required"], true);
+    assert_eq!(status["documents"], true);
+    let (_, _) = server
+        .call(
+            Method::PUT,
+            "/push",
+            &mae.token,
+            json!({ "token": "celular-da-mae" }),
+        )
+        .await;
 
     // Com o guardião, não precisa de aprovação.
     server.chat(&leo, "mae").await;
@@ -1791,6 +1800,15 @@ async fn menor_de_16_so_conversa_com_guardiao_e_contato_aprovado(db: PgPool) {
         assert_eq!(body["code"], code);
     }
     assert_eq!(server.try_chat(&beto, "leo").await, "approval_pending");
+
+    // O celular do guardião é avisado uma vez por pedido novo.
+    let eva = server.person("eva").await;
+    server.pushes.lock().unwrap().clear();
+    for _ in 0..2 {
+        assert_eq!(server.try_chat(&eva, "leo").await, "approval_pending");
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(*server.pushes.lock().unwrap(), ["celular-da-mae"]);
 }
 
 #[sqlx::test]

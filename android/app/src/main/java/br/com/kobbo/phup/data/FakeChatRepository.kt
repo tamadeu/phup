@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override val demo = true
+    override val guardianship = null
     override val me = MutableStateFlow(Profile("Talles", null, R.drawable.avatar_eu))
 
     private val nextId = AtomicLong(1)

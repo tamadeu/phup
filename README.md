@@ -20,6 +20,7 @@ App de conversas da Kobbo.
 - A prévia de um link é montada pelo aparelho de quem manda e vai dentro da mensagem cifrada. O servidor não vê o link, e quem recebe não visita a página. O site conhece o endereço IP de quem escreveu o link, e dá para desligar isso em Você > Privacidade.
 - Um contato da agenda vai com o nome e o número que a pessoa escolheu, e nada mais.
 - Conversas fixadas, listas e vínculos com contatos do celular ficam só no aparelho e no backup cifrado. O app não pede a permissão de ler a agenda: o Android entrega só o contato escolhido, e o app copia só o nome.
+- Favoritos, conversas silenciadas e avisos personalizados também ficam só no aparelho e no backup cifrado, menos os sons, que são de cada celular. O servidor acorda o aparelho do mesmo jeito, e é o app que decide se avisa.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
@@ -166,6 +167,8 @@ Não há senha guardada: o Google confere que o pedido vem da `main` deste repos
 ### Android
 
 O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado no nosso servidor e o abre no aparelho. O Google sabe que chegou algo e quando.
+
+Uma conversa que não avisa ainda conta em um aviso único, sem som e sem ícone na barra. Ele existe porque o Firebase [passa a atrasar as mensagens](https://firebase.google.com/docs/cloud-messaging/android-message-priority) de um aparelho em que elas não resultam em avisos, e isso atrasaria também as chamadas e os favoritos.
 
 1. No [console do Firebase](https://console.firebase.google.com), crie um projeto e adicione um app Android com o pacote `br.com.kobbo.phup`.
 2. Baixe o `google-services.json` e coloque em `android/app/`. Ele identifica o projeto e pode ir para o repositório.

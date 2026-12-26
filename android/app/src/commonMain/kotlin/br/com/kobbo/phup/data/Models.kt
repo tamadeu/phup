@@ -172,6 +172,8 @@ data class Chat(
     /** Só em grupos de verdade; os da demonstração não têm participantes. */
     val group: GroupInfo? = null,
     val pinned: Boolean = false,
+    val favorite: Boolean = false,
+    val alerts: ChatAlerts = ChatAlerts(),
 ) {
     val preview: String
         get() {

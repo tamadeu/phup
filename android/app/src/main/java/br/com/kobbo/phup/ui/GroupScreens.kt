@@ -164,6 +164,7 @@ fun GroupInfoScreen(
     repository: ChatRepository,
     chatId: String,
     onBack: () -> Unit,
+    onAlerts: () -> Unit,
     onAdd: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
@@ -208,6 +209,10 @@ fun GroupInfoScreen(
             if (!group.left) {
                 Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                     ActionRow(PhupIcons.Camera, "Foto do grupo") { changingPhoto = true }
+                    ActionRow(if (chat.favorite) PhupIcons.StarFilled else PhupIcons.Star, if (chat.favorite) "Tirar dos favoritos" else "Favoritar") {
+                        repository.setFavorite(chatId, !chat.favorite)
+                    }
+                    ActionRow(PhupIcons.Bell, "Notificações", onClick = onAlerts)
                 }
             }
             Column {

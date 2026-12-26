@@ -76,7 +76,7 @@ class BackupMessage(
 fun StoredChat.toBackup() = BackupChat(
     copy(
         groups = emptyMap(), candidate = null, needsGroup = true, broken = false, sentInGroup = 0,
-        photoSent = emptyMap(), groupPhotoSent = emptyMap(),
+        photoSent = emptyMap(), groupPhotoSent = emptyMap(), alerts = alerts.forBackup(),
     ),
     messages.filter { !it.kind.isSilent || it.kind == Kind.Hidden }.map {
         BackupMessage(

@@ -280,6 +280,8 @@ data class StoredChat(
     val pinnedAt: Long = 0,
     /** Só em conversas a dois. */
     val phone: PhoneContact? = null,
+    val favorite: Boolean = false,
+    val alerts: ChatAlerts = ChatAlerts(),
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF

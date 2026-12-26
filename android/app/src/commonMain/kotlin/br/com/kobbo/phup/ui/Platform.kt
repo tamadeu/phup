@@ -1,6 +1,7 @@
 package br.com.kobbo.phup.ui
 
 import androidx.compose.runtime.Composable
+import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.PHOTO_SIDE
@@ -33,6 +34,13 @@ fun invitation(username: String?): String {
 
 @Composable
 expect fun rememberPlatform(): Platform
+
+/**
+ * Abre a lista de sons do celular com o atual marcado e entrega o escolhido, ou `null` para o de sempre.
+ * O resultado é `null` onde o sistema não oferece essa lista.
+ */
+@Composable
+expect fun rememberSoundPicker(ringtone: Boolean, onPick: (AlertSound?) -> Unit): ((current: AlertSound?) -> Unit)?
 
 /** As barras do sistema por cima do app, com ícones que combinam com [palette]. */
 @Composable

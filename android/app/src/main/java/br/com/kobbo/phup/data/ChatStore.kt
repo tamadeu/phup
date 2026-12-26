@@ -18,6 +18,7 @@ class Snapshot(
     val moments: StoredMoments,
     val scheduled: List<StoredScheduled>,
     val lists: List<ChatList>,
+    val alerts: AlertSettings,
 )
 
 /**
@@ -38,6 +39,7 @@ interface ChatStore {
     fun saveMoments(moments: StoredMoments)
     fun saveScheduled(scheduled: List<StoredScheduled>)
     fun saveLists(lists: List<ChatList>)
+    fun saveAlerts(alerts: AlertSettings)
 }
 
 class SqliteChatStore(context: Context, userId: String) : ChatStore {
@@ -88,6 +90,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
             moments = meta["moments"]?.let { ApiJson.decodeFromString<StoredMoments>(it) } ?: StoredMoments(),
             scheduled = meta["scheduled"]?.let { ApiJson.decodeFromString<List<StoredScheduled>>(it) }.orEmpty(),
             lists = meta["lists"]?.let { ApiJson.decodeFromString<List<ChatList>>(it) }.orEmpty(),
+            alerts = meta["alerts"]?.let { ApiJson.decodeFromString<AlertSettings>(it) } ?: AlertSettings(),
         )
     }
 
@@ -97,7 +100,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
     override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<Change>) = transaction { db ->
         db.delete("crypto", null, null)
         db.delete("messages", null, null)
-        db.delete("meta", "key NOT IN ('photos', 'backup', 'moments', 'scheduled', 'lists')", null)
+        db.delete("meta", "key NOT IN ('photos', 'backup', 'moments', 'scheduled', 'lists', 'alerts')", null)
         write(db, emptyList(), chats, crypto)
         setMeta(db, "device_id", deviceId)
     }
@@ -112,6 +115,8 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
         transaction { setMeta(it, "scheduled", ApiJson.encodeToString(scheduled)) }
 
     override fun saveLists(lists: List<ChatList>) = transaction { setMeta(it, "lists", ApiJson.encodeToString(lists)) }
+
+    override fun saveAlerts(alerts: AlertSettings) = transaction { setMeta(it, "alerts", ApiJson.encodeToString(alerts)) }
 
     override fun savePhotos(photos: Map<String, StoredPhoto>) =
         transaction { setMeta(it, "photos", ApiJson.encodeToString(photos)) }

@@ -18,6 +18,7 @@ App de conversas da Kobbo.
 - A localização em tempo real começa com uma mensagem cifrada, que leva uma chave própria. As posições seguintes não são mensagens: cada uma substitui a anterior no servidor, cifrada com essa chave, e some depois do prazo. O caminho percorrido não fica guardado.
 - Stickers e GIFs da galeria ou do teclado vão como as fotos. Um GIF da busca é diferente: o Klipy exige que cada aparelho o carregue direto dele, então a mensagem cifrada leva só o endereço, e quem abre a conversa mostra o próprio IP ao Klipy. O app recusa endereços de qualquer outro lugar.
 - Conversas fixadas, listas e vínculos com contatos do celular ficam só no aparelho e no backup cifrado. O app não pede a permissão de ler a agenda: o Android entrega só o contato escolhido, e o app copia só o nome.
+- Favoritos, conversas silenciadas e avisos personalizados também ficam só no aparelho e no backup cifrado, menos os sons, que são de cada celular. O servidor acorda o aparelho do mesmo jeito, e é o app que decide se avisa.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
 - Respostas e reações também são mensagens cifradas. A mensagem agendada espera no aparelho, que a cifra e envia na hora marcada: o servidor não sabe que ela existe, e por isso o celular precisa estar ligado e com internet.
@@ -164,6 +165,8 @@ Não há senha guardada: o Google confere que o pedido vem da `main` deste repos
 ### Android
 
 O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado no nosso servidor e o abre no aparelho. O Google sabe que chegou algo e quando.
+
+Uma conversa que não avisa ainda conta em um aviso único, sem som e sem ícone na barra. Ele existe porque o Firebase [passa a atrasar as mensagens](https://firebase.google.com/docs/cloud-messaging/android-message-priority) de um aparelho em que elas não resultam em avisos, e isso atrasaria também as chamadas e os favoritos.
 
 1. No [console do Firebase](https://console.firebase.google.com), crie um projeto e adicione um app Android com o pacote `br.com.kobbo.phup`.
 2. Baixe o `google-services.json` e coloque em `android/app/`. Ele identifica o projeto e pode ir para o repositório.

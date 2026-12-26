@@ -17,6 +17,7 @@ th, td { text-align: left; vertical-align: top; padding: 10px 10px 10px 0; borde
 label { display: block; margin-bottom: 6px; font-weight: 600; }
 input { width: 100%; padding: 12px 14px; font: inherit; border: 1px solid #7f95b0; border-radius: 12px; background: #fff; }
 button { width: 100%; margin-top: 12px; padding: 13px; font: inherit; font-weight: 700; color: #fff; background: var(--blue); border: 0; border-radius: 99px; cursor: pointer; }
+.button { display: block; padding: 13px; font-weight: 700; text-align: center; text-decoration: none; color: #fff; background: var(--blue); border-radius: 99px; }
 button.danger { background: #b3202c; }
 button:disabled { opacity: .5; }
 #status { min-height: 1.6em; margin: 12px 0 0; }

@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.data.SharedContact
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSURL
@@ -44,7 +45,16 @@ private object IosPlatform : Platform {
         UIApplication.sharedApplication.keyWindow?.rootViewController?.presentViewController(sheet, animated = true, completion = null)
     }
 
+    /** Por enquanto vai só o endereço, que abre a mesma conversa. */
+    override fun shareCode(username: String) = inviteFriends(username)
+
     override fun openNotificationSettings() = open(UIApplicationOpenNotificationSettingsURLString)
+
+    /** Depende da agenda, que ainda não foi ligada no iPhone. */
+    override fun saveContact(contact: SharedContact) = notReady()
+
+    /** O próprio iPhone pergunta antes de ligar. */
+    override fun dial(number: String) = open("tel:" + number.filter { it in '0'..'9' || it == '+' })
 
     private fun open(address: String) {
         val url = NSURL.URLWithString(address) ?: return
@@ -96,6 +106,14 @@ actual fun SystemBars(palette: Palette) = Unit
 
 @Composable
 actual fun LightStatusBarIcons() = Unit
+
+/** A câmera do iPhone ainda não foi ligada. */
+@Composable
+actual fun QrCamera(modifier: Modifier, onRead: (String) -> Unit) {
+    Box(modifier.background(PhupColors.Card), contentAlignment = Alignment.Center) {
+        Text("Ainda não disponível nesta versão", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Ink)
+    }
+}
 
 /** A galeria e a câmera do iPhone ainda não foram ligadas: por enquanto, só avisa. */
 @Composable

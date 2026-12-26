@@ -43,8 +43,12 @@ interface ChatRepository {
     /** Os meus primeiro, quando houver; depois, quem publicou por último. */
     val moments: StateFlow<List<MomentGroup>>
 
-    /** [replyTo] é o id da mensagem citada. */
-    fun send(chatId: String, text: String, replyTo: String? = null)
+    /** [replyTo] é o id da mensagem citada. Com [preview], a mensagem leva a prévia do primeiro link do texto. */
+    fun send(chatId: String, text: String, replyTo: String? = null, preview: Boolean = true)
+
+    /** `null` na demonstração. */
+    val linkPreviews: LinkPreviews?
+    fun sendContact(chatId: String, contact: SharedContact, replyTo: String? = null)
     fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String? = null)
 
     /** Os stickers guardados neste aparelho. */

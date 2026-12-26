@@ -111,6 +111,7 @@ import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.data.Reply
+import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
@@ -222,6 +223,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     var unblocking by rememberSaveable { mutableStateOf(false) }
     var reporting by rememberSaveable { mutableStateOf<String?>(null) }
     var files by remember { mutableStateOf(emptyList<FileDraft>()) }
+    var sendingContact by remember { mutableStateOf<SharedContact?>(null) }
+    val pickPhone = rememberPickPhone { sendingContact = it }
     var locating by rememberSaveable { mutableStateOf(false) }
     val pickFiles = rememberPickFiles { files = it }
     val saveFile = rememberSaveFile()
@@ -232,6 +235,10 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             SourceRow(PhupIcons.File, "Arquivo") {
                 attaching = false
                 pickFiles()
+            }
+            SourceRow(PhupIcons.Person, "Contato") {
+                attaching = false
+                pickPhone()
             }
             SourceRow(PhupIcons.Pin, "Localização") {
                 attaching = false
@@ -245,6 +252,13 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         LocationSheet(chat.contact, onDismiss = { locating = false }) { place, liveFor ->
             repository.sendLocation(chatId, place, liveFor, replyingTo)
             replyingTo = null
+        }
+    }
+    sendingContact?.let { contact ->
+        SendContactDialog(contact, chat.contact.name, onDismiss = { sendingContact = null }) {
+            repository.sendContact(chatId, contact, replyingTo)
+            replyingTo = null
+            sendingContact = null
         }
     }
     if (files.isNotEmpty()) {
@@ -362,8 +376,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 backdrop = backdrop,
                 recorder = recorder,
                 onType = { repository.onTyping(chatId) },
-                onSend = {
-                    repository.send(chatId, it, replyingTo)
+                onSend = { text, preview ->
+                    repository.send(chatId, text, replyingTo, preview)
                     replyingTo = null
                 },
                 onSchedule = { text: String -> scheduling = text }.takeIf { !repository.demo },
@@ -469,7 +483,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 
 private val Content.isReportable
     get() = this is Content.Text || this is Content.Photo || this is Content.Audio || this is Content.File || this is Content.Location ||
-        this is Content.Sticker || this is Content.Gif
+        this is Content.Sticker || this is Content.Gif || this is Content.Person
 
 /** Já chegou ao servidor e ainda tem conteúdo: dá para citar e reagir. */
 private val Message.canQuote
@@ -517,6 +531,7 @@ private fun MessageOptions(
     val text = when (content) {
         is Content.Text -> content.text
         is Content.Photo -> content.caption
+        is Content.Person -> content.contact.phones.joinToString("\n")
         else -> ""
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
@@ -532,7 +547,7 @@ private fun MessageOptions(
                 }
             }
             if (text.isNotBlank()) {
-                ActionRow(PhupIcons.Copy, "Copiar texto") {
+                ActionRow(PhupIcons.Copy, if (content is Content.Person) "Copiar número" else "Copiar texto") {
                     clipboard.setPrimaryClip(ClipData.newPlainText("Mensagem", text))
                     onDismiss()
                 }
@@ -806,11 +821,13 @@ private fun Bubble(
             }
             message.replyTo?.let { Quote(it, mine, onQuote) }
             when (content) {
-                is Content.Text -> Text(
-                    content.text,
-                    style = if (big) MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 50.sp) else MaterialTheme.typography.bodyLarge,
-                    color = if (mine) PhupColors.OnMine else PhupColors.Ink,
-                )
+                is Content.Text -> if (big) {
+                    Text(content.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 50.sp))
+                } else {
+                    content.link?.let { LinkCard(it, mine, onOptions) }
+                    MessageText(content.text, mine, onOptions)
+                }
+                is Content.Person -> ContactContent(content.contact, mine, onOptions)
                 is Content.Unreadable, is Content.Erased -> Text(
                     content.summary(),
                     style = MaterialTheme.typography.bodyLarge,
@@ -892,7 +909,7 @@ private fun Composer(
     backdrop: Backdrop,
     recorder: AudioRecorder,
     onType: () -> Unit,
-    onSend: (String) -> Unit,
+    onSend: (text: String, preview: Boolean) -> Unit,
     onSchedule: ((String) -> Unit)?,
     clearWhen: Int,
     above: @Composable ColumnScope.() -> Unit,
@@ -911,6 +928,7 @@ private fun Composer(
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.drop(1).collect { if (it.isNotBlank()) onType() }
     }
+    val link = rememberDraftLink(repository.linkPreviews) { state.text.toString() }
     val recording = recorder.active
     val canSend = recording || draft.isNotBlank()
     val context = LocalContext.current
@@ -952,6 +970,7 @@ private fun Composer(
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         above()
+        link.preview?.takeIf { !link.dismissed && !recording }?.let { LinkBar(it) { link.dismissed = true } }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -1021,7 +1040,7 @@ private fun Composer(
                             recording -> recorder.finish()?.let(onSendFile)
                                 ?: Toast.makeText(context, "Gravação muito curta", Toast.LENGTH_SHORT).show()
                             canSend -> {
-                                onSend(state.text.toString())
+                                onSend(state.text.toString(), !link.dismissed)
                                 state.clearText()
                             }
                             else -> onRecord()

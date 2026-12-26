@@ -165,7 +165,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
         put("payload", payload)
         put("file", file?.let { ApiJson.encodeToString(it) })
         put("author", author)
-        val extras = MessageExtras(reply, reactions).takeIf { reply != null || reactions.isNotEmpty() }
+        val extras = MessageExtras(reply, reactions, link).takeIf { reply != null || reactions.isNotEmpty() || link != null }
         put("extras", extras?.let { ApiJson.encodeToString(it) })
     }
 
@@ -185,6 +185,7 @@ class SqliteChatStore(context: Context, userId: String) : ChatStore {
             author = getString(12),
             reply = extras?.reply,
             reactions = extras?.reactions.orEmpty(),
+            link = extras?.link,
         )
     }
 

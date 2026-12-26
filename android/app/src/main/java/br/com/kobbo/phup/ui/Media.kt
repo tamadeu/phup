@@ -234,12 +234,7 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, 
         }
     }
     if (photo.caption.isNotBlank()) {
-        Text(
-            photo.caption,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (mine) PhupColors.OnMine else PhupColors.Ink,
-            modifier = Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp),
-        )
+        MessageText(photo.caption, mine, onOptions, Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp))
     }
 }
 

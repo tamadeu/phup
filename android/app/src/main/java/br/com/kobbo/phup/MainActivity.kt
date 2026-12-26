@@ -16,12 +16,21 @@ import br.com.kobbo.phup.ui.PhupNavigation
 import br.com.kobbo.phup.ui.PhupTheme
 import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.WithCallBar
+import br.com.kobbo.phup.ui.personIn
 import br.com.kobbo.phup.ui.showBehindSystemBars
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
     /** Conversa pedida por uma notificação, até a tela abri-la. */
     private val requestedChat = MutableStateFlow<String?>(null)
+
+    /** Usuário de um endereço do Phup aberto fora do app, até a pessoa responder se quer a conversa. */
+    private val requestedPerson = MutableStateFlow<String?>(null)
+
+    private fun follow(intent: Intent) {
+        requestedChat.value = intent.getStringExtra(Notifier.CHAT_ID)
+        requestedPerson.value = intent.dataString?.let(::personIn)
+    }
 
     override fun onStart() {
         super.onStart()
@@ -35,26 +44,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        requestedChat.value = intent.getStringExtra(Notifier.CHAT_ID)
+        follow(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Ao recriar a tela, a navegação já volta sozinha para onde estava.
-        if (savedInstanceState == null) requestedChat.value = intent.getStringExtra(Notifier.CHAT_ID)
+        if (savedInstanceState == null) follow(intent)
         val app = application as PhupApp
         showBehindSystemBars(app.theme.scheme.value.palette)
         setContent {
-            PhupTheme(app.theme) { PhupRoot(app, requestedChat) }
+            PhupTheme(app.theme) { PhupRoot(app, requestedChat, requestedPerson) }
         }
     }
 }
 
 @Composable
-private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
+private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>, requestedPerson: MutableStateFlow<String?>) {
     val accounts = app.accounts
     if (accounts == null) {
-        PhupNavigation(app.demoRepository, app.theme, requestedChat, app.calls.ongoing, onLogout = null, onDeleteAccount = null)
+        PhupNavigation(app.demoRepository, app.theme, requestedChat, requestedPerson, app.calls.ongoing, onLogout = null, onDeleteAccount = null)
         return
     }
     val state by accounts.state.collectAsStateWithLifecycle()
@@ -66,7 +75,7 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>) {
             NotificationPermission()
             WithCallBar(app.calls) {
                 PhupNavigation(
-                    current.repository, app.theme, requestedChat, app.calls.ongoing,
+                    current.repository, app.theme, requestedChat, requestedPerson, app.calls.ongoing,
                     onLogout = {
                         Notifier.cancelAll(app)
                         accounts.logout()

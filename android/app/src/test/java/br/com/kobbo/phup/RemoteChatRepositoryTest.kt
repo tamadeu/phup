@@ -19,7 +19,11 @@ import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Candidate
 import br.com.kobbo.phup.data.ChatApi
 import br.com.kobbo.phup.data.ChatDto
+import br.com.kobbo.phup.data.AlertSettings
+import br.com.kobbo.phup.data.AlertSound
+import br.com.kobbo.phup.data.ChatAlerts
 import br.com.kobbo.phup.data.ChatList
+import br.com.kobbo.phup.data.FOREVER
 import br.com.kobbo.phup.data.ChatStore
 import br.com.kobbo.phup.data.ClaimDto
 import br.com.kobbo.phup.data.Content
@@ -92,13 +96,18 @@ private class MemoryStore : ChatStore {
     private var moments = StoredMoments()
     private var scheduled = emptyList<StoredScheduled>()
     private var lists = emptyList<ChatList>()
+    private var alerts = AlertSettings()
     var restoring = false
 
     override fun saveLists(lists: List<ChatList>) {
         this.lists = lists
     }
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists)
+    override fun saveAlerts(alerts: AlertSettings) {
+        this.alerts = alerts
+    }
+
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists, alerts)
 
     override fun saveScheduled(scheduled: List<StoredScheduled>) {
         this.scheduled = scheduled
@@ -2388,5 +2397,42 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf("Daqui", "Família"), novo.repository.lists.value.map { it.name })
         assertTrue(novo.chat(CHAT).pinned)
         assertEquals("Betinho", novo.chat(CHAT).contact.name)
+    }
+
+    @Test
+    fun `favoritos e avisos ficam no aparelho e voltam do backup`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        val chosen = ChatAlerts(FOREVER, AlertSound("content://sons/7", "Sino"), AlertSound("", "Sem som"), hideText = true)
+        val settings = AlertSettings(onlyFavorites = true)
+        ana.repository.setFavorite(CHAT, true)
+        ana.repository.setAlerts(CHAT, chosen)
+        ana.repository.saveAlertSettings(settings)
+        val self = ana.repository.openSelfChat()
+        runCurrent()
+        ana.repository.setFavorite(self, true)
+        runCurrent()
+        assertFalse(ana.chat(self).favorite)
+        assertFalse(beto.chat(CHAT).favorite)
+        assertEquals(ChatAlerts(), beto.chat(CHAT).alerts)
+
+        ana.repository.enableBackup(password)
+        ana.scope.cancel()
+        val reaberto = Phone(this, server, "ana", "a1", ana.store, ana.api)
+        runCurrent()
+        assertTrue(reaberto.chat(CHAT).favorite)
+        assertEquals(chosen, reaberto.chat(CHAT).alerts)
+        assertEquals(settings, reaberto.repository.alertSettings.value)
+
+        val novo = Phone(this, server, "ana", "a2")
+        runCurrent()
+        novo.store.restoring = true
+        assertTrue(novo.repository.restoreBackup(password))
+        runCurrent()
+        assertTrue(novo.chat(CHAT).favorite)
+        // O som escolhido só existe no outro celular.
+        assertEquals(chosen.copy(sound = null), novo.chat(CHAT).alerts)
+        assertEquals(AlertSettings(), novo.repository.alertSettings.value)
     }
 }

@@ -14,6 +14,7 @@ object PhupIcons {
     private const val PHONE = "M5 4h4l2 5-2.5 1.7a12 12 0 0 0 4.8 4.8L15 13l5 2v4a1.5 1.5 0 0 1-1.5 1.5" +
         "C10.5 20.5 3.5 13.5 3.5 5.5A1.5 1.5 0 0 1 5 4z"
     private const val PERSON = "M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 20.5c1-4.500 4-6 8-6s7 1.500 8 6z"
+    private const val STAR = "M12 3.500l2.600 5.400 5.900 .8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"
 
     val Chat = icon(CHAT)
     val ChatFilled = icon(CHAT, filled = true)
@@ -61,6 +62,9 @@ object PhupIcons {
     val More = icon("M5 10.200a1.800 1.800 0 1 0 0 3.600a1.800 1.800 0 1 0 0-3.600zM12 10.200a1.800 1.800 0 1 0 0 3.600a1.800 1.800 0 1 0 0-3.600zM19 10.200a1.800 1.800 0 1 0 0 3.600a1.800 1.800 0 1 0 0-3.600z", filled = true)
     val Shield = icon("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5")
     val Bell = icon("M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4")
+    val BellOff = icon("M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4M4 4l16 16")
+    val Star = icon(STAR)
+    val StarFilled = icon(STAR, filled = true)
     val Palette = icon("M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.6-1.500 .5-2.500 2-2.500H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11.500v.1M10.500 7.500v.1M15 8v.1")
     val Storage = icon("M4 7c0-4 16-4 16 0v10c0 4-16 4-16 0zM4 7c0 4 16 4 16 0M4 12c0 4 16 4 16 0")
     val Help = icon("M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7 .3-1 .9-1 1.700M12 16.500v.1M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z")

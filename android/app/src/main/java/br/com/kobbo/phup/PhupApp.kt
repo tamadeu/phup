@@ -84,6 +84,9 @@ class PhupApp : Application() {
         accounts?.state?.map { (it as? AccountState.Ready)?.repository } ?: flowOf(null)
     }
 
+    /** A mesma conta, para quem precisa da resposta na hora. */
+    val currentRepository: ChatRepository? get() = (accounts?.state?.value as? AccountState.Ready)?.repository
+
     val rtc by lazy { RtcEngine(this) }
     val calls by lazy {
         CallCenter(CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository, rtc::open, rtc::openRoom, headset = { hasHeadset(this) })

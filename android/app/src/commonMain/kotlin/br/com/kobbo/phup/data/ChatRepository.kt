@@ -119,6 +119,13 @@ interface ChatRepository {
     /** Só em conversas a dois. `null` desfaz. */
     fun linkPhoneContact(chatId: String, phone: PhoneContact?)
 
+    // Avisos. Também não saem deste aparelho.
+
+    fun setFavorite(chatId: String, favorite: Boolean)
+    fun setAlerts(chatId: String, alerts: ChatAlerts)
+    val alertSettings: StateFlow<AlertSettings>
+    fun saveAlertSettings(settings: AlertSettings)
+
     // Segurança
 
     /** Só em conversas a dois. A outra pessoa não é avisada. */

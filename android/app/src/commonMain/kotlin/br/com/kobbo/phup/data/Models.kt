@@ -67,7 +67,7 @@ class ReportDraft(
 )
 
 sealed interface Content {
-    data class Text(val text: String) : Content
+    data class Text(val text: String, val link: LinkPreview? = null) : Content
     data class Notice(val text: String) : Content
     data object Unreadable : Content
 
@@ -82,6 +82,7 @@ sealed interface Content {
 
     data class Sticker(val file: MediaFile) : Content
     data class Gif(val file: MediaFile, val aspect: Float) : Content
+    data class Person(val contact: SharedContact) : Content
 
     /** Com [until], ela se atualiza até essa hora, a não ser que a pessoa pare antes. */
     data class Location(val place: Place, val until: Long = 0, val ended: Boolean = false) : Content {
@@ -190,6 +191,7 @@ fun Content.summary(): String = when (this) {
     is Content.File -> name
     is Content.Sticker -> "Sticker"
     is Content.Gif -> "GIF"
+    is Content.Person -> "Contato: ${contact.name}"
     is Content.Location -> if (shared) "Localização em tempo real" else "Localização"
     is Content.Call -> "Chamada de ${if (video) "vídeo" else "voz"}" + when (outcome) {
         CallOutcome.Answered -> ", ${formatDuration(durationMs)}"

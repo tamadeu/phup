@@ -2,6 +2,7 @@ package br.com.kobbo.phup.ui
 
 import androidx.compose.runtime.Composable
 import br.com.kobbo.phup.data.FileDraft
+import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.PHOTO_SIDE
 
 /** As páginas públicas são sempre as de produção, que é onde as lojas também as procuram. */
@@ -15,6 +16,12 @@ interface Platform {
     fun askForHelp()
     fun inviteFriends(username: String?)
     fun openNotificationSettings()
+
+    /** Abre a agenda com o contato preenchido, para a pessoa conferir e salvar. */
+    fun saveContact(contact: SharedContact)
+
+    /** Abre o telefone com o número, sem ligar. */
+    fun dial(number: String)
 }
 
 fun Platform.notReady() = toast("Ainda não disponível nesta versão")

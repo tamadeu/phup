@@ -11,6 +11,7 @@ import java.time.format.TextStyle
 import java.util.Base64
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +65,20 @@ private class Body(
     val attachment: BodyFile? = null,
     val location: StoredPlace? = null,
     val gif: RemoteGif? = null,
+    val contact: SharedContact? = null,
+    /** A prévia de um link do texto, que as versões até a 1.4 ignoram. */
+    val link: BodyLink? = null,
+)
+
+@Serializable
+private class BodyLink(
+    val url: String,
+    val title: String,
+    val description: String = "",
+    /** Em JPEG. */
+    val picture: Base64Bytes? = null,
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 @Serializable
@@ -101,6 +116,7 @@ class RemoteChatRepository(
     private val network: StateFlow<Long> = MutableStateFlow(0),
     private val clock: () -> Long = System::currentTimeMillis,
     override val guardianship: Guardianship? = null,
+    override val linkPreviews: LinkPreviews? = null,
 ) : ChatRepository {
 
     override val demo = false
@@ -180,6 +196,9 @@ class RemoteChatRepository(
     /** Repetir a criação depois de uma falha de rede não pode criar dois grupos. */
     private var newGroupId = UUID.randomUUID().toString()
     private val outbox = Channel<Unit>(Channel.CONFLATED)
+
+    /** Mensagens que já aparecem aqui, mas esperam a prévia do link para sair. Se o app fechar antes, elas saem sem. */
+    private val previewing: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val downloads = Channel<Unit>(Channel.CONFLATED)
     private val posts = Channel<Unit>(Channel.CONFLATED)
     private val signals = Channel<CallSignal>(Channel.UNLIMITED)
@@ -216,11 +235,56 @@ class RemoteChatRepository(
         }
     }
 
-    override fun send(chatId: String, text: String, replyTo: String?) {
+    override fun send(chatId: String, text: String, replyTo: String?, preview: Boolean) {
         val body = text.trim()
         if (body.isEmpty()) return
         val reply = replyTo?.let { quote(chatId, it) }
-        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply))
+        val message = StoredMessage(UUID.randomUUID().toString(), Kind.Text, mine = true, body, clock(), reply = reply)
+        val previews = linkPreviews?.takeIf { preview && it.enabled.value }
+        val url = if (previews != null) findLinks(body).firstOrNull()?.url else null
+        if (url != null) previewing += message.key
+        enqueue(chatId, message)
+        if (url != null) scope.launch {
+            try {
+                withTimeoutOrNull(PREVIEW_WAIT) { previews?.read(url) }?.let { keepPreview(chatId, message, it) }
+            } finally {
+                previewing -= message.key
+                outbox.trySend(Unit)
+            }
+        }
+    }
+
+    private fun keepPreview(chatId: String, message: StoredMessage, preview: LinkPreview) {
+        val picture = try {
+            preview.picture?.let { File(it).readBytes() }?.takeIf { it.size <= MAX_LINK_PICTURE }
+        } catch (_: IOException) {
+            null
+        }
+        val link = StoredLink(preview.url, preview.title, preview.description, width = preview.width, height = preview.height)
+        commit(chatId) { c ->
+            // Ela pode ter sido apagada enquanto a página abria.
+            c.change(message.key) { if (it.kind == Kind.Text) it.with(link = link.copy(picture = keepPicture(it, picture))) else it }
+        }
+    }
+
+    private fun linkPicture(message: StoredMessage) = File(media, "link-${mediaFile(message).name}")
+
+    /** `false` se não há foto ou espaço para ela. */
+    private fun keepPicture(message: StoredMessage, jpeg: ByteArray?): Boolean {
+        if (jpeg == null) return false
+        return try {
+            media.mkdirs()
+            linkPicture(message).writeBytes(jpeg)
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    override fun sendContact(chatId: String, contact: SharedContact, replyTo: String?) {
+        val clean = contact.cleaned() ?: return
+        val reply = replyTo?.let { quote(chatId, it) }
+        enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Contact, mine = true, ApiJson.encodeToString(clean), clock(), reply = reply))
     }
 
     private fun quote(chatId: String, messageId: String): StoredReply? {
@@ -312,6 +376,7 @@ class RemoteChatRepository(
 
     /** Apaga o arquivo daqui e, se ele nem tinha descido, também do servidor. */
     private fun discard(chatId: String, message: StoredMessage) {
+        if (message.link?.picture == true) linkPicture(message).delete()
         val file = message.file ?: return
         mediaFile(message).delete()
         partialFile(message).delete()
@@ -933,8 +998,9 @@ class RemoteChatRepository(
         val file = body?.file ?: attachment
         val location = body?.location?.takeIf { body.event == null && file == null && it.isValid(envelope.sentAt) }
         val gif = body?.gif?.takeIf { body.event == null && file == null && location == null && it.isValid }
+        val contact = body?.contact?.takeIf { body.event == null && file == null && location == null && gif == null }?.cleaned()
         if (file != null) downloads.trySend(Unit)
-        val message = StoredMessage(
+        val opened = StoredMessage(
             key = envelope.clientId,
             kind = when {
                 body == null -> Kind.Unreadable
@@ -942,6 +1008,7 @@ class RemoteChatRepository(
                     ?.takeIf { if (group) !it.isMoment else it == Kind.Profile || it == Kind.EraseRequest || it == Kind.Reaction || it.isMoment || it.isCallNote } ?: Kind.Hidden
                 location != null -> Kind.Location
                 gif != null -> Kind.Gif
+                contact != null -> Kind.Contact
                 file == null -> Kind.Text
                 attachment != null -> when (attachment.type) {
                     "sticker" -> Kind.Sticker
@@ -952,7 +1019,7 @@ class RemoteChatRepository(
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
@@ -969,6 +1036,7 @@ class RemoteChatRepository(
                 )
             },
         )
+        val message = if (opened.kind == Kind.Text) opened.with(link = body?.link?.let { receiveLink(opened, it) }) else opened
         // Um horário no futuro impediria qualquer mudança de nome depois desta.
         val titleAt = minOf(body?.titleAt ?: 0, envelope.sentAt)
         val photoAt = minOf(body?.photoAt ?: 0, envelope.sentAt)
@@ -1002,6 +1070,14 @@ class RemoteChatRepository(
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
         )
+    }
+
+    /** Só vale para um endereço que está no texto: a prévia não pode falar de um lugar e o link levar a outro. */
+    private fun receiveLink(message: StoredMessage, link: BodyLink): StoredLink? {
+        val title = oneLine(link.title, MAX_LINK_TITLE)
+        if (title.isEmpty() || findLinks(message.text).none { it.url == link.url }) return null
+        val picture = keepPicture(message, link.picture?.takeIf { it.size in 1..MAX_LINK_PICTURE })
+        return StoredLink(link.url, title, oneLine(link.description, MAX_LINK_DESCRIPTION), picture, link.width, link.height)
     }
 
     private fun StoredReply.cut() = copy(id = id.take(64), author = author.take(64), text = text.take(MAX_QUOTE))
@@ -1221,7 +1297,7 @@ class RemoteChatRepository(
             if (chat.left || chat.people.isEmpty()) return true // espera alguém entrar
             // Uma chamada não espera na fila atrás de uma foto.
             val message = chat.messages.firstOrNull { it.pending && it.kind.isCallNote }
-                ?: chat.messages.firstOrNull { it.pending && !it.uploading }
+                ?: chat.messages.firstOrNull { it.pending && !it.uploading }?.takeIf { it.key !in previewing }
             // Um grupo recém-aberto que já falhou espera um pouco, para os dois lados não trocarem chaves sem parar.
             val repair = chat.broken && clock() - chat.groupSince > REPAIR_INTERVAL
             if (message == null && !repair) return true
@@ -1241,7 +1317,8 @@ class RemoteChatRepository(
 
             val generation = chat.generation
             val payload = message.payload?.takeIf { message.generation == generation } ?: run {
-                val body = ApiJson.encodeToString(message.toBody(chat)).encodeToByteArray()
+                val body = ApiJson.encodeToString(message.toBody(chat)).encodeToByteArray().takeIf { message.link == null || it.size <= MAX_WITH_PICTURE }
+                    ?: ApiJson.encodeToString(message.toBody(chat, picture = false)).encodeToByteArray()
                 val sealed = device.encrypt(chat.groups.getValue(generation), body)
                 commit(chatId) { c ->
                     c.change(message.key) { it.with(payload = sealed, generation = generation) }
@@ -1298,7 +1375,7 @@ class RemoteChatRepository(
         commit(chatId) { c -> c.change(message.key) { it.with(failed = true, payload = null) } }
     }
 
-    private fun StoredMessage.toBody(chat: StoredChat): Body {
+    private fun StoredMessage.toBody(chat: StoredChat, picture: Boolean = true): Body {
         val portrait = when (kind) {
             Kind.Profile -> user.id
             Kind.GroupPhoto, Kind.GroupTitle -> chat.id
@@ -1318,6 +1395,13 @@ class RemoteChatRepository(
         if (gif != null) {
             return Body(
                 key, "GIF: ${gif.url}", sentAt, gif = gif, reply = reply,
+                title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
+            )
+        }
+        val contact = contact
+        if (contact != null) {
+            return Body(
+                key, "Contato: ${contact.name}\n${contact.phones.joinToString("\n")}", sentAt, contact = contact, reply = reply,
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
@@ -1350,6 +1434,10 @@ class RemoteChatRepository(
             moment = moment?.let { BodyFile("photo", it.id, it.key, it.width, it.height) },
             // Já enviado uma vez, ele fica vazio: a chamada de antes não toca de novo em um aparelho novo.
             call = text.takeIf { kind.isCallNote && it.isNotEmpty() }?.let { ApiJson.decodeFromString<CallNote>(it) },
+            link = link?.let {
+                val jpeg = linkPicture(this).takeIf { file -> picture && it.picture && file.exists() }?.readBytes()
+                BodyLink(it.url, it.title, it.description, jpeg, it.width, it.height)
+            },
         )
     }
 
@@ -1506,6 +1594,7 @@ class RemoteChatRepository(
         Kind.Audio -> "[áudio]"
         Kind.File -> "[arquivo] ${file?.name}"
         Kind.Location -> "[localização]"
+        Kind.Contact -> "[contato] ${contact?.let { "${it.name}: ${it.phones.joinToString()}" }.orEmpty()}"
         Kind.Sticker -> "[sticker]"
         Kind.Gif -> "[GIF] ${gif?.url.orEmpty()}"
         else -> text
@@ -1926,7 +2015,14 @@ class RemoteChatRepository(
     private fun toContent(chat: StoredChat, message: StoredMessage): Content {
         val who = if (message.mine) "Você" else message.author?.let(chat::nameOf)
         return when (message.kind) {
-            Kind.Text -> Content.Text(message.text)
+            Kind.Text -> Content.Text(
+                message.text,
+                message.link?.let {
+                    val picture = if (it.picture) linkPicture(message).path else null
+                    LinkPreview(it.url, it.title, it.description, picture, it.width, it.height)
+                },
+            )
+            Kind.Contact -> message.contact?.let { Content.Person(it) } ?: Content.Unreadable
             Kind.Notice -> Content.Notice(message.text)
             Kind.GroupCreated -> Content.Notice("$who criou o grupo “${message.text.take(MAX_TITLE)}”.")
             Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
@@ -2050,6 +2146,12 @@ class RemoteChatRepository(
         /** Mais velho que isso, quem ligou já desistiu. */
         const val CALL_FRESH = 60_000L
         const val MAX_QUOTE = 140
+
+        /** Quanto uma mensagem espera a página do link abrir. */
+        const val PREVIEW_WAIT = 6_000L
+
+        /** O servidor aceita 24 KB, e a criptografia ocupa um pouco. Acima disto, a prévia vai sem a foto. */
+        const val MAX_WITH_PICTURE = 22_000
         const val MAX_EMOJI = 24
         const val MAX_PARTS = 400
         const val BACKUP_CHECK = 15 * 60 * 1_000L

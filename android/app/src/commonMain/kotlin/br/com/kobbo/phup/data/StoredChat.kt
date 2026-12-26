@@ -12,6 +12,9 @@ enum class Kind {
     /** O texto é um [StoredPlace]. */
     Location,
 
+    /** O texto é um [SharedContact]. */
+    Contact,
+
     // Viajam cifradas como as outras, mas contam algo sobre o grupo ou a pessoa.
     GroupCreated, GroupRenamed, GroupPhoto,
 
@@ -77,9 +80,11 @@ class StoredMessage(
     val reply: StoredReply? = null,
     /** Emoji de cada pessoa, pelo id dela. */
     val reactions: Map<String, String> = emptyMap(),
+    /** A prévia de um link do texto. */
+    val link: StoredLink? = null,
 ) {
     /** Uma mensagem comum, que dá para citar, reagir e apagar. */
-    val isPlain get() = kind == Kind.Text || kind == Kind.Location || kind == Kind.Gif || file != null
+    val isPlain get() = kind == Kind.Text || kind == Kind.Location || kind == Kind.Contact || kind == Kind.Gif || file != null
 
     val fromPerson get() = isPlain || kind.isEvent
 
@@ -87,6 +92,8 @@ class StoredMessage(
     val isNews get() = !mine && (isPlain || kind == Kind.Unreadable || callRecord?.outcome == CallOutcome.Missed)
 
     val place get() = if (kind == Kind.Location) runCatching { ApiJson.decodeFromString<StoredPlace>(text) }.getOrNull() else null
+
+    val contact get() = if (kind == Kind.Contact) runCatching { ApiJson.decodeFromString<SharedContact>(text) }.getOrNull() else null
 
     val gif get() = if (kind == Kind.Gif && file == null) runCatching { ApiJson.decodeFromString<RemoteGif>(text) }.getOrNull() else null
 
@@ -106,7 +113,8 @@ class StoredMessage(
         file: StoredFile? = this.file,
         reactions: Map<String, String> = this.reactions,
         text: String = this.text,
-    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions)
+        link: StoredLink? = this.link,
+    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions, link)
 }
 
 /** O que foi citado. O texto vai junto porque quem recebe pode não ter mais a mensagem. */
@@ -137,7 +145,7 @@ data class CallRecord(val outcome: CallOutcome, val durationMs: Long = 0, val vi
 
 /** O que o banco guarda junto em uma coluna só. */
 @Serializable
-class MessageExtras(val reply: StoredReply? = null, val reactions: Map<String, String> = emptyMap())
+class MessageExtras(val reply: StoredReply? = null, val reactions: Map<String, String> = emptyMap(), val link: StoredLink? = null)
 
 @Serializable
 data class StoredScheduled(val id: String, val chatId: String, val text: String, val sendAt: Long, val reply: StoredReply? = null)

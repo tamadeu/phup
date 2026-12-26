@@ -75,6 +75,7 @@ import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Message
+import br.com.kobbo.phup.data.sharedLinks
 import br.com.kobbo.phup.media.openFile
 import br.com.kobbo.phup.media.rememberPhoto
 
@@ -84,6 +85,7 @@ private const val FIRST_PHOTOS = 2 * COLUMNS
 private enum class Shelf(val label: String, val empty: String) {
     Photos("Fotos", "Nenhuma foto nesta conversa ainda."),
     Audios("Áudios", "Nenhum áudio nesta conversa ainda."),
+    Links("Links", "Nenhum link nesta conversa ainda."),
     Files("Arquivos", "Nenhum arquivo nesta conversa ainda."),
     Groups("Grupos", "Vocês não têm grupos em comum."),
 }
@@ -124,6 +126,7 @@ fun ContactScreen(
     val photos = remember(chat.messages) { sharedPhotos(chat) }
     val audios = remember(chat.messages) { chat.messages.asReversed().filter { (it.content as? Content.Audio)?.file is MediaFile.Ready } }
     val files = remember(chat.messages) { chat.messages.asReversed().filter { it.content is Content.File && it.content.file != MediaFile.Gone } }
+    val links = remember(chat.messages) { chat.sharedLinks() }
     val playback = rememberPlayback()
     if (seal != null) LightStatusBarIcons()
     val list = rememberLazyListState()
@@ -169,6 +172,12 @@ fun ContactScreen(
                     if (audios.isEmpty()) item { EmptyShelf(shelf) }
                     items(audios, key = { it.id }) { message ->
                         ShelfRow(message, contact) { AudioContent(message.content as Content.Audio, mine = false, playback) }
+                    }
+                }
+                Shelf.Links -> {
+                    if (links.isEmpty()) item { EmptyShelf(shelf) }
+                    items(links) { link ->
+                        SharedLinkRow(link, if (contact.isSelf) null else if (link.message.mine) "Você" else contact.name.substringBefore(' '))
                     }
                 }
                 Shelf.Files -> {

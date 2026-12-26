@@ -26,8 +26,13 @@ import br.com.kobbo.phup.data.FILE_PART
 import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.GifKeyDto
 import br.com.kobbo.phup.data.KlipySearch
+import br.com.kobbo.phup.data.LinkPreview
+import br.com.kobbo.phup.data.LinkPreviews
+import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.data.MAX_LINK_PICTURE
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.MemberDto
+import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.PAGE_SIZE
 import br.com.kobbo.phup.data.PackageDto
 import br.com.kobbo.phup.data.PhoneContact
@@ -40,6 +45,7 @@ import br.com.kobbo.phup.data.ReportBody
 import br.com.kobbo.phup.data.ReportDraft
 import br.com.kobbo.phup.data.ReportReason
 import br.com.kobbo.phup.data.SentDto
+import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.data.Snapshot
 import br.com.kobbo.phup.data.StoredBackup
 import br.com.kobbo.phup.data.StoredChat
@@ -50,6 +56,7 @@ import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
 import br.com.kobbo.phup.data.formatSize
 import br.com.kobbo.phup.data.safeFileName
+import br.com.kobbo.phup.data.sharedLinks
 import br.com.kobbo.phup.data.summary
 import java.io.File
 import java.io.IOException
@@ -59,6 +66,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
@@ -524,6 +532,14 @@ private class FakePeer(private val user: String, private val number: Int, val ev
     }
 }
 
+private class MemorySettings : LocalStore {
+    private val values = mutableMapOf<String, String>()
+    override fun get(key: String) = values[key]
+    override fun put(key: String, value: String) {
+        values[key] = value
+    }
+}
+
 /** O app de uma pessoa em um aparelho. */
 private class Phone(
     test: TestScope,
@@ -535,6 +551,10 @@ private class Phone(
     val media: File = createTempDirectory("midia").toFile().apply { deleteOnExit() },
 ) {
     var signedOut = false
+
+    /** Os links que este aparelho visitou, e o que ele achou lá. */
+    val visited = mutableListOf<String>()
+    var page: suspend (String) -> LinkPreview? = { null }
     val foreground = MutableStateFlow(true)
     val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
     val repository = RemoteChatRepository(
@@ -544,6 +564,7 @@ private class Phone(
             scope.cancel()
         },
         clock = { 1_000_000_000L + test.currentTime },
+        linkPreviews = LinkPreviews({ visited += it; page(it) }, MemorySettings(), scope),
     )
 
     val messages get() = chat(CHAT).messages
@@ -2085,5 +2106,120 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf("Daqui", "Família"), novo.repository.lists.value.map { it.name })
         assertTrue(novo.chat(CHAT).pinned)
         assertEquals("Betinho", novo.chat(CHAT).contact.name)
+    }
+
+    private fun Message.link() = (content as Content.Text).link
+
+    /** Uma foto de prévia com o tamanho pedido. */
+    private fun linkPicture(size: Int) = File.createTempFile("previa", null).apply { writeBytes(ByteArray(size) { it.toByte() }); deleteOnExit() }
+
+    @Test
+    fun `previa do link vai cifrada e quem recebe nao visita a pagina`() = runTest {
+        val (ana, beto) = phones()
+        val url = "https://exemplo.com/bolo"
+        val picture = linkPicture(MAX_LINK_PICTURE)
+        ana.page = {
+            delay(2_000)
+            LinkPreview(it, "Bolo secreto", "De fubá", picture.path, 300, 200)
+        }
+        ana.say("olha $url")
+        ana.say("viu?")
+        runCurrent()
+        // Já aparece para quem mandou, e nada passa na frente dela.
+        assertEquals(listOf("olha $url", "viu?"), ana.texts)
+        assertEquals(emptyList<String>(), beto.texts)
+        advanceTimeBy(2_001)
+
+        assertEquals(listOf("olha $url", "viu?"), beto.texts)
+        for (phone in listOf(ana, beto)) {
+            val link = phone.messages.first().link()!!
+            assertEquals(LinkPreview(url, "Bolo secreto", "De fubá", link.picture, 300, 200), link)
+            assertTrue(File(link.picture!!).readBytes().contentEquals(picture.readBytes()))
+            assertEquals(null, phone.messages.last().link())
+            val shared = phone.chat(CHAT).sharedLinks().single()
+            assertEquals(url to link, shared.url to shared.preview)
+        }
+        assertEquals(listOf(url), ana.visited)
+        assertEquals(emptyList<String>(), beto.visited)
+        assertTrue(server.everything.none { envelope -> String(envelope.payload, Charsets.ISO_8859_1).let { "exemplo" in it || "secreto" in it } })
+
+        val kept = File(beto.messages.first().link()!!.picture!!)
+        ana.repository.eraseMessage(CHAT, ana.messages.first().id, everyone = true)
+        runCurrent()
+        assertEquals(Content.Erased, beto.messages.first().content)
+        assertFalse(kept.exists())
+        assertEquals(0, beto.chat(CHAT).sharedLinks().size)
+    }
+
+    @Test
+    fun `sem previa o link vai do mesmo jeito`() = runTest {
+        val (ana, beto) = phones()
+        ana.page = {
+            delay(60_000)
+            LinkPreview(it, "Tarde demais")
+        }
+        ana.say("https://lento.com")
+        advanceTimeBy(6_001)
+        assertEquals(listOf("https://lento.com"), beto.texts)
+
+        ana.page = { LinkPreview(it, "Título") }
+        ana.repository.send(CHAT, "https://a.com", preview = false)
+        ana.repository.linkPreviews!!.enable(false)
+        ana.say("https://b.com")
+        runCurrent()
+        assertEquals(listOf("https://lento.com"), ana.visited)
+        assertEquals(3, beto.messages.size)
+        assertTrue(beto.messages.all { it.link() == null })
+        // Mesmo sem prévia, ficam na lista de links.
+        assertEquals(listOf("https://b.com", "https://a.com", "https://lento.com"), beto.chat(CHAT).sharedLinks().map { it.url })
+    }
+
+    @Test
+    fun `previa so vale para um link do texto e a foto cede lugar ao texto`() = runTest {
+        val (ana, beto) = phones()
+        val picture = linkPicture(MAX_LINK_PICTURE)
+        ana.page = { LinkPreview("https://outro.com", "Seu banco") }
+        ana.say("https://a.com")
+        runCurrent()
+        assertEquals(null, beto.messages.last().link())
+
+        ana.page = { LinkPreview(it, "Título", picture = picture.path) }
+        ana.say("https://b.com " + "ção".repeat(1_300))
+        runCurrent()
+        assertEquals("Título", beto.messages.last().link()!!.title)
+        assertEquals(null, beto.messages.last().link()!!.picture)
+        val biggest = server.everything.maxOf { it.payload.size }
+        assertTrue("$biggest", biggest <= 24 * 1024)
+    }
+
+    @Test
+    fun `contato da agenda chega como cartao`() = runTest {
+        val (ana, beto) = phones()
+        ana.repository.sendContact(CHAT, SharedContact("Dona Rita", listOf("+55 11 99999-0000")))
+        ana.repository.sendContact(CHAT, SharedContact("Sem número", emptyList()))
+        runCurrent()
+        val expected = Content.Person(SharedContact("Dona Rita", listOf("+55 11 99999-0000")))
+        for (phone in listOf(ana, beto)) assertEquals(expected, phone.messages.single().content)
+        assertEquals("Contato: Dona Rita", beto.repository.chats.value.single().preview)
+        assertEquals(1, beto.chat(CHAT).unread)
+        assertTrue(server.everything.none { "Rita" in String(it.payload, Charsets.ISO_8859_1) })
+    }
+
+    @Test
+    fun `contato e previa voltam do backup`() = runTest {
+        val (ana, _) = phones()
+        val picture = linkPicture(100)
+        ana.page = { LinkPreview(it, "Título", picture = picture.path) }
+        ana.say("https://a.com")
+        ana.repository.sendContact(CHAT, SharedContact("Rita", listOf("11 99999-0000")))
+        runCurrent()
+        ana.repository.enableBackup("uma senha bem boa")
+        val again = Phone(this, server, "ana", "a2")
+        runCurrent()
+        again.store.restoring = true
+        assertTrue(again.repository.restoreBackup("uma senha bem boa"))
+        runCurrent()
+        assertEquals(LinkPreview("https://a.com", "Título"), again.messages.first { it.content is Content.Text }.link())
+        assertTrue(again.messages.any { it.content == Content.Person(SharedContact("Rita", listOf("11 99999-0000"))) })
     }
 }

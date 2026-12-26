@@ -172,7 +172,11 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override suspend fun deliverScheduled() = true
 
-    override fun send(chatId: String, text: String, replyTo: String?) {
+    override val linkPreviews = null
+
+    override fun sendContact(chatId: String, contact: SharedContact, replyTo: String?) = error("indisponível na demonstração")
+
+    override fun send(chatId: String, text: String, replyTo: String?, preview: Boolean) {
         val body = text.trim()
         val chat = chats.value.find { it.contact.id == chatId } ?: return
         if (body.isEmpty()) return

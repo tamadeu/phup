@@ -2,12 +2,15 @@ package br.com.kobbo.phup.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.push.Notifier
 
 private class AndroidPlatform(private val context: Context) : Platform {
@@ -22,6 +25,15 @@ private class AndroidPlatform(private val context: Context) : Platform {
     }
 
     override fun openNotificationSettings() = Notifier.openSettings(context)
+
+    override fun saveContact(contact: SharedContact) {
+        val insert = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.NAME, contact.name)
+        val fields = listOf(ContactsContract.Intents.Insert.PHONE, ContactsContract.Intents.Insert.SECONDARY_PHONE, ContactsContract.Intents.Insert.TERTIARY_PHONE)
+        fields.zip(contact.phones).forEach { (field, phone) -> insert.putExtra(field, phone) }
+        context.open(insert)
+    }
+
+    override fun dial(number: String) = context.open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
 }
 
 @Composable

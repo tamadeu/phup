@@ -74,6 +74,11 @@ impl Hub {
         self.0.lock().unwrap().contains_key(&user)
     }
 
+    pub fn online(&self) -> usize {
+        let users = self.0.lock().unwrap();
+        users.values().filter(|c| !c.is_empty()).count()
+    }
+
     /// Derruba as conexões da pessoa, menos as da sessão `except`.
     pub fn close(&self, user: Uuid, except: Option<Uuid>) {
         if let Some(connections) = self.0.lock().unwrap().get_mut(&user) {

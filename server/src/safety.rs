@@ -260,7 +260,7 @@ fn letter(id: Uuid, reporter: &User, reported: &User, body: &NewReport) -> Strin
         }
     }
     text += &format!(
-        "\nPara suspender a conta, no servidor:\n  phup-server suspender {}\n",
+        "\nPara resolver, abra o painel, em /admin/denuncias/{id}, ou rode no servidor:\n  phup-server suspender {}\n",
         reported.username.as_deref().unwrap_or("USUARIO")
     );
     text

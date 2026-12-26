@@ -165,26 +165,38 @@ pub async fn moderate(db: &PgPool, command: &str, username: &str) -> anyhow::Res
         .fetch_optional(&mut *tx)
         .await?
         .context("não existe ninguém com esse usuário")?;
+    set_suspended(&mut tx, user, suspend)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Suspender também tira a pessoa do aparelho e apaga o que ela tem no ar.
+pub async fn set_suspended(db: &mut PgConnection, user: Uuid, suspend: bool) -> Result<()> {
     if suspend {
-        chats::forget_device(&mut tx, user)
-            .await
-            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        sqlx::query("DELETE FROM sessions WHERE user_id = $1")
-            .bind(user)
-            .execute(&mut *tx)
-            .await?;
+        disconnect(db, user).await?;
         for table in [
             "DELETE FROM moments WHERE owner_id = $1",
             "DELETE FROM positions WHERE sender_id = $1",
         ] {
-            sqlx::query(table).bind(user).execute(&mut *tx).await?;
+            sqlx::query(table).bind(user).execute(&mut *db).await?;
         }
     }
     sqlx::query("UPDATE users SET suspended_at = CASE WHEN $2 THEN now() END WHERE id = $1")
         .bind(user)
         .bind(suspend)
-        .execute(&mut *tx)
+        .execute(db)
         .await?;
-    tx.commit().await?;
+    Ok(())
+}
+
+/// Encerra a sessão da pessoa. Quem chama ainda precisa derrubar a conexão aberta, no [`crate::hub::Hub`].
+pub async fn disconnect(db: &mut PgConnection, user: Uuid) -> Result<()> {
+    chats::forget_device(db, user).await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(user)
+        .execute(db)
+        .await?;
     Ok(())
 }

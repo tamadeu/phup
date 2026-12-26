@@ -58,6 +58,9 @@ impl Server {
             }),
             review: Some(("revisor@exemplo.com".into(), "246810".into())),
             trust_proxy: false,
+            admins: ["chefe@exemplo.com".to_owned()].into(),
+            panel: Arc::default(),
+            started: std::time::Instant::now(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = listener.local_addr().unwrap().to_string();
@@ -1323,6 +1326,251 @@ async fn conta_suspensa_nao_entra_nem_volta_se_excluindo(db: PgPool) {
     let body = json!({ "email": "ana@exemplo.com", "code": code });
     assert_eq!(server.post("/account/delete", "", body).await.0, 204);
     assert_eq!(enter().await, 403);
+}
+
+/// Alguém no painel, com o cookie da sessão.
+struct Boss<'a> {
+    server: &'a Server,
+    cookie: String,
+}
+
+impl<'a> Boss<'a> {
+    async fn enter(server: &'a Server) -> Self {
+        let email = "chefe@exemplo.com";
+        let (status, _) = server
+            .post("/admin/code", "", json!({ "email": email }))
+            .await;
+        assert_eq!(status, 204);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let code = server.mails.lock().unwrap().last().unwrap().1.clone();
+        let response = server
+            .http
+            .post(format!("http://{}/v1/admin/login", server.host))
+            .json(&json!({ "email": email, "code": code }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let cookie = response.headers()["set-cookie"].to_str().unwrap();
+        for part in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/v1/admin"] {
+            assert!(cookie.contains(part), "{cookie}");
+        }
+        Self {
+            server,
+            cookie: cookie.split(';').next().unwrap().to_owned(),
+        }
+    }
+
+    /// Sem esperar os 45 segundos entre um código e outro.
+    async fn enter_again(server: &'a Server, db: &PgPool) -> Self {
+        sqlx::query("DELETE FROM login_requests")
+            .execute(db)
+            .await
+            .unwrap();
+        Self::enter(server).await
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
+        let url = format!("http://{}/v1/admin{path}", self.server.host);
+        let mut request = self
+            .server
+            .http
+            .request(method.clone(), url)
+            .header("cookie", &self.cookie);
+        if method != Method::GET {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let (status, body) = self.call(Method::GET, path, Value::Null).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        body
+    }
+
+    async fn post(&self, path: &str, body: Value) -> u16 {
+        self.call(Method::POST, path, body).await.0.as_u16()
+    }
+}
+
+#[sqlx::test]
+async fn painel_so_abre_para_quem_administra(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    let paths = [
+        "/admin/me",
+        "/admin/overview",
+        "/admin/accounts",
+        "/admin/reports",
+        "/admin/log",
+        "/admin/system",
+    ];
+    for path in paths {
+        // A sessão do app não vale aqui.
+        let (status, _) = server
+            .call(Method::GET, path, &ana.token, Value::Null)
+            .await;
+        assert_eq!(status, 401, "{path}");
+    }
+    let suspend = format!("/admin/accounts/{}/suspend", ana.id);
+    assert_eq!(server.post(&suspend, &ana.token, json!({})).await.0, 401);
+
+    // Quem não administra recebe a mesma resposta, mas nenhum código.
+    let old = "UPDATE login_requests SET created_at = now() - interval '2 hours'";
+    sqlx::query(old).execute(&db).await.unwrap();
+    let sent = server.mails.lock().unwrap().len();
+    let body = json!({ "email": "ana@exemplo.com" });
+    assert_eq!(server.post("/admin/code", "", body).await.0, 204);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(server.mails.lock().unwrap().len(), sent);
+    // Nem com um código verdadeiro, pedido pelo app.
+    sqlx::query(old).execute(&db).await.unwrap();
+    let code = server.code_for("ana@exemplo.com").await;
+    let body = json!({ "email": "ana@exemplo.com", "code": code });
+    assert_eq!(server.post("/admin/login", "", body).await.0, 422);
+
+    let boss = Boss::enter(&server).await;
+    assert_eq!(boss.get("/me").await["email"], "chefe@exemplo.com");
+    // Entrar no painel não cria conta no app nem derruba o celular de ninguém.
+    assert_eq!(boss.get("/accounts").await["total"], 1);
+    assert_eq!(boss.post("/logout", json!({})).await, 204);
+    assert_eq!(boss.call(Method::GET, "/me", Value::Null).await.0, 401);
+
+    let boss = Boss::enter_again(&server, &db).await;
+    sqlx::query("UPDATE admin_sessions SET expires_at = now()")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(boss.call(Method::GET, "/me", Value::Null).await.0, 401);
+}
+
+#[sqlx::test]
+async fn painel_resolve_denuncias_e_registra(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let chat = server.chat(&ana, "beto").await;
+    let mut socket = server.socket(&beto).await;
+    for reason in ["spam", "child_safety"] {
+        let body = json!({
+            "user_id": beto.id, "chat_id": chat, "reason": reason, "details": "não para",
+            "messages": [{ "text": "ofensa", "sent_at": 1 }],
+        });
+        assert_eq!(server.post("/reports", &ana.token, body).await.0, 204);
+    }
+    let boss = Boss::enter(&server).await;
+    let overview = boss.get("/overview").await;
+    assert_eq!(overview["totals"]["reports_open"], 2);
+    assert_eq!(overview["totals"]["reports_child_safety"], 1);
+    assert_eq!(overview["totals"]["accounts"], 2);
+    assert_eq!(overview["online"], 1);
+    let days = overview["days"].as_array().unwrap();
+    assert_eq!(days.len(), 30);
+    assert_eq!(days[29]["signups"], 2);
+    assert_eq!(days[29]["active"], 2);
+    assert_eq!(days[0]["active"], Value::Null);
+
+    let open = boss.get("/reports?status=open").await;
+    // Risco a criança aparece primeiro.
+    assert_eq!(open["items"][0]["reason"], "child_safety");
+    assert_eq!(open["items"][0]["reported_total"], 2);
+    let id = open["items"][0]["id"].as_str().unwrap();
+    let report = boss.get(&format!("/reports/{id}")).await;
+    assert_eq!(report["messages"][0]["text"], "ofensa");
+    assert_eq!(report["report"]["reporter_username"], "ana");
+
+    let decide = json!({ "outcome": "suspended", "note": "comunicado" });
+    let path = format!("/reports/{id}/resolve");
+    assert_eq!(boss.post(&path, decide.clone()).await, 204);
+    assert_eq!(boss.post(&path, decide).await, 409);
+    // A pessoa cai na hora.
+    assert_eq!(socket.next().await, None);
+    let me = server
+        .call(Method::GET, "/me", &beto.token, Value::Null)
+        .await;
+    assert_eq!(me.0, 401);
+    assert_eq!(boss.get("/reports?status=open").await["total"], 1);
+    let done = boss.get("/reports?status=resolved").await;
+    assert_eq!(done["items"][0]["resolved_by"], "chefe@exemplo.com");
+    assert_eq!(done["items"][0]["reported_suspended"], true);
+
+    let other = boss.get("/reports?status=open").await["items"][0]["id"].clone();
+    let other = other.as_str().unwrap();
+    let dismiss = json!({ "outcome": "dismissed" });
+    let path = format!("/reports/{other}");
+    assert_eq!(boss.post(&format!("{path}/resolve"), dismiss).await, 204);
+    assert_eq!(boss.post(&format!("{path}/reopen"), json!({})).await, 204);
+    assert_eq!(boss.get("/reports?status=open").await["total"], 1);
+
+    let account = format!("/accounts/{}", beto.id);
+    let back = format!("{account}/reactivate");
+    assert_eq!(boss.post(&back, json!({})).await, 204);
+    let details = boss.get(&account).await;
+    assert_eq!(details["account"]["suspended_at"], Value::Null);
+    assert_eq!(details["details"]["chats"], 1);
+    assert_eq!(details["reports"].as_array().unwrap().len(), 2);
+    let log = boss.get("/log").await;
+    let actions: Vec<_> = log["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "reactivate",
+            "report_reopened",
+            "report_dismissed",
+            "report_suspended",
+            "login"
+        ]
+    );
+    assert_eq!(log["items"][3]["note"], "comunicado");
+}
+
+#[sqlx::test]
+async fn painel_busca_e_desconecta_contas(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana_1").await;
+    server.person("anax1").await;
+    let boss = Boss::enter(&server).await;
+    // O sublinhado é um sublinhado, e não qualquer letra.
+    let found = boss.get("/accounts?q=ana_1").await;
+    assert_eq!(found["total"], 1);
+    assert_eq!(found["items"][0]["email"], "ana_1@exemplo.com");
+    assert_eq!(boss.get("/accounts?q=%25").await["total"], 0);
+    assert_eq!(boss.get("/accounts?q=@ANA").await["total"], 2);
+    assert_eq!(boss.get("/accounts?status=suspended").await["total"], 0);
+    assert_eq!(boss.get("/accounts?page=1").await["items"], json!([]));
+
+    let account = format!("/accounts/{}", ana.id);
+    let action = format!("{account}/disconnect");
+    assert_eq!(boss.post(&action, json!({})).await, 204);
+    let me = server
+        .call(Method::GET, "/me", &ana.token, Value::Null)
+        .await;
+    assert_eq!(me.0, 401);
+    let row = &boss.get(&account).await["account"];
+    assert_eq!(row["last_used_at"], Value::Null);
+    let action = format!("{account}/explodir");
+    assert_eq!(boss.post(&action, json!({})).await, 404);
+    let system = boss.get("/system").await;
+    assert_eq!(system["services"]["review"], true);
+    assert_eq!(system["admins"], json!(["chefe@exemplo.com"]));
+
+    // Uma conta excluída some da lista e não pode mais ser mexida.
+    sqlx::query("UPDATE users SET email = NULL, username = NULL WHERE username = 'ana_1'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(boss.get("/accounts").await["total"], 1);
+    let action = format!("{account}/suspend");
+    assert_eq!(boss.post(&action, json!({})).await, 404);
 }
 
 #[sqlx::test]

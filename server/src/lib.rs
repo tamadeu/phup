@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod admin;
 pub mod auth;
 pub mod backup;
 pub mod calls;
@@ -11,13 +12,17 @@ pub mod hub;
 pub mod keys;
 pub mod mail;
 pub mod moments;
+pub mod panel;
 pub mod positions;
 pub mod push;
 pub mod safety;
 pub mod users;
 pub mod web;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{
     Router,
@@ -42,6 +47,10 @@ pub struct App {
     /// Sem ele, só dá para mandar GIFs da galeria e do teclado.
     pub gifs: Option<gifs::Search>,
     pub trust_proxy: bool,
+    /// E-mails de quem administra. Vazio, o painel não existe.
+    pub admins: Arc<[String]>,
+    pub panel: Arc<panel::Panel>,
+    pub started: Instant,
 }
 
 pub fn router(app: App) -> Router {
@@ -116,6 +125,9 @@ pub fn router(app: App) -> Router {
             put(chats::make_admin),
         )
         .route("/v1/ws", get(hub::connect))
+        .route("/admin", get(panel::home))
+        .route("/admin/{*path}", get(panel::file))
+        .nest("/v1/admin", admin::router())
         .layer(DefaultBodyLimit::max(320 * 1024))
         .with_state(app)
 }

@@ -66,6 +66,21 @@ cargo run
 
 Para publicar, use `server/docker-compose.yml` com as variáveis de `server/.env.example`. O servidor roda em **uma réplica só**: os eventos em tempo real ficam na memória do processo.
 
+### Painel de administração
+
+Fica em `/admin`, no mesmo servidor, e só existe quando a variável `ADMIN_EMAILS` tem o e-mail de quem administra (vários, separados por vírgula). Cada um entra com um código enviado por e-mail, e a sessão dura 12 horas. Tirar o e-mail da variável encerra o acesso.
+
+O painel mostra os números do serviço, as denúncias e as contas, e permite suspender, reativar e desconectar. Tudo o que é feito fica no Registro. O servidor não consegue ler as conversas, e o painel também não mostra com quem cada pessoa fala.
+
+O código está em `server/admin`: React, Tailwind e os componentes do [shadcn/ui](https://ui.shadcn.com). O `Dockerfile` já o compila junto com o servidor. Para mexer nele:
+
+```sh
+cd server/admin
+npm ci
+npm run build                 # o servidor lê de ADMIN_DIR=admin/dist
+npm run dev                   # ou com atualização na hora, em localhost:5173/admin
+```
+
 ### Chamadas
 
 `server/turn/docker-compose.yml` é o coturn, que liga dois aparelhos quando eles não se alcançam direto. Ele repassa o som e a imagem já cifrados. Publique como um serviço separado, com a variável `TURN_SECRET` (`openssl rand -hex 32`), e ponha **o mesmo valor** no servidor do Phup. Ajuste os endereços IP para os do seu servidor.

@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/gabarito";
+
+@custom-variant dark (&:is(.dark *));
+
+/* As cores do esquema Céu, o padrão do app. */
+:root {
+  --radius: 0.75rem;
+  --background: #f3f8fd;
+  --foreground: #10233f;
+  --card: #ffffff;
+  --card-foreground: #10233f;
+  --popover: #ffffff;
+  --popover-foreground: #10233f;
+  --primary: #1550c8;
+  --primary-foreground: #ffffff;
+  --secondary: #e4f1fb;
+  --secondary-foreground: #123a7a;
+  --muted: #eaf3fb;
+  --muted-foreground: #566a84;
+  --accent: #e4f1fb;
+  --accent-foreground: #123a7a;
+  --destructive: #c0271f;
+  --border: #d5e4f2;
+  --input: #c3d6e8;
+  --ring: #1550c8;
+  --chart-1: #1550c8;
+  --chart-2: #0f8a7e;
+  --sidebar: #e4f1fb;
+  --sidebar-foreground: #123a7a;
+  --sidebar-primary: #1550c8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #1550c8;
+  --sidebar-border: #cfe2f3;
+  --sidebar-ring: #1550c8;
+}
+
+.dark {
+  --background: #0b1626;
+  --foreground: #e6eff9;
+  --card: #122034;
+  --card-foreground: #e6eff9;
+  --popover: #16273f;
+  --popover-foreground: #e6eff9;
+  --primary: #8db8ff;
+  --primary-foreground: #0b1f42;
+  --secondary: #1b2f4a;
+  --secondary-foreground: #d5e6fa;
+  --muted: #18293f;
+  --muted-foreground: #9db1c9;
+  --accent: #1b2f4a;
+  --accent-foreground: #e6eff9;
+  --destructive: #ff8a80;
+  --border: #22364f;
+  --input: #2d4562;
+  --ring: #8db8ff;
+  --chart-1: #6ea3ff;
+  --chart-2: #4fc7b8;
+  --sidebar: #0f1c2e;
+  --sidebar-foreground: #c9dbef;
+  --sidebar-primary: #8db8ff;
+  --sidebar-primary-foreground: #0b1f42;
+  --sidebar-accent: #1b2f4a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #22364f;
+  --sidebar-ring: #8db8ff;
+}
+
+@theme inline {
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-heading: "Gabarito Variable", "Figtree Variable", system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  h1,
+  h2 {
+    @apply font-heading;
+  }
+}

@@ -51,7 +51,14 @@ O app repete a cópia uma vez por dia, quando está aberto, e oferece a restaura
 
 Quem tem menos de 16 anos só conversa depois que um adulto se vincula à conta como guardião. Dos 16 aos 18, o vínculo é opcional. O guardião aprova cada contato e cada grupo, e pode mudar de ideia depois. Ele não lê as mensagens, que seguem cifradas de ponta a ponta, e não vê o nome dos grupos, que o servidor também não conhece.
 
-A regra depende da data de nascimento em `users.birth_date`. **Nada a preenche ainda**: falta a leitura do documento no cadastro. Enquanto ela estiver vazia, a conta funciona como antes.
+A regra depende da data de nascimento, lida de um documento pela Didit quando a variável `DIDIT_API_KEY` existe. As fotos passam pelo servidor sem serem gravadas, e a Didit recebe o pedido de não guardá-las. **O app ainda não tem as telas**, e enquanto a data estiver vazia a conta funciona como antes.
+
+Para testar um documento, sem banco e sem guardar nada:
+
+```sh
+cd server
+DIDIT_API_KEY=... cargo run --example documento -- frente.jpg verso.jpg
+```
 
 ## Servidor
 

@@ -30,3 +30,14 @@ CREATE TABLE approvals (
 );
 CREATE INDEX approvals_peer ON approvals (peer_id);
 CREATE INDEX approvals_chat ON approvals (chat_id);
+
+-- Quando a data de nascimento foi lida do documento. A imagem não é guardada.
+ALTER TABLE users ADD COLUMN birth_checked_at timestamptz;
+
+-- Cada leitura é paga. Limita as tentativas de cada pessoa.
+CREATE TABLE document_checks (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX document_checks_user ON document_checks (user_id, created_at);

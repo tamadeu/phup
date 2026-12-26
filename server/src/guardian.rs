@@ -247,7 +247,8 @@ pub async fn forget(db: &mut PgConnection, user: Uuid) -> Result<Vec<Uuid>> {
         .await?;
     related.extend(guardian);
     for table in [
-        "UPDATE users SET birth_date = NULL, guardian_id = NULL, guardian_since = NULL WHERE id = $1",
+        "UPDATE users SET birth_date = NULL, birth_checked_at = NULL, guardian_id = NULL, guardian_since = NULL WHERE id = $1",
+        "DELETE FROM document_checks WHERE user_id = $1",
         "DELETE FROM guardian_codes WHERE minor_id = $1",
         "DELETE FROM approvals WHERE minor_id = $1 OR peer_id = $1",
     ] {

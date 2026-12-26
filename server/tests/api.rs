@@ -7,7 +7,7 @@ use std::{
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use phup_server::{
-    App, accounts, backup,
+    App, accounts, age, backup,
     calls::Turn,
     files,
     hub::Hub,
@@ -57,6 +57,7 @@ impl Server {
                 key: "chave".into(),
             }),
             review: Some(("revisor@exemplo.com".into(), "246810".into())),
+            documents: Some(age::Reader::new(didit().await, "chave-didit".into()).unwrap()),
             trust_proxy: false,
             admins: ["chefe@exemplo.com".to_owned()].into(),
             panel: Arc::default(),
@@ -1907,4 +1908,106 @@ async fn dois_adolescentes_precisam_dos_dois_guardioes(db: PgPool) {
         server.get("/guardian", &leo.token).await["guardian"],
         Value::Null
     );
+}
+
+// Documento
+
+/// Uma Didit de mentira. A "foto" traz a resposta depois dos primeiros bytes de um JPEG.
+async fn didit() -> String {
+    use axum::{Json, Router, body::Bytes, extract::DefaultBodyLimit, http, routing::post};
+    let router = Router::new().route(
+        "/v3/id-verification/",
+        post(async |headers: http::HeaderMap, body: Bytes| {
+            assert_eq!(headers["x-api-key"], "chave-didit");
+            let text = String::from_utf8_lossy(&body);
+            // As fotos não podem ficar guardadas lá.
+            let (_, rest) = text.split_once("name=\"save_api_request\"").unwrap();
+            assert!(rest.trim_start().starts_with("false"));
+            let (_, rest) = text.split_once("<<").unwrap();
+            let (answer, _) = rest.split_once(">>").unwrap();
+            let answer: Value = serde_json::from_str(answer).unwrap();
+            let status = answer["http"].as_u64().unwrap_or(200) as u16;
+            (http::StatusCode::from_u16(status).unwrap(), Json(answer))
+        })
+        .layer(DefaultBodyLimit::disable()),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    url
+}
+
+fn photo(answer: Value) -> Value {
+    let mut bytes = b"\xFF\xD8\xFF".to_vec();
+    bytes.extend(format!("<<{answer}>>").bytes());
+    json!({ "front": base64::engine::general_purpose::STANDARD.encode(bytes) })
+}
+
+fn approved(birth: &str, name: &str) -> Value {
+    json!({ "id_verification": {
+        "status": "Approved", "date_of_birth": birth, "full_name": name, "warnings": []
+    }})
+}
+
+#[sqlx::test]
+async fn documento_confirma_a_idade_uma_vez(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    let send = async |answer: Value| {
+        let (status, body) = server.post("/age", &ana.token, photo(answer)).await;
+        (
+            status.as_u16(),
+            body["code"].as_str().unwrap_or("").to_owned(),
+        )
+    };
+    let refused = |risk: &str| {
+        json!({ "id_verification": {
+            "status": "Declined", "date_of_birth": "1990-05-01",
+            "warnings": [{ "risk": risk, "log_type": "error" }]
+        }})
+    };
+    let (_, body) = server
+        .post("/age", &ana.token, json!({ "front": b64("texto") }))
+        .await;
+    assert_eq!(body["code"], "document_invalid");
+    // Falhas do serviço e a chave do sandbox não gastam tentativas nem confirmam ninguém.
+    for _ in 0..6 {
+        assert_eq!(send(json!({ "http": 403 })).await.0, 502);
+        assert_eq!(send(approved("1990-05-01", "Sandbox User")).await.0, 502);
+    }
+    assert_eq!(
+        send(refused("DOCUMENT_EXPIRED")).await,
+        (422, "document_expired".into())
+    );
+    assert_eq!(
+        send(refused("SCREEN_CAPTURE_DETECTED")).await,
+        (422, "document_not_original".into())
+    );
+    assert_eq!(
+        send(json!({ "http": 400, "error": "COULD_NOT_RECOGNIZE_DOCUMENT" })).await,
+        (422, "document_unreadable".into())
+    );
+    assert_eq!(
+        send(approved("2024-01-01", "Ana")).await,
+        (409, "too_young".into())
+    );
+    assert_eq!(server.get("/guardian", &ana.token).await["verified"], false);
+    assert_eq!(send(approved("1990-05-01", "Ana")).await.0, 204);
+    let status = server.get("/guardian", &ana.token).await;
+    assert_eq!(
+        (&status["verified"], &status["adult"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(
+        send(approved("2012-05-01", "Ana")).await,
+        (409, "already_verified".into())
+    );
+
+    let beto = server.person("beto").await;
+    for expected in [422, 422, 422, 422, 422, 429] {
+        let (status, _) = server
+            .post("/age", &beto.token, photo(refused("DOCUMENT_EXPIRED")))
+            .await;
+        assert_eq!(status, expected);
+    }
 }

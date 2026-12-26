@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod admin;
+pub mod age;
 pub mod auth;
 pub mod backup;
 pub mod calls;
@@ -47,6 +48,8 @@ pub struct App {
     pub review: Option<(String, String)>,
     /// Sem ele, só dá para mandar GIFs da galeria e do teclado.
     pub gifs: Option<gifs::Search>,
+    /// Sem ele, ninguém confirma a idade.
+    pub documents: Option<age::Reader>,
     pub trust_proxy: bool,
     /// E-mails de quem administra. Vazio, o painel não existe.
     pub admins: Arc<[String]>,
@@ -128,6 +131,10 @@ pub fn router(app: App) -> Router {
         .route(
             "/v1/guardian",
             get(guardian::status).delete(guardian::leave),
+        )
+        .route(
+            "/v1/age",
+            post(age::check).layer(DefaultBodyLimit::max(age::MAX_BODY)),
         )
         .route("/v1/guardian/code", post(guardian::new_code))
         .route("/v1/wards", get(guardian::wards).post(guardian::link))

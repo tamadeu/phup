@@ -1,6 +1,11 @@
 [versions]
 agp = "8.13.0"
-kotlin = "2.2.20"
+kotlin = "2.2.21"
+composeMultiplatform = "1.9.3"
+composeMaterial3 = "1.9.0"
+lifecycleMultiplatform = "2.9.6"
+datetime = "0.7.1"
+kotlinxIo = "0.8.0"
 composeBom = "2025.10.00"
 activity = "1.11.0"
 lifecycle = "2.9.4"
@@ -16,6 +21,16 @@ firebaseMessaging = "25.0.0"
 junit = "4.13.2"
 
 [libraries]
+shared-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+shared-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+shared-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+shared-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "composeMultiplatform" }
+shared-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
+shared-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
+shared-lifecycle = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleMultiplatform" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+kotlinx-io = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIo" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
@@ -38,6 +53,7 @@ coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", ve
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

@@ -13,6 +13,7 @@ import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.location.LocationHost
 import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
+import br.com.kobbo.phup.ui.Preferences
 import br.com.kobbo.phup.ui.ThemeSettings
 import br.com.kobbo.phup.call.CallCenter
 import br.com.kobbo.phup.call.CallHost
@@ -67,7 +68,7 @@ class PhupApp : Application() {
         current
     }
 
-    val theme by lazy { ThemeSettings(this) }
+    val theme by lazy { ThemeSettings(Preferences(this, "aparencia")) }
 
     /** Usado quando o app é compilado sem endereço de servidor. */
     val demoRepository by lazy { FakeChatRepository(scope) }

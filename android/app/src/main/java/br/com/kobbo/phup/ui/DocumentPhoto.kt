@@ -45,7 +45,7 @@ fun rememberDocumentPhotos(): DocumentPhotos {
 fun DocumentPhotoSheet(open: Boolean, photos: DocumentPhotos, onDismiss: () -> Unit, onPhoto: (String) -> Unit) {
     val context = LocalContext.current
     PhotoSourceSheet(open, onDismiss, side = DOCUMENT_SIDE) { draft ->
-        val path = photos.keep(draft.source)
+        val path = photos.keep(File(draft.source))
         if (path != null) onPhoto(path) else Toast.makeText(context, "Não foi possível guardar a foto", Toast.LENGTH_SHORT).show()
     }
 }

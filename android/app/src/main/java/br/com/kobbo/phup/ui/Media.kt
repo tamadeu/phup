@@ -13,21 +13,18 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,11 +32,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -58,14 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -73,35 +63,28 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
-import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.formatDuration
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
-import br.com.kobbo.phup.media.MovingPicture
 import br.com.kobbo.phup.media.importPhoto
 import br.com.kobbo.phup.media.importPicture
 import br.com.kobbo.phup.media.rememberPhoto
-import br.com.kobbo.phup.media.PHOTO_SIDE
 import br.com.kobbo.phup.media.rememberSavePhoto
-import br.com.kobbo.phup.media.toPortrait
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.painterResource
 
-/** Escolhe uma foto na galeria ou na câmera e a entrega já reduzida. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PhotoSourceSheet(
+actual fun PhotoSourceSheet(
     open: Boolean,
     onDismiss: () -> Unit,
-    onRemove: (() -> Unit)? = null,
-    /** Outras coisas para enviar, além de fotos. */
-    more: @Composable () -> Unit = {},
-    /** Entrega GIFs como estão, em vez de só o primeiro quadro. */
-    gifs: Boolean = false,
-    /** O lado maior da foto entregue, em pontos. */
-    side: Int = PHOTO_SIDE,
+    onRemove: (() -> Unit)?,
+    more: @Composable () -> Unit,
+    gifs: Boolean,
+    side: Int,
     onPhoto: (FileDraft) -> Unit,
 ) {
     val context = LocalContext.current
@@ -163,101 +146,6 @@ fun PhotoSourceSheet(
             }
         }
         Box(Modifier.navigationBarsPadding().height(12.dp))
-    }
-}
-
-/** Troca uma foto de perfil ou de grupo. Entrega `null` para remover. */
-@Composable
-fun PortraitSheet(open: Boolean, hasPhoto: Boolean, onDismiss: () -> Unit, onChange: (ByteArray?) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    PhotoSourceSheet(open, onDismiss, onRemove = { onChange(null) }.takeIf { hasPhoto }) { photo ->
-        scope.launch {
-            val portrait = toPortrait(photo)
-            photo.source.delete()
-            if (portrait != null) onChange(portrait) else Toast.makeText(context, "Não foi possível usar a foto", Toast.LENGTH_SHORT).show()
-        }
-    }
-}
-
-@Composable
-fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(PhupColors.Soft),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = PhupColors.Accent)
-        }
-        Text(label, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-/** A foto em tela cheia, antes de enviar, com espaço para a legenda. */
-@Composable
-fun PhotoPreview(
-    photo: FileDraft,
-    onCancel: () -> Unit,
-    sendLabel: String = "Enviar foto",
-    canSend: Boolean = true,
-    above: @Composable () -> Unit = {},
-    onSend: (String) -> Unit,
-) {
-    var caption by rememberSaveable { mutableStateOf("") }
-    BackHandler(onBack = onCancel)
-    LightStatusBarIcons()
-    Column(
-        Modifier.fillMaxSize().background(PhupColors.Ink).pointerInput(Unit) { detectTapGestures {} },
-    ) {
-        RoundButton(PhupIcons.Close, "Descartar foto", onCancel, Modifier.statusBarsPadding().padding(8.dp), tint = Color.White)
-        val image by rememberPhoto(photo.source.path, 1600)
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (photo.type == FileType.Gif) {
-                MovingPicture(photo.source.path, "GIF escolhido", Modifier.fillMaxSize())
-            } else {
-                image?.let { Image(it, "Foto escolhida", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            }
-        }
-        above()
-        Row(
-            Modifier.navigationBarsPadding().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            if (photo.type == FileType.Gif) Box(Modifier.weight(1f)) else BasicTextField(
-                value = caption,
-                onValueChange = { caption = it.take(1_000) },
-                maxLines = 4,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = PhupColors.Ink),
-                cursorBrush = SolidColor(PhupColors.Accent),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.weight(1f),
-            ) { field ->
-                Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.White)
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (caption.isEmpty()) {
-                        Text("Legenda", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
-                    }
-                    field()
-                }
-            }
-            RoundButton(
-                PhupIcons.Send, sendLabel, { if (canSend) onSend(caption) },
-                size = 48.dp,
-                background = if (canSend) PhupColors.Action else PhupColors.Soft,
-                tint = if (canSend) PhupColors.OnAction else PhupColors.Muted,
-            )
-        }
     }
 }
 

@@ -1,7 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -42,17 +40,19 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.media.rememberPhoto
+import org.jetbrains.compose.resources.painterResource
+
+/** Os balões da conversa: o canto menor aponta para quem falou. */
+val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
+val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
 val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-
-fun Context.notReady() = Toast.makeText(this, "Ainda não disponível nesta versão", Toast.LENGTH_SHORT).show()
 
 @Composable
 fun Avatar(
@@ -95,7 +95,7 @@ fun Initials(name: String, size: Dp, modifier: Modifier = Modifier, shape: Shape
     val plain = name.substringBefore(" (").removePrefix("@")
     val words = plain.split(' ').filter { it.isNotBlank() }
     val letters = listOfNotNull(words.firstOrNull(), words.drop(1).lastOrNull())
-        .joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }
+        .joinToString("") { if (it[0].isHighSurrogate()) it.take(2) else it.take(1) }
     val (background, color) = InitialsColors[plain.hashCode().mod(InitialsColors.size)]
     Box(modifier.size(size).clip(shape).background(background), contentAlignment = Alignment.Center) {
         val fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }

@@ -9,17 +9,6 @@ import java.util.zip.GZIPOutputStream
 import kotlinx.serialization.Serializable
 import uniffi.phup_crypto.deriveBackupKey
 
-/** O que a tela mostra sobre o backup. */
-data class BackupStatus(
-    val enabled: Boolean = false,
-    /** Quando este aparelho salvou pela última vez. */
-    val savedAt: Long = 0,
-    /** Há no servidor uma cópia que este aparelho ainda não abriu. */
-    val remoteAt: Long? = null,
-    /** Aparelho novo com uma cópia esperando: vale perguntar se a pessoa quer restaurar. */
-    val offer: Boolean = false,
-)
-
 /** O que este aparelho guarda para repetir o backup sem pedir a senha. */
 @Serializable
 class StoredBackup(

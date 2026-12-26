@@ -1,38 +1,49 @@
 package br.com.kobbo.phup.data
 
-import br.com.kobbo.phup.R
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.util.concurrent.atomic.AtomicLong
+import br.com.kobbo.phup.res.Res
+import br.com.kobbo.phup.res.avatar_bia
+import br.com.kobbo.phup.res.avatar_caio
+import br.com.kobbo.phup.res.avatar_eu
+import br.com.kobbo.phup.res.avatar_ines
+import br.com.kobbo.phup.res.avatar_mae
+import br.com.kobbo.phup.res.avatar_predio
+import br.com.kobbo.phup.res.avatar_rafa
+import br.com.kobbo.phup.res.avatar_trilha
+import br.com.kobbo.phup.res.scene_cafe
+import br.com.kobbo.phup.res.scene_praia
+import br.com.kobbo.phup.res.scene_serra
+import br.com.kobbo.phup.res.scene_vinil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.DrawableResource
 
 /** Dados fictícios em memória: tudo volta ao início quando o app é encerrado. */
 class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override val demo = true
     override val guardianship = null
-    override val me = MutableStateFlow(Profile("Talles", null, R.drawable.avatar_eu))
+    override val me = MutableStateFlow(Profile("Talles", null, Res.drawable.avatar_eu))
 
-    private val nextId = AtomicLong(1)
-    private val replyCount = AtomicLong(0)
+    private val nextId = MutableStateFlow(1L)
+    private var replyCount = 0
     private val replies = listOf("Perfeito!", "Tô anotando aqui", "Combinado, te ligo mais tarde")
 
-    private val bia = Contact("bia", "Bia Nogueira", R.drawable.avatar_bia, username = "bia")
-    private val caio = Contact("caio", "Caio Duarte", R.drawable.avatar_caio, username = "caio")
-    private val mae = Contact("mae", "Mãe", R.drawable.avatar_mae, username = "mae")
-    private val rafa = Contact("rafa", "Rafa Lima", R.drawable.avatar_rafa, username = "rafa")
-    private val ines = Contact("ines", "Inês Prado", R.drawable.avatar_ines, username = "ines")
-    private val trilha = Contact("trilha", "Trilha de domingo", R.drawable.avatar_trilha, isGroup = true)
-    private val predio = Contact("predio", "Vizinhos do 402", R.drawable.avatar_predio, isGroup = true)
-    private val vinil = Contact("vinil", "Clube do vinil", R.drawable.scene_vinil, isGroup = true)
-    private val cafe = Contact("cafe", "Turma do café", R.drawable.scene_cafe, isGroup = true)
-    private val serra = Contact("serra", "Casa na serra", R.drawable.scene_serra, isGroup = true)
+    private val bia = Contact("bia", "Bia Nogueira", Res.drawable.avatar_bia, username = "bia")
+    private val caio = Contact("caio", "Caio Duarte", Res.drawable.avatar_caio, username = "caio")
+    private val mae = Contact("mae", "Mãe", Res.drawable.avatar_mae, username = "mae")
+    private val rafa = Contact("rafa", "Rafa Lima", Res.drawable.avatar_rafa, username = "rafa")
+    private val ines = Contact("ines", "Inês Prado", Res.drawable.avatar_ines, username = "ines")
+    private val trilha = Contact("trilha", "Trilha de domingo", Res.drawable.avatar_trilha, isGroup = true)
+    private val predio = Contact("predio", "Vizinhos do 402", Res.drawable.avatar_predio, isGroup = true)
+    private val vinil = Contact("vinil", "Clube do vinil", Res.drawable.scene_vinil, isGroup = true)
+    private val cafe = Contact("cafe", "Turma do café", Res.drawable.scene_cafe, isGroup = true)
+    private val serra = Contact("serra", "Casa na serra", Res.drawable.scene_serra, isGroup = true)
 
     private val _chats = MutableStateFlow(
         listOf(
@@ -42,7 +53,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
                     their("Sábado a gente foge pra praia?", "17:24"),
                     mine("Fecho agora. Que horas?", "17:26"),
                     message(audio(18), "17:28"),
-                    message(Content.Photo("Olha esse lugar", 0.8f, MediaFile.Demo(R.drawable.scene_praia)), "17:30"),
+                    message(Content.Photo("Olha esse lugar", 0.8f, MediaFile.Demo(Res.drawable.scene_praia)), "17:30"),
                     mine("Nossa, é aí mesmo que eu quero estar", "17:33", Reply("Bia", "Olha esse lugar")),
                     their("Então combinado", "17:37"),
                     their("Levo a canga e você leva o gelo", "17:38"),
@@ -123,16 +134,16 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override val moments = MutableStateFlow(
         listOf(
-            demoMoment(bia, R.drawable.scene_praia, 12),
-            demoMoment(ines, R.drawable.scene_cafe, 40),
-            demoMoment(rafa, R.drawable.scene_vinil, 180),
-            demoMoment(caio, R.drawable.scene_serra, 300),
+            demoMoment(bia, Res.drawable.scene_praia, 12),
+            demoMoment(ines, Res.drawable.scene_cafe, 40),
+            demoMoment(rafa, Res.drawable.scene_vinil, 180),
+            demoMoment(caio, Res.drawable.scene_serra, 300),
         ),
     )
 
-    private fun demoMoment(contact: Contact, image: Int, minutes: Long) = MomentGroup(
+    private fun demoMoment(contact: Contact, image: DrawableResource, minutes: Long) = MomentGroup(
         contact,
-        listOf(Moment(contact.id, MediaFile.Demo(image), "", System.currentTimeMillis() - minutes * 60_000)),
+        listOf(Moment(contact.id, MediaFile.Demo(image), "", nowMillis() - minutes * 60_000)),
     )
 
     override val momentAudience = MutableStateFlow(emptyList<AudienceMember>())
@@ -174,14 +185,14 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
             _typing.update { it + (chatId to "digitando") }
             delay(1_600)
             _typing.update { it - chatId }
-            val reply = replies[(replyCount.getAndIncrement() % replies.size).toInt()]
+            val reply = replies[replyCount++ % replies.size]
             append(chatId, their(reply, now(), author = if (chat.contact.isGroup) "Caio" else null))
         }
     }
 
     override fun sendFile(chatId: String, draft: FileDraft, caption: String, replyTo: String?) = error("indisponível na demonstração")
 
-    override val stickers = StickerBox(null)
+    override val stickers = NoStickers
 
     override fun sendGif(chatId: String, gif: RemoteGif, replyTo: String?) = error("indisponível na demonstração")
 
@@ -276,7 +287,7 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         delivery: Delivery = Delivery.Read,
         author: String? = null,
         replyTo: Reply? = null,
-    ) = Message(nextId.getAndIncrement().toString(), content, time, mine, delivery, author, replyTo)
+    ) = Message(nextId.getAndUpdate { it + 1 }.toString(), content, time, mine, delivery, author, replyTo)
 
-    private fun now(): String = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+    private fun now(): String = clockTime(nowMillis())
 }

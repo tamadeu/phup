@@ -1,10 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.RuntimeShader
-import android.graphics.Shader
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +17,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
@@ -55,7 +49,7 @@ fun Modifier.backdropSource(backdrop: Backdrop): Modifier = this
 
 /**
  * Vidro líquido em três níveis:
- * - Android 13+: desfoque e refração nas bordas, como uma lente
+ * - iPhone e Android 13+: desfoque e refração nas bordas, como uma lente
  * - Android 12: só desfoque
  * - anteriores: película mais opaca, para o texto continuar legível
  */
@@ -71,7 +65,6 @@ fun Modifier.liquidGlass(
     val lens = rememberGraphicsLayer()
     val effects = remember { GlassEffects() }
     var position by remember { mutableStateOf(Offset.Zero) }
-    val hasBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val film = if (hasBlur) tint else tint.copy(alpha = 0.90f)
 
     return this
@@ -112,40 +105,27 @@ private class GlassEffects {
     private var key: List<Float>? = null
     private var effect: RenderEffect? = null
 
-    @RequiresApi(Build.VERSION_CODES.S)
     fun get(size: Size, radius: Float, blur: Float, density: Float): RenderEffect? {
         val newKey = listOf(size.width, size.height, radius, blur, density)
         if (newKey != key) {
             key = newKey
-            effect = create(size, radius, blur, density).asComposeRenderEffect()
+            effect = glassEffect(size, radius, blur, density)
         }
         return effect
     }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun create(size: Size, radius: Float, blur: Float, density: Float): AndroidRenderEffect {
-        val blurred = AndroidRenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return blurred
-        return AndroidRenderEffect.createChainEffect(lensEffect(size, radius, density), blurred)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun lensEffect(size: Size, radius: Float, density: Float): AndroidRenderEffect {
-        val shader = RuntimeShader(LENS).apply {
-            setFloatUniform("size", size.width, size.height)
-            setFloatUniform("radius", radius)
-            setFloatUniform("bezel", 18f * density)
-            setFloatUniform("strength", 26f * density)
-        }
-        return AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
-    }
 }
+
+/** Se este aparelho sabe desfocar o que está atrás do vidro. */
+internal expect val hasBlur: Boolean
+
+/** O desfoque e, onde der, a lente [LENS]. Só é chamado com [hasBlur]. */
+internal expect fun glassEffect(size: Size, radius: Float, blur: Float, density: Float): RenderEffect
 
 /**
  * Lente de borda curva. Perto do contorno, cada ponto busca a imagem mais para dentro,
  * com um pequeno desvio entre vermelho e azul, como em vidro de verdade.
  */
-private const val LENS = """
+internal const val LENS = """
 uniform shader content;
 uniform float2 size;
 uniform float radius;

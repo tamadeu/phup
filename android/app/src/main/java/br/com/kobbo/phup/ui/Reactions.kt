@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.kobbo.phup.data.Reaction
 
-val QUICK_EMOJIS = listOf("❤️", "😂", "👍", "😮", "😢", "🙏")
 @Composable
 private fun Emoji(emoji: String, selected: Boolean, onClick: () -> Unit) {
     Box(

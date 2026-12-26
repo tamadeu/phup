@@ -1,34 +1,29 @@
 package br.com.kobbo.phup.ui
 
-import android.app.Activity
-import android.content.Context
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.LocalActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import br.com.kobbo.phup.R
-import java.util.WeakHashMap
+import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.res.Res
+import br.com.kobbo.phup.res.figtree_400
+import br.com.kobbo.phup.res.figtree_500
+import br.com.kobbo.phup.res.figtree_600
+import br.com.kobbo.phup.res.figtree_700
+import br.com.kobbo.phup.res.gabarito_700
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.jetbrains.compose.resources.Font
 
 /** As cores de um esquema, pelo papel que cumprem na tela. */
 class Palette(
@@ -56,7 +51,7 @@ class Palette(
     val quote: Color,
     val note: Color,
     val onNote: Color,
-    /** O cabeçalho é escuro e pede ícones claros na barra do Android. */
+    /** O cabeçalho é escuro e pede ícones claros no topo da tela. */
     val darkHeader: Boolean = false,
 )
 
@@ -113,16 +108,15 @@ enum class Scheme(val label: String, val detail: String, val palette: Palette) {
 }
 
 /** Guarda neste aparelho o esquema de cores escolhido. */
-class ThemeSettings(context: Context) {
-    private val preferences = context.getSharedPreferences("aparencia", Context.MODE_PRIVATE)
+class ThemeSettings(private val store: LocalStore) {
     private val _scheme = MutableStateFlow(
-        Scheme.entries.find { it.name == preferences.getString("cores", null) } ?: Scheme.Sky,
+        Scheme.entries.find { it.name == store.get("cores") } ?: Scheme.Sky,
     )
     val scheme = _scheme.asStateFlow()
 
     fun choose(scheme: Scheme) {
         _scheme.value = scheme
-        preferences.edit { putString("cores", scheme.name) }
+        store.put("cores", scheme.name)
     }
 }
 
@@ -160,21 +154,24 @@ object PhupColors {
     val Answer = Color(0xFF1B7F45)
 }
 
-val Figtree = FontFamily(
-    Font(R.font.figtree_400, FontWeight.Normal),
-    Font(R.font.figtree_500, FontWeight.Medium),
-    Font(R.font.figtree_600, FontWeight.SemiBold),
-    Font(R.font.figtree_700, FontWeight.Bold),
+val Figtree @Composable get() = FontFamily(
+    Font(Res.font.figtree_400, FontWeight.Normal),
+    Font(Res.font.figtree_500, FontWeight.Medium),
+    Font(Res.font.figtree_600, FontWeight.SemiBold),
+    Font(Res.font.figtree_700, FontWeight.Bold),
 )
-val Gabarito = FontFamily(Font(R.font.gabarito_700, FontWeight.Bold))
+val Gabarito @Composable get() = FontFamily(Font(Res.font.gabarito_700, FontWeight.Bold))
 
+@Composable
 private fun figtree(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontFamily = Figtree, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 
+@Composable
 private fun gabarito(size: Int, line: Int) =
     TextStyle(fontFamily = Gabarito, fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight.Bold)
 
-private val PhupTypography = Typography(
+@Composable
+private fun phupTypography() = Typography(
     headlineLarge = gabarito(25, 28),
     titleLarge = gabarito(18, 22),
     titleMedium = figtree(15, 19, FontWeight.SemiBold),
@@ -190,12 +187,7 @@ private val PhupTypography = Typography(
 fun PhupTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
     val scheme by settings.scheme.collectAsStateWithLifecycle()
     val palette = scheme.palette
-    val activity = LocalActivity.current as? ComponentActivity
-    // Na hora, e não depois: uma tela com LightStatusBarIcons vem em seguida e precisa ter a última palavra.
-    DisposableEffect(palette) {
-        activity?.showBehindSystemBars(palette)
-        onDispose {}
-    }
+    SystemBars(palette)
     val colors = lightColorScheme(
         primary = palette.accent,
         onPrimary = Color.White,
@@ -216,40 +208,11 @@ fun PhupTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         onTertiaryContainer = palette.onNote,
         error = PhupColors.Missed,
     )
-    MaterialTheme(colorScheme = colors, typography = PhupTypography) {
+    MaterialTheme(colorScheme = colors, typography = phupTypography()) {
         CompositionLocalProvider(
             LocalPalette provides palette,
             LocalContentColor provides palette.ink,
             content = content,
         )
-    }
-}
-
-fun ComponentActivity.showBehindSystemBars(palette: Palette) {
-    val clear = android.graphics.Color.TRANSPARENT
-    enableEdgeToEdge(
-        statusBarStyle = if (palette.darkHeader) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear),
-        navigationBarStyle = SystemBarStyle.light(clear, clear),
-    )
-}
-
-/** Quantas partes da tela pedem ícones claros: a foto ampliada abre por cima do perfil, e a chamada entra antes de ele sair. */
-private val darkTops = WeakHashMap<Activity, Int>()
-
-/** Ícones claros na barra do Android enquanto uma foto ou um desenho escuro ocupa o topo da tela. */
-@Composable
-fun LightStatusBarIcons() {
-    val view = LocalView.current
-    val activity = LocalActivity.current ?: return
-    val darkHeader = PhupColors.DarkHeader
-    DisposableEffect(view, darkHeader) {
-        val bars = WindowCompat.getInsetsController(activity.window, view)
-        darkTops[activity] = (darkTops[activity] ?: 0) + 1
-        bars.isAppearanceLightStatusBars = false
-        onDispose {
-            val left = (darkTops[activity] ?: 1) - 1
-            darkTops[activity] = left
-            if (left == 0) bars.isAppearanceLightStatusBars = !darkHeader
-        }
     }
 }

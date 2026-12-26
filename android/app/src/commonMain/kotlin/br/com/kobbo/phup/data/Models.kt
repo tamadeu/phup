@@ -1,15 +1,14 @@
 package br.com.kobbo.phup.data
 
-import androidx.annotation.DrawableRes
-import java.io.File
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.DrawableResource
 
 data class Contact(
     val id: String,
     val name: String,
     /** Sem imagem, o app mostra as iniciais. */
-    @param:DrawableRes val avatar: Int?,
+    val avatar: DrawableResource?,
     val isGroup: Boolean = false,
     val username: String? = null,
     /** A conversa da pessoa com ela mesma. */
@@ -104,15 +103,15 @@ sealed interface MediaFile {
 
     /** Venceu no servidor ou chegou estragado. */
     data object Gone : MediaFile
-    data class Demo(@param:DrawableRes val image: Int? = null) : MediaFile
+    data class Demo(val image: DrawableResource? = null) : MediaFile
 }
 
 enum class FileType { Photo, Audio, File, Sticker, Gif }
 
-/** Um arquivo pronto para enviar. Quem recebe passa a ser dono de [source]. */
+/** Um arquivo pronto para enviar. Quem recebe passa a ser dono do que está no caminho [source]. */
 class FileDraft(
     val type: FileType,
-    val source: File,
+    val source: String,
     val width: Int = 0,
     val height: Int = 0,
     val durationMs: Long = 0,
@@ -122,11 +121,11 @@ class FileDraft(
     val name: String = "",
 )
 
-fun formatDuration(millis: Long): String = "%d:%02d".format(millis / 60_000, millis / 1_000 % 60)
+fun formatDuration(millis: Long): String = "${millis / 60_000}:${(millis / 1_000 % 60).toString().padStart(2, '0')}"
 
 enum class Delivery { Pending, Failed, Sent, Delivered, Read }
 
-data class Profile(val name: String, val username: String?, @param:DrawableRes val avatar: Int? = null, val photo: String? = null)
+data class Profile(val name: String, val username: String?, val avatar: DrawableResource? = null, val photo: String? = null)
 
 data class Message(
     val id: String,

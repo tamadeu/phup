@@ -1,0 +1,74 @@
+name: iPhone
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "android/**", "crypto/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", "android/**", "crypto/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulador:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('android/gradle/libs.versions.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - name: Compilar a criptografia
+        run: ios/crypto.sh
+      - name: Criar o projeto do Xcode
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen
+      - name: Escolher um simulador
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "SIMULADOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      - name: Compilar e testar
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild test -project Phup.xcodeproj -scheme Phup -destination "id=$SIMULADOR" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+      - name: Mostrar os erros no commit
+        if: failure()
+        run: |
+          grep -hE '^e: |error:|What went wrong|Could not|failed' ios/build.log | sort -u | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done
+      - name: Fotografar o app aberto
+        run: |
+          xcrun simctl install "$SIMULADOR" ios/build/Build/Products/Debug-iphonesimulator/Phup.app
+          xcrun simctl launch "$SIMULADOR" br.com.kobbo.phup
+          sleep 12
+          xcrun simctl io "$SIMULADOR" screenshot iphone.png
+          # Se ele fechou sozinho, a foto mostraria só a tela inicial do iPhone.
+          xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
+      - name: Deixar uma cópia pequena da foto no registro
+        run: |
+          sips -s format jpeg -s formatOptions 70 --resampleWidth 700 iphone.png --out iphone.jpg
+          echo "FOTO-INICIO"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phup-iphone-telas
+          path: iphone.png
+          if-no-files-found: error

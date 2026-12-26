@@ -25,7 +25,7 @@ import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FILE_PART
 import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.GifKeyDto
-import br.com.kobbo.phup.data.GifSearch
+import br.com.kobbo.phup.data.KlipySearch
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.MemberDto
 import br.com.kobbo.phup.data.PAGE_SIZE
@@ -778,7 +778,7 @@ class RemoteChatRepositoryTest {
     }
 
     private fun photo(content: String) =
-        FileDraft(FileType.Photo, File.createTempFile("foto", ".jpg").apply { writeText(content) }, 400, 300)
+        FileDraft(FileType.Photo, File.createTempFile("foto", ".jpg").apply { writeText(content) }.path, 400, 300)
 
     private fun Phone.file(index: Int) = when (val content = messages[index].content) {
         is Content.Photo -> content.file
@@ -793,7 +793,7 @@ class RemoteChatRepositoryTest {
         ana.api.loseNextReply = true // o envio do arquivo é repetido
         ana.repository.sendFile(CHAT, photo("imagem da praia"), " Olha! ")
         val voice = File.createTempFile("voz", ".m4a").apply { writeText("minha voz") }
-        ana.repository.sendFile(CHAT, FileDraft(FileType.Audio, voice, durationMs = 4_200, waveform = listOf(10, 90)), "")
+        ana.repository.sendFile(CHAT, FileDraft(FileType.Audio, voice.path, durationMs = 4_200, waveform = listOf(10, 90)), "")
         advanceTimeBy(60_000)
 
         assertEquals(listOf(Delivery.Sent, Delivery.Sent), ana.messages.map { it.delivery })
@@ -1817,7 +1817,7 @@ class RemoteChatRepositoryTest {
     }
 
     private fun document(name: String, bytes: ByteArray) =
-        FileDraft(FileType.File, File.createTempFile("documento", null).apply { writeBytes(bytes) }, name = name)
+        FileDraft(FileType.File, File.createTempFile("documento", null).apply { writeBytes(bytes) }.path, name = name)
 
     @Test
     fun `arquivo grande vai em partes e continua de onde parou`() = runTest {
@@ -1981,7 +1981,7 @@ class RemoteChatRepositoryTest {
     @Test
     fun `sticker e GIF chegam como sao e o endereco do GIF so pode ser do Klipy`() = runTest {
         val (ana, beto) = phones()
-        fun picture(type: FileType) = FileDraft(type, File.createTempFile("imagem", null).apply { writeText("bytes do $type") }, 300, 200)
+        fun picture(type: FileType) = FileDraft(type, File.createTempFile("imagem", null).apply { writeText("bytes do $type") }.path, 300, 200)
         ana.repository.sendFile(CHAT, picture(FileType.Sticker), "")
         ana.repository.sendFile(CHAT, picture(FileType.Gif), "")
         ana.repository.sendGif(CHAT, RemoteGif("https://static.klipy.com/ii/a/b.webp", 200, 100))
@@ -1998,7 +1998,7 @@ class RemoteChatRepositoryTest {
 
         // Guardar o mesmo duas vezes não repete.
         val file = File((sticker.file as MediaFile.Ready).path)
-        repeat(2) { assertTrue(beto.repository.stickers.keep(file)) }
+        repeat(2) { assertTrue(beto.repository.stickers.keep(file.path)) }
         assertEquals(1, beto.repository.stickers.all.value.size)
         beto.repository.stickers.remove(beto.repository.stickers.all.value.single())
         assertEquals(0, beto.repository.stickers.all.value.size)
@@ -2007,7 +2007,7 @@ class RemoteChatRepositoryTest {
     @Test
     fun `le a resposta do Klipy e pula o que nao serve`() {
         fun file(url: String) = """{"webp":{"url":"$url","width":498,"height":249,"size":9}}"""
-        val page = GifSearch.parse(
+        val page = KlipySearch.parse(
             """{"result":true,"data":{"data":[
                 {"id":1,"file":{"hd":${file("https://static.klipy.com/hd.webp")},"md":${file("https://static.klipy.com/md.webp")},"sm":${file("https://static1.klipy.com/sm.webp")}}},
                 {"type":"ad","content":"<b>x</b>"},
@@ -2016,7 +2016,7 @@ class RemoteChatRepositoryTest {
         )
         assertEquals(listOf(RemoteGif("https://static.klipy.com/md.webp", 498, 249, "https://static1.klipy.com/sm.webp")), page.gifs)
         assertTrue(page.more)
-        assertEquals(0, GifSearch.parse("""{"result":false}""").gifs.size)
+        assertEquals(0, KlipySearch.parse("""{"result":false}""").gifs.size)
     }
 
     @Test

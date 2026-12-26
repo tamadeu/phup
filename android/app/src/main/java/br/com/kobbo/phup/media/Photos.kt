@@ -27,12 +27,14 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-const val PHOTO_SIDE = 1600
-
 /** As letras miúdas de um documento precisam de mais pontos. */
 const val DOCUMENT_SIDE = 2400
 private const val QUALITY = 82
 private const val PORTRAIT_SIDE = 320
+
+actual fun deleteFile(path: String) {
+    File(path).delete()
+}
 
 /**
  * Prepara uma foto para enviar: reduz e regrava como JPEG. Regravar também tira os dados
@@ -43,7 +45,7 @@ suspend fun importPhoto(context: Context, uri: Uri, side: Int = PHOTO_SIDE): Fil
         val bitmap = decode(context, uri, side)
         val file = File.createTempFile("foto", ".jpg", context.cacheDir)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-        FileDraft(FileType.Photo, file, bitmap.width, bitmap.height)
+        FileDraft(FileType.Photo, file.path, bitmap.width, bitmap.height)
     } catch (_: IOException) {
         null
     } catch (_: SecurityException) {
@@ -51,9 +53,8 @@ suspend fun importPhoto(context: Context, uri: Uri, side: Int = PHOTO_SIDE): Fil
     }
 }
 
-/** Recorta o centro da foto em um quadrado pequeno, que cabe dentro de uma mensagem. */
-suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispatchers.IO) {
-    val source = BitmapFactory.decodeFile(photo.source.path) ?: return@withContext null
+actual suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(Dispatchers.IO) {
+    val source = BitmapFactory.decodeFile(photo.source) ?: return@withContext null
     val side = min(source.width, source.height)
     val scale = PORTRAIT_SIDE.toFloat() / side
     val matrix = Matrix().apply { postScale(scale, scale) }
@@ -108,9 +109,8 @@ private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
-/** Abre uma foto guardada no aparelho, com o lado maior perto de [side] pixels. */
 @Composable
-fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
+actual fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> {
     val name = "$side/$path"
     // Com outro caminho, começa do zero: senão a foto anterior continuaria na tela.
     return key(name) {

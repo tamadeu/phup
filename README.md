@@ -161,11 +161,21 @@ Não há senha guardada: o Google confere que o pedido vem da `main` deste repos
 
 ## Notificações
 
+### Android
+
 O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado no nosso servidor e o abre no aparelho. O Google sabe que chegou algo e quando.
 
 1. No [console do Firebase](https://console.firebase.google.com), crie um projeto e adicione um app Android com o pacote `br.com.kobbo.phup`.
 2. Baixe o `google-services.json` e coloque em `android/app/`. Ele identifica o projeto e pode ir para o repositório.
 3. Em Configurações do projeto > Contas de serviço, gere uma chave privada. **Ela é secreta**: ponha o conteúdo em base64 na variável `FCM_SERVICE_ACCOUNT` do servidor.
+
+### iPhone
+
+O servidor manda à Apple sempre o mesmo texto, "Nova mensagem". Quem troca esse texto pela mensagem é o próprio aparelho, depois de buscá-la e abri-la. A Apple sabe que chegou algo e quando.
+
+1. Em [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/authkeys/list) > Keys, crie uma chave com o Apple Push Notifications service (APNs) e baixe o arquivo `.p8`. A Apple só deixa baixar uma vez.
+2. **Ela é secreta**: ponha o conteúdo em base64 na variável `APNS_KEY` do servidor.
+3. Preencha também `APNS_KEY_ID`, os 10 caracteres do nome do arquivo, e `APNS_TEAM_ID`, que aparece em Membership details.
 
 ## Etapas
 
@@ -179,3 +189,20 @@ O Firebase só acorda o app. O aviso não leva texto, nome nem conversa: o app b
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
 
 Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
+
+## iPhone
+
+Um código só para os dois celulares, com Compose Multiplatform. Em `android/app/src`:
+
+- `commonMain`: o que é igual nos dois. Não use `java.*`, `android.*` nem `R` aqui; o que muda de um sistema para o outro é um `expect` (veja `ui/Platform.kt` e `media/Pictures.kt`).
+- `main`: o que só existe no Android.
+- `iosMain`: o que só existe no iPhone. A entrada em Swift e o projeto do Xcode ficam em `ios/`.
+
+Por enquanto o app do iPhone abre com dados fictícios. Em um Mac com Xcode 26, Rust e Java 17:
+
+```sh
+ios/crypto.sh
+cd ios && brew install xcodegen && xcodegen && open Phup.xcodeproj
+```
+
+Sem Mac, o workflow "iPhone" compila, roda os testes de criptografia em Swift e guarda uma foto do app aberto no simulador.

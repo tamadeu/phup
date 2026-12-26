@@ -1,6 +1,5 @@
 use std::{
     net::SocketAddr,
-    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -31,13 +30,19 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let pusher = match config.fcm {
-        Some(account) => push::Pusher::Fcm(Arc::new(push::Fcm::new(&account)?)),
-        None => {
-            tracing::warn!("sem FCM_SERVICE_ACCOUNT: as notificações estão desligadas");
-            push::Pusher::Off
-        }
-    };
+    if config.fcm.is_none() {
+        tracing::warn!("sem FCM_SERVICE_ACCOUNT: as notificações do Android estão desligadas");
+    }
+    if config.apns.is_none() {
+        tracing::info!("sem APNS_KEY: as notificações do iPhone estão desligadas");
+    }
+    let pusher = push::Pusher::new(
+        config
+            .fcm
+            .map(|account| push::Fcm::new(&account))
+            .transpose()?,
+        config.apns.map(push::Apns::new).transpose()?,
+    );
     if config.turn.is_none() {
         tracing::warn!("sem TURN_SECRET e TURN_HOST: as chamadas estão desligadas");
     }

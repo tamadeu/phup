@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -17,36 +16,12 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-const val MAX_STICKER = 1_500_000L
-
-fun aspectOf(width: Int, height: Int) = if (width > 0 && height > 0) width.toFloat() / height else 1f
-
-/** Um GIF da busca. A mensagem cifrada leva só o endereço, e cada aparelho o carrega do Klipy, como ele exige. */
-@Serializable
-data class RemoteGif(val url: String, val width: Int = 0, val height: Int = 0, /** Menor, para a lista da busca. */ val preview: String = "") {
-    val aspect get() = aspectOf(width, height)
-
-    /** Outro endereço serviria para descobrir o IP de quem abre a conversa. */
-    val isValid get() = isKlipy(url)
-}
-
-private val KLIPY = Regex("static\\d*\\.klipy\\.com")
-
-fun isKlipy(url: String): Boolean {
-    val parsed = url.toHttpUrlOrNull() ?: return false
-    return parsed.isHttps && parsed.port == 443 && url.length < 500 && KLIPY.matches(parsed.host)
-}
-
 /** Fala direto com o Klipy, sem dizer quem é a conta. */
-class GifSearch(private val base: String, private val key: String) {
-    class Page(val gifs: List<RemoteGif>, val more: Boolean)
-
-    /** Sem [query], os que estão em alta. Falha com [IOException] sem rede. */
-    suspend fun find(query: String, page: Int): Page = withContext(Dispatchers.IO) {
+class KlipySearch(private val base: String, private val key: String) : GifSearch {
+    override suspend fun find(query: String, page: Int): GifSearch.Page = withContext(Dispatchers.IO) {
         val url = "$base/$key/gifs/${if (query.isBlank()) "trending" else "search"}".toHttpUrl().newBuilder()
             .addQueryParameter("page", "$page")
             .addQueryParameter("per_page", "24")
@@ -63,7 +38,7 @@ class GifSearch(private val base: String, private val key: String) {
     companion object {
         val client: OkHttpClient by lazy { OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build() }
 
-        fun parse(text: String): Page {
+        fun parse(text: String): GifSearch.Page {
             val data = try {
                 ApiJson.parseToJsonElement(text)["data"]
             } catch (e: IllegalArgumentException) {
@@ -75,7 +50,7 @@ class GifSearch(private val base: String, private val key: String) {
                 val small = pick(file, listOf("sm", "xs", "md")) ?: full
                 RemoteGif(full.first, full.second, full.third, small.first).takeIf { it.isValid && isKlipy(it.preview) }
             }
-            return Page(gifs.distinctBy { it.url }, (data["has_next"] as? JsonPrimitive)?.booleanOrNull == true)
+            return GifSearch.Page(gifs.distinctBy { it.url }, (data["has_next"] as? JsonPrimitive)?.booleanOrNull == true)
         }
 
         /** WebP pesa bem menos que GIF. */
@@ -94,16 +69,16 @@ class GifSearch(private val base: String, private val key: String) {
     }
 }
 
-/** Stickers criados aqui ou guardados de uma conversa, do último usado para o mais antigo. */
-class StickerBox(private val folder: File?) {
+class StickerFolder(private val folder: File) : StickerBox {
     private val _all = MutableStateFlow(list())
-    val all = _all.asStateFlow()
+    override val all = _all.asStateFlow()
 
-    private fun list() = folder?.listFiles().orEmpty().filter { it.name.length == 64 }.sortedByDescending { it.lastModified() }.map { it.path }
+    private fun list() = folder.listFiles().orEmpty().filter { it.name.length == 64 }.sortedByDescending { it.lastModified() }.map { it.path }
 
     /** O nome é o resumo do conteúdo: guardar o mesmo de novo só o traz para a frente. */
-    suspend fun keep(source: File): Boolean = withContext(Dispatchers.IO) {
-        if (folder == null || source.length() !in 1..MAX_STICKER) return@withContext false
+    override suspend fun keep(path: String): Boolean = withContext(Dispatchers.IO) {
+        val source = File(path)
+        if (source.length() !in 1..MAX_STICKER) return@withContext false
         try {
             val bytes = source.readBytes()
             val name = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -122,7 +97,7 @@ class StickerBox(private val folder: File?) {
         }
     }
 
-    suspend fun remove(path: String) = withContext(Dispatchers.IO) {
+    override suspend fun remove(path: String): Unit = withContext(Dispatchers.IO) {
         File(path).delete()
         _all.value = list()
     }

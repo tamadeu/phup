@@ -1,0 +1,65 @@
+# O projeto do Xcode sai deste arquivo: brew install xcodegen && xcodegen
+name: Phup
+options:
+  bundleIdPrefix: br.com.kobbo
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  Phup:
+    type: application
+    platform: iOS
+    sources:
+      - Phup
+      - path: ../crypto/target/swift/phup_crypto.swift
+        optional: true
+    info:
+      path: Phup/Info.plist
+      properties:
+        CFBundleDisplayName: Phup
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: pt-BR
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Exigido pelo Compose para animar a 120 Hz.
+        CADisableMinimumFrameDurationOnPhone: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.kobbo.phup
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
+        LIBRARY_SEARCH_PATHS: $(inherited) $(SRCROOT)/../crypto/target/swift/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: $(inherited) -framework PhupApp -lphup_crypto
+    preBuildScripts:
+      - name: Compilar as telas em Kotlin
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/../android"
+          ./gradlew :app:embedAndSignAppleFrameworkForXcode
+  PhupTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Testes]
+    dependencies:
+      - target: Phup
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
+schemes:
+  Phup:
+    build:
+      targets:
+        Phup: all
+    test:
+      targets: [PhupTests]

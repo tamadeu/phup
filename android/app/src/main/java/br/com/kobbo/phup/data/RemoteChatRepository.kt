@@ -275,14 +275,14 @@ class RemoteChatRepository(
                 waveform = draft.waveform,
                 ready = true,
                 name = draft.name,
-                size = if (attached) draft.source.length() else 0,
-                parts = if (attached) partsOf(draft.source.length()) else 1,
+                size = if (attached) File(draft.source).length() else 0,
+                parts = if (attached) partsOf(File(draft.source).length()) else 1,
             ),
         )
         scope.launch {
             try {
                 media.mkdirs()
-                keep(draft.source, mediaFile(message))
+                keep(File(draft.source), mediaFile(message))
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }
@@ -323,7 +323,7 @@ class RemoteChatRepository(
         repeat(file.parts) { api.deleteFile(chatId, file.partId(it)) }
     }
 
-    override val stickers = StickerBox(File(media, "stickers"))
+    override val stickers = StickerFolder(File(media, "stickers"))
 
     override fun sendGif(chatId: String, gif: RemoteGif, replyTo: String?) {
         if (!gif.isValid) return
@@ -331,7 +331,7 @@ class RemoteChatRepository(
         enqueue(chatId, StoredMessage(UUID.randomUUID().toString(), Kind.Gif, mine = true, ApiJson.encodeToString(gif), clock(), reply = reply))
     }
 
-    override suspend fun gifSearch() = inScope { api.gifKey() }?.let { GifSearch(it.url, it.key) }
+    override suspend fun gifSearch() = inScope { api.gifKey() }?.let { KlipySearch(it.url, it.key) }
 
     override fun download(chatId: String, messageId: String) {
         scope.launch {
@@ -1387,7 +1387,7 @@ class RemoteChatRepository(
             val id = UUID.randomUUID().toString()
             try {
                 media.mkdirs()
-                keep(draft.source, momentFile(id))
+                keep(File(draft.source), momentFile(id))
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }

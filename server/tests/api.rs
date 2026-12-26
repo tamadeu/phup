@@ -13,7 +13,7 @@ use phup_server::{
     hub::Hub,
     mail::Mailer,
     moments, positions,
-    push::{Fcm, Outcome, Pusher},
+    push::{Apns, ApnsKey, Fcm, Outcome, Pusher},
     router,
 };
 use reqwest::{Method, StatusCode};
@@ -550,6 +550,16 @@ async fn avisa_so_quem_nao_recebeu(db: PgPool) {
     register(&eva, "celular-do-beto").await;
     server.say(&ana, &chat, 1, "sumiu").await;
     assert!(pushed().await.is_empty());
+
+    // Um iPhone diz que o endereço é da Apple. Só vale o que cabe no caminho do pedido.
+    let iphone = async |token: &str| {
+        let body = json!({ "token": token, "service": "apns" });
+        server.call(Method::PUT, "/push", &beto.token, body).await.0
+    };
+    assert_eq!(iphone("../a1").await, 422);
+    assert_eq!(iphone("A1B2").await, 204);
+    server.say(&ana, &chat, 1, "no iPhone").await;
+    assert_eq!(pushed().await, ["apns:a1b2"]);
 }
 
 #[tokio::test]
@@ -602,15 +612,99 @@ async fn fala_com_o_firebase() {
         "private_key": String::from_utf8(openssl.stdout).unwrap(),
         "token_uri": format!("{base}/token"),
     });
-    let pusher = Pusher::Fcm(Arc::new(
-        Fcm::with_base(&b64(&account.to_string()), &base).unwrap(),
-    ));
+    let fcm = Fcm::with_base(&b64(&account.to_string()), &base).unwrap();
+    let pusher = Pusher::new(Some(fcm), None);
     assert_eq!(pusher.wake("bom").await.unwrap(), Outcome::Sent);
     assert_eq!(pusher.wake("sumiu").await.unwrap(), Outcome::Gone);
     assert!(pusher.wake("ruim").await.is_err());
     assert_eq!(*logins.lock().unwrap(), 1);
 
     let error = Fcm::new(r#"{"private_key":"SEGREDO"}"#).err().unwrap();
+    assert!(!format!("{error:?}").contains("SEGREDO"));
+}
+
+#[tokio::test]
+async fn fala_com_a_apple() {
+    use axum::{Json, Router, extract::Path, http::HeaderMap, routing::post};
+
+    let openssl = std::process::Command::new("openssl")
+        .args([
+            "genpkey",
+            "-algorithm",
+            "EC",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+        ])
+        .output()
+        .unwrap();
+    let accesses = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&accesses);
+    let apple = Router::new().route(
+        "/3/device/{token}",
+        post(
+            async move |Path(token): Path<String>, headers: HeaderMap, Json(body): Json<Value>| {
+                let access = headers["authorization"].to_str().unwrap().to_owned();
+                let header = access["Bearer ".len()..].split('.').next().unwrap();
+                let header = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .decode(header)
+                    .unwrap();
+                let header: Value = serde_json::from_slice(&header).unwrap();
+                assert_eq!(
+                    (&header["alg"], &header["kid"]),
+                    (&json!("ES256"), &json!("CHAVE"))
+                );
+                seen.lock().unwrap().push(access);
+                assert_eq!(headers["apns-topic"], "br.com.kobbo.phup");
+                assert_eq!(headers["apns-push-type"], "alert");
+                // Nada que diga quem escreveu ou o quê pode ir para a Apple.
+                let aps = json!({
+                    "alert": { "title": "Phup", "body": "Nova mensagem" },
+                    "sound": "default",
+                    "mutable-content": 1,
+                });
+                assert_eq!(body, json!({ "aps": aps }));
+                match token.as_str() {
+                    "a1" => (StatusCode::OK, Json(json!({}))),
+                    "a2" => (StatusCode::GONE, Json(json!({ "reason": "Unregistered" }))),
+                    "a3" => (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({ "reason": "BadDeviceToken" })),
+                    ),
+                    _ => (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({ "reason": "ExpiredProviderToken" })),
+                    ),
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, apple).await.unwrap() });
+
+    let key = |key: String| ApnsKey {
+        key,
+        key_id: "CHAVE".into(),
+        team_id: "EQUIPE".into(),
+        topic: "br.com.kobbo.phup".into(),
+    };
+    let pem = String::from_utf8(openssl.stdout).unwrap();
+    let apns = Apns::with_base(key(b64(&pem)), &base).unwrap();
+    let pusher = Pusher::new(None, Some(apns));
+    assert_eq!(pusher.wake("apns:a1").await.unwrap(), Outcome::Sent);
+    assert_eq!(pusher.wake("apns:a2").await.unwrap(), Outcome::Gone);
+    assert_eq!(pusher.wake("apns:a3").await.unwrap(), Outcome::Gone);
+    assert!(pusher.wake("apns:a4").await.is_err());
+    // Um Android, sem o Firebase ligado: não há a quem avisar.
+    assert_eq!(pusher.wake("celular").await.unwrap(), Outcome::Sent);
+    {
+        // O mesmo acesso serve para todos os pedidos.
+        let accesses = accesses.lock().unwrap();
+        assert_eq!(accesses.len(), 4);
+        assert!(accesses.iter().all(|access| *access == accesses[0]));
+    }
+
+    let error = Apns::new(key("SEGREDO".into())).err().unwrap();
     assert!(!format!("{error:?}").contains("SEGREDO"));
 }
 

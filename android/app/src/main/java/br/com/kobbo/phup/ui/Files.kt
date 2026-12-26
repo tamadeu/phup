@@ -39,6 +39,7 @@ import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.fileExtension
 import br.com.kobbo.phup.data.formatSize
 import br.com.kobbo.phup.media.importFile
+import java.io.File
 import kotlinx.coroutines.launch
 
 private const val MAX_FILES = 10
@@ -72,7 +73,7 @@ fun SendFilesDialog(files: List<FileDraft>, to: String, onDismiss: () -> Unit, o
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Para $to", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
-                files.forEach { FileRow(it.name, detail(it.name, it.source.length()), PhupColors.Ink, PhupColors.Muted) }
+                files.forEach { FileRow(it.name, detail(it.name, File(it.source).length()), PhupColors.Ink, PhupColors.Muted) }
             }
         },
         confirmButton = { TextButton(onSend) { Text("Enviar") } },

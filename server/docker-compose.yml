@@ -13,6 +13,9 @@ services:
       SMTP_URL: ${SMTP_URL}
       MAIL_FROM: ${MAIL_FROM}
       FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
+      APNS_KEY: ${APNS_KEY:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
       TURN_HOST: ${TURN_HOST:-phup.kobbo.com.br}
       TURN_SECRET: ${TURN_SECRET:-}
       REPORT_EMAIL: ${REPORT_EMAIL:-contato@kobbo.com.br}

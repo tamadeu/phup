@@ -78,6 +78,7 @@ import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.GifSearch
+import br.com.kobbo.phup.media.deleteFile
 import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.media.ASSET
@@ -227,7 +228,7 @@ private fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: 
             making = null
             scope.launch {
                 val file = withContext(Dispatchers.IO) { sticker.toSticker(context) }
-                val kept = repository.stickers.keep(file)
+                val kept = repository.stickers.keep(file.path)
                 file.delete()
                 if (!kept) Toast.makeText(context, "Não foi possível guardar o sticker", Toast.LENGTH_SHORT).show()
             }
@@ -257,7 +258,7 @@ private suspend fun readForSticker(context: Context, uri: Uri): Bitmap? {
         }
     }
     val photo = importPhoto(context, uri) ?: return null
-    return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(photo.source.path).also { photo.source.delete() } }
+    return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(photo.source).also { deleteFile(photo.source) } }
 }
 
 private enum class Cut(val label: String) { Circle("Círculo"), Square("Quadrado"), Whole("Inteira") }

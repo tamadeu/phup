@@ -1,7 +1,6 @@
 package br.com.kobbo.phup.data
 
 import java.io.IOException
-import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -11,16 +10,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.Call as HttpCall
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -32,18 +23,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 @Serializable
-data class UserDto(val id: String, val username: String? = null, val name: String? = null)
-
-@Serializable
 data class LoginDto(val token: String, val deviceId: String, val user: UserDto)
-
-/** Bytes em base64 dentro do JSON. */
-object Base64Serializer : KSerializer<ByteArray> {
-    override val descriptor = PrimitiveSerialDescriptor("Base64", PrimitiveKind.STRING)
-    override fun serialize(encoder: Encoder, value: ByteArray) = encoder.encodeString(Base64.getEncoder().encodeToString(value))
-    override fun deserialize(decoder: Decoder): ByteArray = Base64.getDecoder().decode(decoder.decodeString())
-}
-typealias Base64Bytes = @Serializable(Base64Serializer::class) ByteArray
 
 /** Um item cifrado da fila: convite para um grupo novo (`welcome`) ou mensagem (`message`). */
 @Serializable
@@ -56,19 +36,6 @@ class EnvelopeDto(
     val generation: Int,
     val payload: Base64Bytes,
     val sentAt: Long,
-)
-
-@Serializable
-data class MemberDto(
-    val id: String,
-    val username: String? = null,
-    val name: String? = null,
-    val admin: Boolean = false,
-    val deliveredId: Long = 0,
-    /** O aparelho atual da pessoa não consegue abrir nada até aqui. */
-    val skippedId: Long = 0,
-    /** Último envelope da conversa quando ela entrou. */
-    val joinedId: Long = 0,
 )
 
 @Serializable
@@ -93,10 +60,6 @@ class ClaimDto(val generation: Int, val members: List<PackageDto>)
 
 @Serializable
 class BackupInfoDto(val size: Int, val savedAt: Long)
-
-/** Credencial temporária do serviço que liga os aparelhos quando eles não se alcançam direto. */
-@Serializable
-class RelayDto(val urls: List<String>, val username: String, val password: String)
 
 @Serializable
 class PositionDto(val id: String, val chatId: String, val payload: Base64Bytes)
@@ -139,9 +102,6 @@ sealed interface EventDto {
     @SerialName("guardian")
     data object Guardian : EventDto
 }
-
-/** Resposta de erro do servidor, com texto pronto para mostrar. */
-class ApiException(val status: Int, val code: String, override val message: String) : IOException(message)
 
 /** Chamadas de uma conta já conectada. */
 interface ChatApi {
@@ -201,12 +161,6 @@ const val PAGE_SIZE = 50
 
 /** Versão dos termos que a tela de entrada pede para aceitar. */
 private const val TERMS = "2026-12-26"
-
-@OptIn(ExperimentalSerializationApi::class)
-val ApiJson = Json {
-    ignoreUnknownKeys = true
-    namingStrategy = JsonNamingStrategy.SnakeCase
-}
 
 @Serializable
 private class ErrorBody(val code: String, val message: String)

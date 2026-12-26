@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
+import br.com.kobbo.phup.data.SharedContact
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSURL
@@ -48,6 +49,12 @@ private object IosPlatform : Platform {
     override fun shareCode(username: String) = inviteFriends(username)
 
     override fun openNotificationSettings() = open(UIApplicationOpenNotificationSettingsURLString)
+
+    /** Depende da agenda, que ainda não foi ligada no iPhone. */
+    override fun saveContact(contact: SharedContact) = notReady()
+
+    /** O próprio iPhone pergunta antes de ligar. */
+    override fun dial(number: String) = open("tel:" + number.filter { it in '0'..'9' || it == '+' })
 
     private fun open(address: String) {
         val url = NSURL.URLWithString(address) ?: return

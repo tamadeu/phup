@@ -10,7 +10,10 @@ import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
+import br.com.kobbo.phup.data.LinkPreviews
+import br.com.kobbo.phup.data.WebLinkReader
 import br.com.kobbo.phup.location.LocationHost
+import br.com.kobbo.phup.media.toLinkPicture
 import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
 import br.com.kobbo.phup.ui.Preferences
@@ -23,6 +26,7 @@ import br.com.kobbo.phup.data.ChatRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,12 +74,14 @@ class PhupApp : Application() {
 
     val theme by lazy { ThemeSettings(Preferences(this, "aparencia")) }
 
+    private val linkPreviews by lazy { LinkPreviews(WebLinkReader(File(cacheDir, "links"), ::toLinkPicture), Preferences(this, "links"), scope) }
+
     /** Usado quando o app é compilado sem endereço de servidor. */
     val demoRepository by lazy { FakeChatRepository(scope) }
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(this, HttpApi(url, http), connected, pushToken, network, scope)
+            Accounts(this, HttpApi(url, http), connected, pushToken, network, scope, linkPreviews)
         }
     }
 

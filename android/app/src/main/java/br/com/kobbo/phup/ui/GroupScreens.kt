@@ -223,6 +223,7 @@ fun GroupInfoScreen(
                 }
             }
             SharedPhotos(chat) { path, caption -> viewing = path to caption }
+            SharedLinks(chat)
             if (!group.left) {
                 Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                     ActionRow(PhupIcons.Exit, "Sair do grupo", danger = true) { leaving = true }

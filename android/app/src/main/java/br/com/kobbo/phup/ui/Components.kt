@@ -55,8 +55,12 @@ val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 fun Context.notReady() = Toast.makeText(this, "Ainda não disponível nesta versão", Toast.LENGTH_SHORT).show()
 
 @Composable
-fun Avatar(contact: Contact, size: Dp, modifier: Modifier = Modifier) {
-    val shape = if (contact.isGroup) RoundedCornerShape(size / 3) else CircleShape
+fun Avatar(
+    contact: Contact,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    shape: Shape = if (contact.isGroup) RoundedCornerShape(size / 3) else CircleShape,
+) {
     if (contact.photo != null) {
         val photo by rememberPhoto(contact.photo, 320)
         photo?.let {

@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +69,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
@@ -347,6 +350,22 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, 
             modifier = Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp),
         )
     }
+}
+
+/** O tocador de uma tela: para quando ela sai da frente. */
+@Composable
+fun rememberPlayback(): AudioPlayback {
+    val context = LocalContext.current
+    val playback = remember { AudioPlayback(context) }
+    DisposableEffect(Unit) { onDispose { playback.stop() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { playback.pause() }
+    LaunchedEffect(playback.playing) {
+        while (playback.playing) {
+            playback.tick()
+            delay(50)
+        }
+    }
+    return playback
 }
 
 @Composable

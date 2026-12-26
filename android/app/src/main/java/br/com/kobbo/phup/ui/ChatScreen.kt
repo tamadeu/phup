@@ -202,22 +202,12 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     }
 
     val recorder = remember { AudioRecorder(context) }
-    val playback = remember { AudioPlayback(context) }
+    val playback = rememberPlayback()
     DisposableEffect(Unit) {
-        onDispose {
-            recorder.cancel()
-            playback.stop()
-        }
+        onDispose { recorder.cancel() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         recorder.stop()
-        playback.pause()
-    }
-    LaunchedEffect(playback.playing) {
-        while (playback.playing) {
-            playback.tick()
-            delay(50)
-        }
     }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var preview by remember { mutableStateOf<FileDraft?>(null) }
@@ -678,6 +668,7 @@ fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
                 if (code == null) {
                     Text("O código aparece depois da primeira mensagem.", style = MaterialTheme.typography.bodyMedium)
                 } else {
+                    remember(code) { sealOf(code) }?.let { Seal(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) }
                     Text(
                         code.split(' ').chunked(4).joinToString("\n") { it.joinToString("  ") },
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum", lineHeight = 30.sp),
@@ -685,8 +676,8 @@ fun SecurityDialog(name: String, code: String?, onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "Compare com o que aparece no aparelho de $name, pessoalmente ou em uma ligação. " +
-                            "Se os números forem iguais, ninguém está no meio da conversa.",
+                        "O mesmo desenho e os mesmos números aparecem no aparelho de $name, em Perfil. " +
+                            "Compare pessoalmente ou em uma ligação: se forem iguais, ninguém está no meio da conversa.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

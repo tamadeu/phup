@@ -13,9 +13,7 @@ def tap(label,last=False):
             a,b,c,d=map(int,re.findall(r'\d+',m[-1 if last else 0].get('bounds'))); adb('shell','input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(1.2); return
         time.sleep(1)
     print('NAO ACHEI',label); shot('erro-'+label.replace(' ','_'))
-def typ(t):
-    for i in range(0,len(t),3): adb('shell','input','text',t[i:i+3].replace(' ','%s')); time.sleep(.25)
-    time.sleep(.8)
+def typ(t): adb('shell','input','text',t.replace(' ','%s')); time.sleep(.8)
 def call(m,p,tok='',b=None):
     r=u.Request(API+p,method=m,data=json.dumps(b).encode() if b is not None else None,headers={'content-type':'application/json','authorization':'Bearer '+tok})
     t=u.urlopen(r).read(); return json.loads(t) if t else None
@@ -31,6 +29,7 @@ import sys,base64; sys.path.insert(0,'.ci/bind'); from phup_crypto import Device
 b64=lambda b: base64.b64encode(b).decode(); un=base64.b64decode
 DB=s.run('docker ps -q --filter ancestor=postgres:17-alpine',shell=True,capture_output=True,text=True).stdout.strip()
 def db(q): return s.run(['docker','exec',DB,'psql','-U','postgres','-Atc',q],capture_output=True,text=True).stdout.strip()
+KEYS={}
 class P:
     """Outra pessoa, com a mesma criptografia do app."""
     def __init__(p,user,name):
@@ -44,7 +43,7 @@ class P:
         c=p.chat(group); out=[]; es=call('GET',f"/chats/{c['id']}/messages?after={p.after.get(c['id'],0)}",p.t)
         for e in es:
             k=(c['id'],e['generation'])
-            if e['kind']=='welcome': p.g[k]=p.d.join_group(un(e['payload']),e['sender_id'],not group).id
+            if e['kind']=='welcome': gr=p.d.join_group(un(e['payload']),e['sender_id'],not group); p.g[k]=gr.id; KEYS.update({m.user_id:m.key for m in gr.members})
             else:
                 o=p.d.decrypt(p.g[k],un(e['payload'])); assert o.sender==e['sender_id']; b=json.loads(o.plaintext); out.append((b.get('event'),b['text'],b.get('title')))
         if es: p.after[c['id']]=es[-1]['id']; call('POST',f"/chats/{c['id']}/receipt",p.t,{'message_id':es[-1]['id'],'read':True})
@@ -61,18 +60,18 @@ def back(n=1):
 import subprocess
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from PIL import Image, ImageDraw
-def hold(label,last=False):
+def hold(label):
     for _ in range(8):
         m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
         if m:
-            a,b,c,d=map(int,re.findall(r'\d+',m[-1 if last else 0].get('bounds'))); x,y=str((a+c)//2),str((b+d)//2); adb('shell','input','swipe',x,y,x,y,'900'); time.sleep(1.5); return
+            a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); x,y=str((a+c)//2),str((b+d)//2); adb('shell','input','swipe',x,y,x,y,'900'); time.sleep(1.5); return
         time.sleep(1)
     print('NAO ACHEI (segurar)',label); shot('erro-'+label.replace(' ','_'))
 def has(t): return any(t in (e.get('text') or '') or t in (e.get('content-desc') or '') for e in nodes())
 def pick():
     time.sleep(3)
     for _ in range(8):
-        m=[e for e in nodes() if re.match(r'(Photo taken|Media item|Photo|GIF|Animated|Video)',e.get('content-desc') or '')]
+        m=[e for e in nodes() if re.match(r'(Photo taken|Media item|Photo)',e.get('content-desc') or '')]
         if m:
             a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); adb('shell','input','tap',str((a+c)//2),str((b+d)//2)); time.sleep(3); return
         time.sleep(1)
@@ -92,7 +91,7 @@ bia=P('bia','Bia Nogueira'); caio=P('caio','Caio Duarte')
 
 adb('root'); time.sleep(3); adb('shell','settings','put','global','hide_error_dialogs','1'); tap('Wait') if has('Wait') else None; adb('logcat','-c'); print(adb('install','-r','android/app/build/outputs/apk/debug/app-debug.apk')); start()
 def login():
-    db('delete from login_requests'); time.sleep(5); tap('E-mail'); time.sleep(3); typ('talles@exemplo.com'); back(); shot('01-entrar'); tap('Tenho 13 anos ou mais e aceito os termos de uso e a política de privacidade'); tap('Receber código'); time.sleep(2); tap('Código'); typ(code('talles@exemplo.com')); time.sleep(4)
+    db('delete from login_requests'); tap('E-mail'); typ('talles@exemplo.com'); back(); shot('01-entrar'); tap('Tenho 13 anos ou mais e aceito os termos de uso e a política de privacidade'); tap('Receber código'); time.sleep(2); tap('Código'); typ(code('talles@exemplo.com')); time.sleep(4)
 login(); tap('Nome'); typ('Talles'); tap('Usuário'); typ('talles'); tap('Começar a conversar'); time.sleep(3); tap('Allow')
 tap('Nova conversa'); tap('Usuário da pessoa'); typ('bia'); tap('Abrir conversa',True); time.sleep(3)
 tap('Mensagem'); typ('historico importante'); tap('Enviar'); time.sleep(3); print('BIA',bia.read(False)); bia.say('Anotado!',False); time.sleep(2); back(2)
@@ -106,130 +105,59 @@ def raw(p):
         p.after[c['id']]=e['id']; call('POST',f"/chats/{c['id']}/receipt",p.t,{'message_id':e['id'],'read':True})
     return out
 
-import asyncio,threading,fractions,numpy as np,av
-from aiortc import RTCPeerConnection,VideoStreamTrack,RTCSessionDescription,RTCConfiguration,RTCIceServer,MediaStreamTrack
-loop=asyncio.new_event_loop(); threading.Thread(target=loop.run_forever,daemon=True).start()
-run=lambda c,t=30: asyncio.run_coroutine_threadsafe(c,loop).result(t)
-class Tone(MediaStreamTrack):
-    kind='audio'
-    def __init__(s): super().__init__(); s.n=0; s.t=None
-    async def recv(s):
-        if s.t is None: s.t=time.time()
-        w=s.t+s.n/48000-time.time()
-        if w>0: await asyncio.sleep(w)
-        a=(np.sin(2*np.pi*440*(np.arange(960)+s.n)/48000)*12000).astype(np.int16)
-        f=av.AudioFrame.from_ndarray(a.reshape(1,-1),format='s16',layout='mono'); f.sample_rate=48000; f.pts=s.n; f.time_base=fractions.Fraction(1,48000); s.n+=960; return f
-class Pattern(VideoStreamTrack):
-    # Fundo que muda de cor e um quadrado que anda, em pe, como a camera de um celular.
-    async def recv(s):
-        pts,tb=await s.next_timestamp(); n=pts//3000; a=np.zeros((640,360,3),np.uint8); a[:]=(230,120+n%60,40); a[:40]=(20,200,90)
-        y=60+(n*6)%480; a[y:y+100,130:230]=(255,255,255); f=av.VideoFrame.from_ndarray(a,format='rgb24'); f.pts=pts; f.time_base=tb; return f
-only=lambda sdp: ''.join(l for l in sdp.splitlines(True) if not l.startswith('a=candidate') or 'typ relay' in l)
-class Rtc:
-    def __init__(c,p,video=True):
-        r=call('GET','/calls/relay',p.t); c.frames=0; c.pics=0; c.size=None; c.last=None; c.states=[]; c.heard=[]; c.bytes=0; c.ch=None
-        async def mk():
-            c.pc=RTCPeerConnection(RTCConfiguration([RTCIceServer(r['urls'][1],r['username'],r['password'])])); c.pc.addTrack(Tone())
-            if video:
-                c.pc.addTrack(Pattern()); c.ch=c.pc.createDataChannel('avisos',negotiated=True,id=0)
-                @c.ch.on('message')
-                def msg(m): c.heard.append(m if isinstance(m,str) else m.decode())
-            @c.pc.on('track')
-            def tr(t):
-                async def eat():
-                    while True:
-                        f=await t.recv()
-                        if t.kind=='audio': c.frames+=1
-                        else: c.pics+=1; c.size=(f.width,f.height); c.last=f
-                asyncio.ensure_future(eat())
-            @c.pc.on('connectionstatechange')
-            def cs(): c.states.append(c.pc.connectionState)
-        run(mk())
-    def tell(c,on):
-        for _ in range(50):
-            if c.ch.readyState=='open': break
-            time.sleep(.2)
-        async def go(): c.ch.send(json.dumps({'camera':on}))
-        run(go())
-    def pic(c,n): c.last and c.last.to_image().save(f'shots/{n}.png')
-    def answer(c,sdp):
-        async def go():
-            await c.pc.setRemoteDescription(RTCSessionDescription(only(sdp),'offer')); await c.pc.setLocalDescription(await c.pc.createAnswer()); return only(c.pc.localDescription.sdp)
-        return run(go())
-    def offer(c):
-        async def go(): await c.pc.setLocalDescription(await c.pc.createOffer()); return only(c.pc.localDescription.sdp)
-        return run(go())
-    def accept(c,sdp): run(c.pc.setRemoteDescription(RTCSessionDescription(only(sdp),'answer')))
-    def close(c): run(c.pc.close())
-def wait(p,ev,t=25):
-    end=time.time()+t
-    while time.time()<end:
-        for x in raw(p):
-            if x.get('event')==ev: return x
-            print('  outro:',x.get('event'),x['text'][:40])
-        time.sleep(.3)
-    print('NAO CHEGOU',ev); shot('erro-'+ev)
-def sig(p,ev,cid,**k): p.say('',False,event=ev,call={'id':cid,**k})
-def sound():
-    o=adb('shell','dumpsys','media.audio_flinger').decode(errors='replace'); best=[]; name=''
-    for l in o.splitlines():
-        m=re.search(r'(Output thread|Input thread).*?name (\S+)',l); name=m.group(2) if m else name
-        v=[float(x) for x in re.findall(r'\s(-\d+\.\d)(?=\s|$)',l)] if re.match(r'\s*\d\d-\d\d \d\d:',l) else []
-        if v and max(v)>-60: best.append((name,l.strip()[:14],max(v)))
-    return best[-3:]
-def grow(c): f=c.frames; time.sleep(2); return c.frames-f
-def color(rgb):
-    import io
-    im=Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB').crop((0,0,1080,700)); px=im.load()
-    m=[(x,y) for y in range(0,700,6) for x in range(0,1080,6) if all(abs(a-b)<14 for a,b in zip(px[x,y],rgb))]
-    if len(m)<100: print('SEM BOTAO',len(m)); return
-    at(sum(x for x,_ in m)//len(m),sum(y for _,y in m)//len(m))
-def at(x,y): adb('shell','input','tap',str(x),str(y)); time.sleep(1.2)
-def mode(): return re.findall(r'mode.*COMMUNICATION|mMode.*',adb('shell','dumpsys','audio').decode(errors='replace'))[:2]
-def svc(): return re.findall(r'types=0x[0-9a-f]+',adb('shell','dumpsys','activity','services','br.com.kobbo.phup').decode(errors='replace'))[:2]
-def wake():
-    adb('shell','cmd','deviceidle','tempwhitelist','-d','15000','br.com.kobbo.phup')
-    print('WAKE',adb('shell','am','broadcast','-a','com.google.android.c2dm.intent.RECEIVE','-n','br.com.kobbo.phup/com.google.firebase.iid.FirebaseInstanceIdReceiver','--es','type','wake','--es','from','1','--es','google.message_id',str(time.time())).decode()[-80:])
 
 
-def flow(c,t=4): p,f=c.pics,c.frames; time.sleep(t); return f'{(c.pics-p)/t:.1f} imagens/s {c.size} som {c.frames-f}'
-def cam(): 
-    o=adb('shell','dumpsys','media.camera').decode(errors='replace'); return re.findall(r'Client Package Name: \S+',o)[:1] or 'camera fechada'
-def up(c,t=25):
-    t0=time.time()
-    while 'connected' not in c.states and time.time()-t0<t: time.sleep(.2)
-    print('CONECTOU em %.1fs'%(time.time()-t0),c.states)
-def ctl(label):
-    for _ in range(4):
-        m=[e for e in nodes() if label in (e.get('text'),e.get('content-desc'))]
-        if m:
-            a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); at(540,1100)
-            if not any(label in (e.get('text'),e.get('content-desc')) for e in nodes()): at(540,1100)
-            at((a+c)//2,(b+d)//2); return
-        at(540,1100)
-    print('NAO ACHEI controle',label)
-def tasks(): t=adb('shell','dumpsys','activity','activities').decode(errors='replace'); return 'JANELINHA' if re.search(r'Task\{[^\n]*mode=pinned',t) else re.findall(r'topResumedActivity=.*?/(\S+)',t)
-def ring(video=True,flag=None,p=bia):
-    c=Rtc(p,video); i=str(uuid.uuid4()); sig(p,'call_offer',i,sdp=c.offer(),video=video if flag is None else flag); return c,i
+import hashlib
+def part(i,j): return i if j==0 else str(uuid.UUID(bytes=hashlib.md5(f"{i}/{j}".encode()).digest(),version=3))
+PART=2*1024*1024
+def attach(p,data,name,group=False):
+    k=os.urandom(32); i=str(uuid.uuid4()); c=p.chat(group)['id']; n=max(1,-(-len(data)//PART))
+    for j in range(n):
+        d=data[j*PART:(j+1)*PART]; q=part(i,j); x=os.urandom(12)
+        u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",method='PUT',data=x+AESGCM(k).encrypt(x,d,q.encode()),headers={'authorization':'Bearer '+p.t,'content-type':'application/octet-stream'})).read()
+    p.say('Arquivo: '+name,group,attachment=dict(type='file',id=i,key=b64(k),name=name,size=len(data),parts=n))
+def fetch(p,a):
+    c=p.chat(False)['id']; out=b''
+    for j in range(a['parts']):
+        q=part(a['id'],j); r=u.urlopen(u.Request(API+f"/chats/{c}/files/{q}",headers={'authorization':'Bearer '+p.t})).read(); out+=AESGCM(un(a['key'])).decrypt(r[:12],r[12:],q.encode())
+    return out
 
-import traceback
-start(); tap('Bia Nogueira'); time.sleep(1); tap('Chamada de vídeo'); time.sleep(1); tap('While using the app'); time.sleep(1.5); tap('While using the app')
-o=wait(bia,'call_offer'); c=Rtc(bia); sig(bia,'call_answer',o['call']['id'],sdp=c.answer(o['call']['sdp'])); up(c); c.tell(True); time.sleep(4)
-def low(label,up=30):
-    for _ in range(6):
-        m=[e for e in nodes() if label in (e.get('text') or '') and (label!='Bia Nogueira' or e.get('package')=='com.android.systemui')]
-        if m: a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); print('toque em',label[:12],(a+c)//2,d-up,m[0].get('bounds')); at((a+c)//2,d-up); return
-        time.sleep(1)
-    print('NAO ACHEI',label)
-def full(): return adb('shell','dumpsys','activity','activities').decode(errors='replace')
-def look(n):
-    t=full(); print(n,re.findall(r'topResumedActivity=.*?/(\S+)',t),[l.strip()[:140] for l in t.splitlines() if re.search(r'\* Task\{.*(phup|chamada)',l)]); shot(n)
-adb('shell','input','keyevent','3'); time.sleep(3); look('1-fora')
-start(); look('2-app'); adb('logcat','-c'); low('Em chamada com'); time.sleep(.5); look('3-toque'); time.sleep(3); look('4-depois')
-print(adb('logcat','-d','-s','ActivityTaskManager:I','ActivityManager:W','WindowManager:I','PipTaskOrganizer','InputDispatcher').decode(errors='replace')[-3500:])
-adb('shell','input','keyevent','3'); time.sleep(3); look('5-fora'); adb('logcat','-c'); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('6-gaveta'); [print((e.get('text'),e.get('bounds'))) for e in nodes() if 'Bia' in (e.get('text') or '')]; low('Bia Nogueira',10); time.sleep(3); look('7-pelo-aviso'); adb('shell','cmd','statusbar','collapse'); time.sleep(1); look('8-fim')
-print(adb('logcat','-d','-s','ActivityTaskManager:I').decode(errors='replace')[-2500:])
-adb('shell','input','keyevent','223'); time.sleep(4); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','wm','dismiss-keyguard'); time.sleep(4); look('9-apagou-e-acendeu'); print(flow(c),c.heard[-1:])
-adb('shell','settings','put','system','accelerometer_rotation','0'); adb('shell','settings','put','system','user_rotation','1'); time.sleep(4); shot('10-deitado'); adb('shell','settings','put','system','user_rotation','0')
-sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); start(); [back() for _ in range(3) if not has('Chamadas')]; start(); tap('Chamadas'); shot('11-aba'); tap('Nova chamada'); time.sleep(1); tap('Bia Nogueira',True); time.sleep(1); shot('12-escolha')
-open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))
+print('Success COMECO')
+import math,wave
+def say(p,t,**x): p.say(t,False,**x)
+# Bia com a foto de perfil, seis fotos, dois áudios, dois arquivos e um grupo em comum
+im=face('bia.jpg',(255,200,170),(240,190,160),(90,50,30)); say(bia,'',event='profile',photo=small(im,'b.jpg'),photo_at=now())
+W=[8,20,45,70,55,30,62,88,40,22,35,60,77,50,28,14,33,58,72,44,25,18,40,66,52,30,12,8,26,48,60,34,20,10]
+def photo(p,i,cor):
+    n=f'f{i}.jpg'; im=Image.new('RGB',(900,1100),cor); d=ImageDraw.Draw(im); d.ellipse([150,250,750,850],fill=(255,255,255)); d.rectangle([380,480,520,620],fill=(18,58,122)); im.save(n,quality=80)
+    say(p,'',file=sfile(p,open(n,'rb').read(),False,type='photo',width=900,height=1100))
+w=wave.open('a.wav','wb'); w.setparams((1,2,16000,0,'NONE','')); w.writeframes(b''.join(int(9000*math.sin(i*.17)).to_bytes(2,'little',signed=True) for i in range(16000*12))); w.close(); s.run('ffmpeg -y -loglevel error -i a.wav a.m4a',shell=True)
+def audio(p): say(p,'',file=sfile(p,open('a.m4a','rb').read(),False,type='audio',duration_ms=12000,waveform=W))
+tap('Bia Nogueira'); time.sleep(2); tap('Mensagem'); 
+back(1); tap('Bia Nogueira'); time.sleep(3); shot('01-vazio'); tap('Áudios'); shot('02-vazio-audios'); back()
+for i,c in enumerate([(191,221,251),(255,122,89),(18,58,122),(255,210,120),(120,200,170),(159,201,244),(200,160,230)]): photo(bia,i,c)
+audio(bia); audio(bia)
+pdf=b'%PDF-1.4 teste '*900
+attach(bia,pdf,'Contrato de aluguel assinado 2027.pdf'); attach(bia,b'x'*4000,'planilha.xlsx'); attach(bia,os.urandom(12*1024*1024),'video da praia.mp4'); time.sleep(8); back(3)
+start(); tap('Nova conversa'); tap('Novo grupo'); time.sleep(1); tap('Nome do grupo'); typ('Viagem'); back(); tap('Bia Nogueira',True); shot('03-grupo'); tap('Criar grupo'); time.sleep(4); shot('04-grupo'); back(3); start()
+tap('Bia Nogueira'); time.sleep(3); tap('Bia Nogueira'); time.sleep(3); shot('05-perfil')
+def swipe(a=1700,b=700): adb('shell','input','swipe','500',str(a),'500',str(b),'500'); time.sleep(1.5)
+swipe(); shot('06-rolou'); swipe(); shot('07-fotos-fim'); swipe(700,2000); swipe(700,2000)
+tap('Áudios'); swipe(); shot('08-audios'); tap('Ouvir áudio'); shot('09-tocando'); tap('Arquivos'); shot('10-arquivos'); tap('video da praia.mp4'); time.sleep(6); shot('11-baixou'); tap('Grupos'); shot('12-grupos'); tap('Viagem'); time.sleep(3); shot('13-abriu-grupo'); back(2); start()
+tap('Bia Nogueira'); time.sleep(3); tap('Bia Nogueira'); time.sleep(3)
+tap('Comparar'); shot('14-comparar')
+n=' '.join(x for e in nodes() for x in [e.get('text') or ''] if re.match(r'\d{5}  ',x)).split()
+def bia_code():
+    c=bia.chat(False); me=[m for m in c['members'] if m['id']!=bia.uid][0]['id'] if 'members' in c else c['peer']['id']
+    return bia.d.safety_number(me,KEYS[me]).split()
+try: print('CODIGO IGUAL DOS DOIS LADOS',n==bia_code(),len(n))
+except Exception as x: print('CODIGO',repr(x),bia.chat(False),n)
+tap('Fechar'); tap('Mais opções'); shot('15-menu'); tap('Bloquear'); time.sleep(1); shot('16-bloquear'); tap('Bloquear',True); time.sleep(3); shot('17-bloqueada'); tap('Mais opções'); shot('18-menu-bloqueada'); tap('Desbloquear'); time.sleep(1); tap('Desbloquear',True); time.sleep(3)
+tap('Ver foto') if has('Ver foto') else None
+adb('shell','settings','put','system','accelerometer_rotation','0'); adb('shell','settings','put','system','user_rotation','1'); time.sleep(4); shot('19-deitado'); adb('shell','settings','put','system','user_rotation','0'); time.sleep(3)
+adb('shell','settings','put','system','font_scale','1.5'); time.sleep(4); shot('20-letra-grande'); swipe(); shot('21-letra-grande-abas'); adb('shell','settings','put','system','font_scale','1.0'); time.sleep(3)
+back(4); start(); tap('Você'); time.sleep(1); tap('Aparência'); time.sleep(1); tap('Algodão'); time.sleep(1); back(); tap('Conversas'); tap('Bia Nogueira'); time.sleep(2); tap('Bia Nogueira'); time.sleep(3); shot('22-algodao'); back(3); start()
+# Caio sem foto e sem mensagem; depois a conversa comigo
+tap('Nova conversa'); tap('Usuário da pessoa'); typ('caio'); tap('Abrir conversa',True); time.sleep(3); tap('Caio Duarte'); time.sleep(3); shot('23-sem-codigo'); back(1); tap('Mensagem'); typ('oi'); tap('Enviar'); time.sleep(3); back(); tap('Caio Duarte'); time.sleep(3); shot('24-sem-foto'); back(3); start()
+tap('Nova conversa'); time.sleep(1); shot('25-nova'); [tap(e.get('text')) for e in nodes() if '(você)' in (e.get('text') or '')][:1]; time.sleep(3); [tap(e.get('text')) for e in nodes() if '(você)' in (e.get('text') or '')][:1]; time.sleep(3); shot('26-recados'); tap('Mais opções'); shot('27-menu-recados')
+open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E')); print('Success FIM')

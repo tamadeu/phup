@@ -2,7 +2,7 @@ name: Servidor
 
 on:
   push:
-    branches: [main]
+    branches: [main, tmp/verificacao-visual]
     paths: ["server/**", ".github/workflows/server.yml"]
   pull_request:
     paths: ["server/**", ".github/workflows/server.yml"]

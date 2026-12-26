@@ -212,15 +212,21 @@ def ring(video=True,flag=None,p=bia):
 import traceback
 start(); tap('Bia Nogueira'); time.sleep(1); tap('Chamada de vídeo'); time.sleep(1); tap('While using the app'); time.sleep(1.5); tap('While using the app')
 o=wait(bia,'call_offer'); c=Rtc(bia); sig(bia,'call_answer',o['call']['id'],sdp=c.answer(o['call']['sdp'])); up(c); c.tell(True); time.sleep(4)
+def low(label,up=30):
+    for _ in range(6):
+        m=[e for e in nodes() if label in (e.get('text') or '')]
+        if m: a,b,c,d=map(int,re.findall(r'\d+',m[0].get('bounds'))); print('toque em',label[:12],(a+c)//2,d-up,m[0].get('bounds')); at((a+c)//2,d-up); return
+        time.sleep(1)
+    print('NAO ACHEI',label)
 def full(): return adb('shell','dumpsys','activity','activities').decode(errors='replace')
 def look(n):
     t=full(); print(n,re.findall(r'topResumedActivity=.*?/(\S+)',t),[l.strip()[:140] for l in t.splitlines() if re.search(r'\* Task\{.*(phup|chamada)',l)]); shot(n)
 adb('shell','input','keyevent','3'); time.sleep(3); look('1-fora')
-start(); look('2-app'); adb('logcat','-c'); at(540,178); time.sleep(.5); look('3-toque'); time.sleep(3); look('4-depois')
+start(); look('2-app'); adb('logcat','-c'); low('Em chamada com'); time.sleep(.5); look('3-toque'); time.sleep(3); look('4-depois')
 print(adb('logcat','-d','-s','ActivityTaskManager:I','ActivityManager:W','WindowManager:I','PipTaskOrganizer','InputDispatcher').decode(errors='replace')[-3500:])
-adb('shell','input','keyevent','3'); time.sleep(3); look('5-fora'); adb('logcat','-c'); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('6-gaveta'); at(500,360); time.sleep(3); look('7-pelo-aviso'); adb('shell','cmd','statusbar','collapse'); time.sleep(1); look('8-fim')
+adb('shell','input','keyevent','3'); time.sleep(3); look('5-fora'); adb('logcat','-c'); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('6-gaveta'); low('Em chamada',10); time.sleep(3); look('7-pelo-aviso'); adb('shell','cmd','statusbar','collapse'); time.sleep(1); look('8-fim')
 print(adb('logcat','-d','-s','ActivityTaskManager:I').decode(errors='replace')[-2500:])
 adb('shell','input','keyevent','223'); time.sleep(4); adb('shell','input','keyevent','224'); time.sleep(1); adb('shell','wm','dismiss-keyguard'); time.sleep(4); look('9-apagou-e-acendeu'); print(flow(c),c.heard[-1:])
 adb('shell','settings','put','system','accelerometer_rotation','0'); adb('shell','settings','put','system','user_rotation','1'); time.sleep(4); shot('10-deitado'); adb('shell','settings','put','system','user_rotation','0')
-sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); start(); back(); start(); tap('Chamadas'); shot('11-aba'); tap('Nova chamada'); time.sleep(1); tap('Bia Nogueira',True); time.sleep(1); shot('12-escolha')
+sig(bia,'call_end',o['call']['id'],reason='hangup'); time.sleep(5); c.close(); start(); [back() for _ in range(3) if not has('Chamadas')]; start(); tap('Chamadas'); shot('11-aba'); tap('Nova chamada'); time.sleep(1); tap('Bia Nogueira',True); time.sleep(1); shot('12-escolha')
 open('shots/log.txt','wb').write(adb('logcat','-d','-s','AndroidRuntime:E'))

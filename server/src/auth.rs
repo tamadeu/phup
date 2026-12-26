@@ -64,10 +64,29 @@ pub async fn request_code(
 ) -> Result<StatusCode> {
     let email = normalize_email(&body.email)?;
     let ip = client_ip(&app, peer, &headers);
+    let review = app
+        .review
+        .as_ref()
+        .filter(|(reviewer, _)| *reviewer == email)
+        .map(|(_, code)| code.clone());
+    let sent_by_mail = review.is_none();
+    let code = issue_code(&app, &email, &ip, review).await?;
+    if sent_by_mail && let Err(error) = app.mailer.send_code(&email, &code).await {
+        tracing::error!("falha ao enviar o código: {error:?}");
+        return Err(Error::Client(
+            StatusCode::BAD_GATEWAY,
+            "mail_failed",
+            "Não conseguimos enviar o e-mail. Confira o endereço e tente de novo.",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
 
+/// Guarda um código novo para o e-mail, dentro dos limites de pedidos, e o devolve.
+pub async fn issue_code(app: &App, email: &str, ip: &str, fixed: Option<String>) -> Result<String> {
     let mut tx = app.db.begin().await?;
     // Pedidos simultâneos para o mesmo e-mail ou IP esperam a vez, senão furariam o limite.
-    for key in [&email, &ip] {
+    for key in [email, ip] {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(key)
             .execute(&mut *tx)
@@ -82,8 +101,8 @@ pub async fn request_code(
                 coalesce(bool_or(email = $1 AND created_at > now() - interval '45 seconds'), false)
          FROM login_requests WHERE email = $1 OR ip = $2",
     )
-    .bind(&email)
-    .bind(&ip)
+    .bind(email)
+    .bind(ip)
     .fetch_one(&mut *tx)
     .await?;
     if recent {
@@ -99,17 +118,10 @@ pub async fn request_code(
         ));
     }
 
-    let review = app
-        .review
-        .as_ref()
-        .filter(|(reviewer, _)| *reviewer == email);
-    let code = match review {
-        Some((_, code)) => code.clone(),
-        None => format!("{:06}", rand::rng().random_range(0..1_000_000)),
-    };
+    let code = fixed.unwrap_or_else(|| format!("{:06}", rand::rng().random_range(0..1_000_000)));
     sqlx::query("INSERT INTO login_requests (email, ip) VALUES ($1, $2)")
-        .bind(&email)
-        .bind(&ip)
+        .bind(email)
+        .bind(ip)
         .execute(&mut *tx)
         .await?;
     sqlx::query(
@@ -118,24 +130,12 @@ pub async fn request_code(
          ON CONFLICT (email) DO UPDATE
          SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0",
     )
-    .bind(&email)
-    .bind(hash_code(&app, &email, &code))
+    .bind(email)
+    .bind(hash_code(app, email, &code))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    if review.is_some() {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-
-    if let Err(error) = app.mailer.send_code(&email, &code).await {
-        tracing::error!("falha ao enviar o código: {error:?}");
-        return Err(Error::Client(
-            StatusCode::BAD_GATEWAY,
-            "mail_failed",
-            "Não conseguimos enviar o e-mail. Confira o endereço e tente de novo.",
-        ));
-    }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(code)
 }
 
 #[derive(Deserialize)]
@@ -242,7 +242,7 @@ pub async fn logout(State(app): State<App>, session: Session) -> Result<StatusCo
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn normalize_email(raw: &str) -> Result<String> {
+pub fn normalize_email(raw: &str) -> Result<String> {
     let email = raw.trim().to_lowercase();
     let valid = email.len() <= 254
         && email.parse::<lettre::Address>().is_ok()
@@ -258,7 +258,7 @@ fn normalize_email(raw: &str) -> Result<String> {
 }
 
 /// O último item do X-Forwarded-For é o que o nosso proxy escreveu; os anteriores o cliente forja.
-fn client_ip(app: &App, peer: SocketAddr, headers: &HeaderMap) -> String {
+pub fn client_ip(app: &App, peer: SocketAddr, headers: &HeaderMap) -> String {
     let forwarded = headers
         .get_all("x-forwarded-for")
         .iter()
@@ -273,7 +273,7 @@ fn client_ip(app: &App, peer: SocketAddr, headers: &HeaderMap) -> String {
 }
 
 /// O token é aleatório e longo, então um SHA-256 simples basta para guardá-lo.
-fn hash_token(token: &str) -> String {
+pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token))
 }
 

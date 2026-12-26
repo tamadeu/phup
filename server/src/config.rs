@@ -1,6 +1,6 @@
 use anyhow::{Context, bail};
 
-use crate::{calls::Turn, gifs::Search};
+use crate::{auth::normalize_email, calls::Turn, gifs::Search};
 
 pub struct Config {
     pub database_url: String,
@@ -18,6 +18,10 @@ pub struct Config {
     pub review: Option<(String, String)>,
     /// Busca de GIFs no Klipy.
     pub gifs: Option<Search>,
+    /// Quem entra no painel de administração. Sem ninguém, ele não existe.
+    pub admins: Vec<String>,
+    /// Onde estão as páginas do painel, já compiladas.
+    pub admin_dir: String,
 }
 
 pub enum MailConfig {
@@ -45,7 +49,18 @@ impl Config {
                 reports: optional("REPORT_EMAIL").unwrap_or("contato@kobbo.com.br".into()),
             }
         };
+        let review = optional("REVIEW_LOGIN").map(|v| review(&v)).transpose()?;
+        let admins = optional("ADMIN_EMAILS").map_or(Ok(vec![]), |v| admins(&v))?;
+        // O código da conta de revisão é fixo e conhecido por outras pessoas.
+        if review
+            .as_ref()
+            .is_some_and(|(email, _)| admins.contains(email))
+        {
+            bail!("ADMIN_EMAILS: o e-mail de REVIEW_LOGIN não pode administrar");
+        }
         Ok(Self {
+            admins,
+            admin_dir: optional("ADMIN_DIR").unwrap_or("/admin".into()),
             database_url: required("DATABASE_URL")?,
             port: std::env::var("PORT")
                 .map_or(Ok(8080), |p| p.parse())
@@ -57,13 +72,23 @@ impl Config {
             turn: optional("TURN_HOST")
                 .zip(optional("TURN_SECRET"))
                 .map(|(host, secret)| Turn { host, secret }),
-            review: optional("REVIEW_LOGIN").map(|v| review(&v)).transpose()?,
+            review,
             gifs: optional("KLIPY_KEY").map(|key| Search {
                 url: optional("KLIPY_URL").unwrap_or("https://api.klipy.com/api/v1".into()),
                 key,
             }),
         })
     }
+}
+
+fn admins(value: &str) -> anyhow::Result<Vec<String>> {
+    value
+        .split(',')
+        .map(|email| {
+            normalize_email(email)
+                .map_err(|_| anyhow::anyhow!("ADMIN_EMAILS: {} não é um e-mail", email.trim()))
+        })
+        .collect()
 }
 
 fn review(value: &str) -> anyhow::Result<(String, String)> {

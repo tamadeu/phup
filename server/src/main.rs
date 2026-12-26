@@ -1,9 +1,13 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, config::Config, files, hub::Hub, mail::Mailer, moments, positions, push, router,
-    safety,
+    App, accounts, admin, config::Config, files, hub::Hub, mail::Mailer, moments, panel::Panel,
+    positions, push, router, safety,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
@@ -48,6 +52,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(error) = safety::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar denúncias antigas: {error:?}");
             }
+            if let Err(error) = admin::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar dados antigos do painel: {error:?}");
+            }
             if let Err(error) = positions::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar posições vencidas: {error:?}");
             }
@@ -56,7 +63,26 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     });
+    let counter = db.clone();
+    tokio::spawn(async move {
+        let mut often = tokio::time::interval(Duration::from_secs(5 * 60));
+        loop {
+            often.tick().await;
+            if let Err(error) = admin::count_active(&counter).await {
+                tracing::warn!("falha ao contar as contas ativas: {error:?}");
+            }
+        }
+    });
+    let panel = if config.admins.is_empty() {
+        tracing::info!("sem ADMIN_EMAILS: o painel de administração está desligado");
+        Panel::default()
+    } else {
+        Panel::load(&config.admin_dir).context("não foi possível abrir as páginas do painel")?
+    };
     let app = App {
+        admins: config.admins.into(),
+        panel: panel.into(),
+        started: Instant::now(),
         db,
         mailer: Mailer::new(config.mail)?,
         hub: Hub::default(),

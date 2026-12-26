@@ -55,12 +55,6 @@ private fun Screens() {
     var alerts by remember { mutableStateOf(false) }
     var alertsOf by remember { mutableStateOf<String?>(null) }
     BackHandler(choosingColors) { choosingColors = false }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        repository.saveAlertSettings(br.com.kobbo.phup.data.AlertSettings(onlyFavorites = true))
-        alerts = true
-        kotlinx.coroutines.delay(25_000)
-        alertsOf = "mae"
-    }
     BackHandler(alerts || alertsOf != null) { if (alertsOf != null) alertsOf = null else alerts = false }
 
     HomeScreen(

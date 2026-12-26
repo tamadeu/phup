@@ -61,15 +61,11 @@ jobs:
           xcrun simctl launch "$SIMULADOR" br.com.kobbo.phup
           sleep 12
           xcrun simctl io "$SIMULADOR" screenshot iphone.png
-          sleep 25
-          xcrun simctl io "$SIMULADOR" screenshot conversa.png
           # Se ele fechou sozinho, a foto mostraria só a tela inicial do iPhone.
           xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
       - name: Deixar uma cópia pequena da foto no registro
         run: |
           sips -s format jpeg -s formatOptions 70 --resampleWidth 700 iphone.png --out iphone.jpg
-          sips -s format jpeg -s formatOptions 70 --resampleWidth 700 conversa.png --out conversa.jpg
-          echo "CONVERSA-INICIO"; base64 -i conversa.jpg | fold -w 1000; echo "CONVERSA-FIM"
           echo "FOTO-INICIO"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
       - uses: actions/upload-artifact@v4
         with:

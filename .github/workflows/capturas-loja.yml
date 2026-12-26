@@ -24,7 +24,8 @@ jobs:
           cd android && ./gradlew assembleDebug -Pphup.apiUrl= --console=plain 2>&1 | tee build.log
           cp app/build/outputs/apk/debug/app-debug.apk ../demo.apk
       - if: failure()
-        run: grep -E '^e: |went wrong|Could not|error:' -A2 android/build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+        run: |
+          grep -E '^e: |went wrong|Could not|error:' -A2 android/build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
